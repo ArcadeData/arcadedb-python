@@ -154,6 +154,8 @@ The wait of a pull request is the longer of the `arcadedb-jvm` tests and the nat
 
 A problem that only another platform, another Python or an example shows is found on `main` after the merge: the badges at the top of the README turn red, and the fix or the revert comes before the next release. A red full run on `main` or in the nightly runs also opens an issue, `Full CI is red on main: <workflow name>` (`report-red-main.yml`): one issue for each test workflow, a later red run adds a comment to it, a green run adds "Green again", and a person closes it. A known flaky failure goes under its own issue, such as #409 for the vector read-your-writes race, and the issue of the run is closed as a duplicate. [Continuous integration](docs/modules/ROOT/pages/development/ci.adoc) lists the legs of each event.
 
+Windows is a lower priority than Linux and macOS. If a Windows job still fails after a rerun, fix it if that is cheap. Otherwise mark the test as expected to fail on Windows, link an issue, and release. Wrong results and data loss block a release on every platform.
+
 A commit message starts with a short subject that says what changes and where, for example `Native find_nearest: send the query vector as one float32 array, not a Python list`. The body says why. Link the issue with `Closes #N` in the pull request.
 
 ### Performance changes
