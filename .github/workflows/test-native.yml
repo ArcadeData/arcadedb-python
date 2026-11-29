@@ -747,8 +747,11 @@ jobs:
           # Linux and macOS stay strict. The harness marks a passing retry FLAKY-CRASH and the crash-report job logs it.
           retry=()
           if [ "$RUNNER_OS" = Windows ]; then retry=(--retry-crash); fi
+          # jpype1 1.8.0 ends the process on CPython 3.11 (issue 536); the cap of pyproject.toml does not reach this install, so
+          # it is repeated here. Remove both together, when a newer jpype1 passes tests/test_jpype_bare_exceptions.py on 3.11.
+          jpype=(--with "jpype1<1.8; python_version < '3.12'" --with "jpype1; python_version >= '3.12'")
           # macOS runs bash 3.2: under set -u an empty "${limit[@]}" is "unbound variable", so expand it only when set
-          uv run --no-project --python "$PY" --with "$w" --with pytest --with setuptools --with numpy --with requests --with jpype1 --with pyarrow \
+          uv run --no-project --python "$PY" --with "$w" --with pytest --with setuptools --with numpy --with requests "${jpype[@]}" --with pyarrow \
             --with polars --with pandas --with duckdb --with networkx --with "psycopg[binary]" --with adbc-driver-postgresql \
             --with redis --with neo4j --with ladybug \
             python native/wheel/parity_wheel.py --repo "$GITHUB_WORKSPACE" \
@@ -934,7 +937,8 @@ jobs:
               "pyarrow",
               "tqdm",
               "py7zr",
-              "lxml",
+              # 6.2.1 shipped no wheel for CPython 3.14 on Windows, so it is built from source there and fails (issue 541).
+              "lxml!=6.2.1",
           ]
 
           [tool.uv.sources]

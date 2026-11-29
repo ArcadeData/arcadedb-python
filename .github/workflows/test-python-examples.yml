@@ -417,7 +417,8 @@ jobs:
               "pyarrow",
               "tqdm",
               "py7zr",
-              "lxml",
+              # 6.2.1 shipped no wheel for CPython 3.14 on Windows, so it is built from source there and fails (issue 541).
+              "lxml!=6.2.1",
           ]
 
           [tool.uv.sources]
