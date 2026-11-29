@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Pick the platform x Python legs a CI workflow runs for the event that started it.
 
-The wheels support four platforms and four Python versions.
+The wheels support four platforms and five Python versions.
 
 CI has two tiers. A pull request runs the fast tier: one platform (linux/amd64), one Python (the newest) and no
 example legs, so that its checks finish in about 10 minutes (ArcadeData/arcadedb-python#517) and it does not wait
@@ -10,19 +10,20 @@ tier, and a pull request that asks for it (the label `ci:full`, or a Dependabot 
 and passes the event `pull_request_full`) runs the legs of a push to main.
 
 - `jvm` (test-jvm.yml) runs one leg on a pull request (linux/amd64, the newest Python), cut into
-  PULL_REQUEST_SHARDS shards that run side by side (scripts/shard_tests.py), 10 legs on
-  a push to main and the nightly schedule, and all 16 for a release (release-jvm.yml calls the workflow with
+  PULL_REQUEST_SHARDS shards that run side by side (scripts/shard_tests.py), 11 legs on
+  a push to main and the nightly schedule, and all 20 for a release (release-jvm.yml calls the workflow with
   `release: true`, which test-jvm.yml passes as the event `release`) and a manual dispatch. The JVM wheel is one
   file for each platform (py3-none-<platform>, built once by the `build` job), so a Python version is a test leg,
-  not a build. The 10 legs are all four Pythons on linux/amd64 and the oldest and the newest on the other
+  not a build. The 11 legs are all five Pythons on linux/amd64 and the oldest and the newest on the other
   platforms: a bug that depends on the interpreter shows on the ends of the range, and one that depends on the
   platform shows on any version of it. What is published, and a run started by hand before a release, gets every
   combination, like test-native.yml.
 - `examples` (test-python-examples.yml) runs no leg on a pull request (the matrix is empty and the workflow skips
-  its jobs), also when it changes the examples, and every combination (16 legs) on every other event.
+  its jobs), also when it changes the examples, and every platform on Python 3.11 to 3.14 (16 legs) on every other
+  event. 3.15 has no example leg yet (see EXAMPLES_PYTHONS).
 
 The selection fails open to the full matrix: an event name this script does not know runs everything, never less
-(for `jvm` too: only a pull request, a push and the nightly schedule get fewer than 16 legs).
+(for `jvm` too: only a pull request, a push and the nightly schedule get fewer than 20 legs).
 
 usage:
     select_matrix.py jvm [--event NAME]             # test-jvm.yml: the test legs
@@ -46,7 +47,7 @@ import os
 import sys
 
 # Temporarily limited to four platforms: macOS x86_64 (runner macos-15-intel) is off. Windows ARM64 (runner
-# windows-11-arm exists) is off because neither package can be built there: jpype1 1.7.1 ships no win_arm64 wheel
+# windows-11-arm exists) is off because neither package can be built there: jpype1 1.8.0 ships no win_arm64 wheel
 # (win_amd64 only) and GraalVM CE 25.4.4.1.1 has no Windows ARM64 build (windows-x64 only). This is the platform
 # column both workflows had before this script.
 RUNNERS = {
@@ -58,9 +59,14 @@ RUNNERS = {
 
 # Every Python the package supports. tests/test_select_matrix.py compares this with the
 # classifiers of pyproject.toml, so adding a version there without adding it here fails.
-PYTHONS = ("3.11", "3.12", "3.13", "3.14")
+PYTHONS = ("3.11", "3.12", "3.13", "3.14", "3.15")
 OLDEST = PYTHONS[0]
 NEWEST = PYTHONS[-1]
+
+# The Pythons of the example legs. 3.15 waits for the example dependencies: inflate64, pybcj and pyppmd (compiled
+# dependencies of py7zr, which unpacks the datasets) publish no cp315 wheel yet, so a 3.15 leg would compile them.
+# Add 3.15 here when all three do.
+EXAMPLES_PYTHONS = ("3.11", "3.12", "3.13", "3.14")
 
 # The legs of `jvm` on a push and the nightly run (and on a pull request that asks for the full tier): all Pythons on linux/amd64
 # (the cheap, fast runner and the one most contributors use), the oldest and the newest on the three other platforms (the shape of
@@ -127,7 +133,8 @@ def select(workflow: str, event: str) -> dict[str, list[dict[str, str]]]:
         return {"include": _sharded(legs, PULL_REQUEST_SHARDS)}
     if workflow == "jvm" and event in JVM_REDUCED_EVENTS:
         return {"include": _legs(JVM_LEGS)}
-    return {"include": _legs({platform: PYTHONS for platform in RUNNERS})}
+    pythons = EXAMPLES_PYTHONS if workflow == "examples" else PYTHONS
+    return {"include": _legs({platform: pythons for platform in RUNNERS})}
 
 
 def select_wheels(workflow: str, event: str) -> dict[str, list[dict[str, str]]]:

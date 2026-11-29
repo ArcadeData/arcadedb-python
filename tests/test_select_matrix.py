@@ -19,16 +19,18 @@ WORKFLOWS = {
     "examples": ROOT / ".github" / "workflows" / "test-python-examples.yml",
 }
 
-# The full matrix of both workflows: 4 platforms x 4 Pythons. Written out here on purpose, not
-# imported from the script, so the full matrix cannot shrink unnoticed.
+# The full matrix: 4 platforms x 5 Pythons for the unit tests, x 4 for the examples (no example leg on 3.15 yet). Written out
+# here on purpose, not imported from the script, so the full matrix cannot shrink unnoticed.
 PLATFORMS = {
     "linux/amd64": "ubuntu-24.04",
     "linux/arm64": "ubuntu-24.04-arm",
     "darwin/arm64": "macos-15",
     "windows/amd64": "windows-2025",
 }
-PYTHONS = ["3.11", "3.12", "3.13", "3.14"]
+PYTHONS = ["3.11", "3.12", "3.13", "3.14", "3.15"]
 FULL = {(p, v) for p, v in itertools.product(PLATFORMS, PYTHONS)}
+EXAMPLES_PYTHONS = ["3.11", "3.12", "3.13", "3.14"]
+EXAMPLES_FULL = {(p, v) for p, v in itertools.product(PLATFORMS, EXAMPLES_PYTHONS)}
 NON_PULL_REQUEST_EVENTS = [
     "pull_request_full",
     "push",
@@ -70,19 +72,19 @@ def _pairs(matrix):
 def test_every_event_but_pull_request_runs_the_full_examples_matrix(event):
     matrix = sm.select("examples", event)
     assert len(matrix["include"]) == 16
-    assert _pairs(matrix) == FULL
+    assert _pairs(matrix) == EXAMPLES_FULL
 
 
 @pytest.mark.parametrize("event", ["pull_request_full", "push", "schedule"])
-def test_jvm_tests_the_one_wheel_of_a_platform_on_ten_legs_on_a_push_the_nightly_and_a_full_tier_pull_request(
+def test_jvm_tests_the_one_wheel_of_a_platform_on_eleven_legs_on_a_push_the_nightly_and_a_full_tier_pull_request(
     event,
 ):
     # The wheel is py3-none-<platform>: every Python of linux/amd64, the oldest and the newest elsewhere (as test-native.yml)
     pairs = _pairs(sm.select("jvm", event))
     assert {v for p, v in pairs if p == "linux/amd64"} == set(PYTHONS)
     for platform in ("linux/arm64", "darwin/arm64", "windows/amd64"):
-        assert {v for p, v in pairs if p == platform} == {"3.11", "3.14"}, platform
-    assert len(pairs) == 10
+        assert {v for p, v in pairs if p == platform} == {"3.11", "3.15"}, platform
+    assert len(pairs) == 11
 
 
 @pytest.mark.parametrize(
@@ -92,15 +94,15 @@ def test_jvm_tests_every_platform_and_python_for_a_release_a_dispatch_and_any_ot
     event,
 ):
     # What is published (release-jvm.yml passes release: true, test-jvm.yml turns it into the event `release`), a run
-    # started by hand before a release, and any event the script does not know (it fails open) get all 16 legs
+    # started by hand before a release, and any event the script does not know (it fails open) get all 20 legs
     matrix = sm.select("jvm", event)
-    assert len(matrix["include"]) == 16
+    assert len(matrix["include"]) == 20
     assert _pairs(matrix) == FULL
 
 
 def test_a_pull_request_runs_the_fast_tier_of_the_jvm_tests():
     # one platform and one Python, the newest (#517): no macOS, Windows or arm64 runner is waited for
-    assert _pairs(sm.select("jvm", "pull_request")) == {("linux/amd64", "3.14")}
+    assert _pairs(sm.select("jvm", "pull_request")) == {("linux/amd64", "3.15")}
     # in shards that run side by side, every one from 1 to N
     legs = sm.select("jvm", "pull_request")["include"]
     count = sm.PULL_REQUEST_SHARDS
@@ -221,20 +223,34 @@ def test_pythons_match_the_classifiers_of_pyproject():
     assert classifiers, "no Python version classifiers found in pyproject.toml"
     assert list(sm.PYTHONS) == classifiers
     # The oldest Python of the matrix is the floor of requires-python, so dropping or adding the
-    # oldest one cannot leave the install metadata saying something else. The ceiling is the minor after
-    # the newest: the wheel is py3-none, so its tag no longer keeps pip off a Python the matrix does not
-    # cover (3.15 has no JPype wheel yet), and requires-python has to. Remove it with the JPype cap
-    # in pyproject.toml.
-    newest_minor = int(sm.PYTHONS[-1].split(".")[1])
-    assert project["requires-python"] == f">={sm.PYTHONS[0]},<3.{newest_minor + 1}"
+    # oldest one cannot leave the install metadata saying something else. There is no upper bound.
+    assert project["requires-python"] == f">={sm.PYTHONS[0]}"
+
+
+def test_jpype1_is_capped_below_python_3_12_and_floored_on_python_3_15():
+    # Below 3.12, jpype1 1.8.0 can end the process (tests/test_jpype_bare_exceptions.py). 1.8.0 is also the first jpype1
+    # with cp315 wheels: an older one on 3.15 would be compiled from its source archive.
+    project = tomllib.loads((ROOT / "pyproject.toml").read_text(encoding="utf-8"))[
+        "project"
+    ]
+    assert project["dependencies"] == [
+        "jpype1>=1.5.0,<1.8; python_version < '3.12'",
+        "jpype1>=1.5.0; python_version >= '3.12' and python_version < '3.15'",
+        "jpype1>=1.8.0; python_version >= '3.15'",
+    ]
+
+
+def test_the_example_pythons_are_supported_pythons():
+    assert set(sm.EXAMPLES_PYTHONS) < set(sm.PYTHONS)
+    assert list(sm.EXAMPLES_PYTHONS) == EXAMPLES_PYTHONS
 
 
 def test_command_line_prints_one_line_of_matrix_json():
     for event, count in (
         ("pull_request", 2),
-        ("pull_request_full", 10),
-        ("push", 10),
-        ("release", 16),
+        ("pull_request_full", 11),
+        ("push", 11),
+        ("release", 20),
     ):
         out = subprocess.run(  # nosec B603 - fixed argument list, no untrusted input
             [sys.executable, "-I", str(SCRIPT_PATH), "jvm", "--event", event],

@@ -5,9 +5,9 @@ name: Release native (arcadedb)
 # starts release-jvm.yml, which publishes `arcadedb-jvm`; the two workflows do not wait for each other.
 #
 # The build and the tests are test-native.yml, called with `release: true` (the full matrix: linux-x86_64, linux-aarch64,
-# macos-arm64 and windows-x64, each on Python 3.11 to 3.14, and the `pyver` job: the linux-x86_64 wheel on Python 3.15 and on the
-# free-threaded 3.14t). A native image build takes about 5 to 30 minutes per platform; this workflow adds
-# no build of its own. The way the JVM release calls test-jvm.yml is the model.
+# macos-arm64 and windows-x64, each on Python 3.11 to 3.15, and the `pyver` job: the linux-x86_64 wheel on the free-threaded
+# 3.14t). A native image build takes about 5 to 30 minutes per platform; this workflow adds no build of its own. The way the JVM
+# release calls test-jvm.yml is the model.
 #
 # PyPI keys a trusted publisher on this FILENAME and on the job's environment, so do not rename either without changing the publisher
 # on PyPI at the same time:
@@ -16,13 +16,13 @@ name: Release native (arcadedb)
 # The GitHub environment `pypi` only accepts deployments from tags that match [0-9]*. There is one environment and one publish job for
 # dev, final and post releases.
 #
-# What is published (the `verify` job decides, the `publish` job uploads). Every kind of release also needs the two `pyver` legs to have
-# passed (3.15 and 3.14t on the linux-x86_64 wheel; the other platforms are not tested on them):
+# What is published (the `verify` job decides, the `publish` job uploads). Every kind of release also needs the `pyver` leg to have
+# passed (free-threaded 3.14t on the linux-x86_64 wheel; the other platforms are not tested on it):
 #   A.B.C.devN       the parity run of linux-x86_64, linux-aarch64 and macos-arm64 passed on every Python. windows-x64 is published too when it
 #                    passed on every Python, and is informational otherwise.
 #   A.B.C, A.B.C.postN  ONLY when the readiness bar is met: the repository variable ARCADEDB_NATIVE_READINESS_BAR_MET is `true` (a maintainer
 #                    sets it after checking the correctness fixes and the fault and concurrency probes), the parity run of ALL four platforms
-#                    on ALL four Pythons passed, and no test is a NOTYET skip (test-native.yml passes --max-notyet 0 for a final version).
+#                    on ALL five Pythons passed, and no test is a NOTYET skip (test-native.yml passes --max-notyet 0 for a final version).
 #                    Speed parity is not part of the bar. The bar is written down in docs/modules/ROOT/pages/development/release.adoc.
 #
 # Nothing here stores a token: the publish job authenticates with PyPI trusted publishing (OIDC), and only that job has the id-token
@@ -147,9 +147,9 @@ jobs:
           set -euo pipefail
           mkdir -p passed dist
           ls -l passed wheels
-          pythons="3.11 3.12 3.13 3.14"
+          pythons="3.11 3.12 3.13 3.14 3.15"
           # the `pyver` legs of a release (scripts/select_native_matrix.py; tests/test_select_native_matrix.py checks that this list is the same)
-          pyver_pythons="3.15 3.14t"
+          pyver_pythons="3.14t"
           if [ "$FINAL" = true ]; then
             required="linux-x86_64 linux-aarch64 macos-arm64 windows-x64"
             if [ "$BAR" != true ]; then

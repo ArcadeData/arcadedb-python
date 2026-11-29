@@ -3,11 +3,11 @@
 
 A native image build takes about 5 to 30 minutes per platform and the ArcadeData organisation shares a runner cap with
 upstream ArcadeDB, so a pull request (the fast tier) builds one platform (linux-x86_64) and runs the parity suite on one Python, the
-newest (3.14), cut into PULL_REQUEST_SHARDS shards that run side by side (scripts/shard_tests.py), and only when native paths changed
+newest (3.15), cut into PULL_REQUEST_SHARDS shards that run side by side (scripts/shard_tests.py), and only when native paths changed
 (the workflow's `paths` filter). It runs no `pyver` leg and no example leg: its checks are meant to finish in about 10 minutes
 (ArcadeData/arcadedb-python#517). Push to main, the nightly run and a dispatch build all four
-platforms and test Python 3.12 and 3.14 on each. A release (release-native.yml calls the workflow with `release: true`) tests every
-supported Python (3.11 to 3.14) on all four. A pull request that asks for the full tier (the label `ci:full`, or a Dependabot author;
+platforms and test Python 3.12 and 3.15 on each. A release (release-native.yml calls the workflow with `release: true`) tests every
+supported Python (3.11 to 3.15) on all four. A pull request that asks for the full tier (the label `ci:full`, or a Dependabot author;
 scripts/ci_tier.py decides and passes the event `pull_request_full`) runs the legs of a push to main.
 
 usage: select_native_matrix.py EVENT     EVENT: pull_request | pull_request_full | push | schedule | workflow_dispatch | release
@@ -85,14 +85,14 @@ PLATFORMS: dict[str, dict] = {
 }
 
 # Python versions the wheel supports (the classifiers of native/wheel/pyproject.toml).
-ALL_PYTHONS = ["3.11", "3.12", "3.13", "3.14"]
+ALL_PYTHONS = ["3.11", "3.12", "3.13", "3.14", "3.15"]
 
-# Pythons the wheel supports (classifiers too) that only the `pyver` job covers: the full parity run installs test dependencies that have no wheel
-# for them yet (jpype1 1.7.1 and ladybug have no cp315 wheel; test_parameter_binding.py imports jpype at module level). The wheel itself is
-# py3-none: the library is loaded with ctypes, so only the pure-Python layer depends on the interpreter.
-PYVER_ONLY_PYTHONS = ["3.15"]
-# Pythons whose pyver leg runs without jpype1, and so without the test files that need it (test-native.yml drops them)
-NO_JPYPE_PYTHONS = ["3.15"]
+# Pythons the wheel supports (classifiers too) that only the `pyver` job covers, because the full parity run installs test dependencies that
+# have no wheel for them yet. None today; a new CPython goes here until jpype1, ladybug and the others publish wheels for it. The wheel
+# itself is py3-none: the library is loaded with ctypes, so only the pure-Python layer depends on the interpreter.
+PYVER_ONLY_PYTHONS: list[str] = []
+# Pythons whose pyver leg runs without jpype1, and so without the test files that need it (test-native.yml drops them). None today.
+NO_JPYPE_PYTHONS: list[str] = []
 
 # Platforms whose parity run must pass before a pre-release (A.B.C.devN) is published. Windows is the newest wheel and is
 # informational for a pre-release; a FINAL release needs all four (see ALL_PLATFORMS and release-native.yml).
@@ -106,21 +106,22 @@ FREE_THREADED_PYTHONS = ["3.14t"]
 PYVER_NOTE = "gates a release: release-native.yml requires a native-passed-pyver-py<version> marker for each leg of a release"
 
 PULL_REQUEST_PLATFORMS = ["linux-x86_64"]
-# The newest Python the full parity suite runs on (3.15 has no jpype1 wheel yet and gets the `pyver` subset in the full tier).
+# The newest Python the full parity suite runs on.
 PULL_REQUEST_PYTHONS = [ALL_PYTHONS[-1]]
 # The shards of the parity run of a pull request: the suite takes about 9 minutes in one job, and after a native image build
 # (9 to 12 minutes, when the pull request changes the library) the shards must be short. With three shards such a pull request
 # could wait more than 15 minutes (ArcadeData/arcadedb-python#528). The longest file takes about 1.5 minutes, so more shards than
 # this gain little.
 PULL_REQUEST_SHARDS = 5
-MAIN_PYTHONS = ["3.12", "3.14"]
-# The Pythons of the `examples` job (the examples of examples/ against the installed wheel): the parity Pythons of a push, the nightly run and a
-# dispatch. A release runs the parity suite on every supported Python, but the examples only on these two.
+MAIN_PYTHONS = ["3.12", ALL_PYTHONS[-1]]
+# The Pythons of the `examples` job (the examples of examples/ against the installed wheel), on every platform of a full-tier run. Not 3.15
+# yet: inflate64, pybcj and pyppmd (compiled dependencies of py7zr, which the examples use) publish no cp315 wheel, so the job would compile
+# them. A release runs the parity suite on every supported Python, but the examples only on these two.
 EXAMPLES_PYTHONS = ["3.12", "3.14"]
 
 
 def pyver_legs(covered: list[str]) -> list[dict]:
-    """The legs of the cheap Python-version job: every supported Python that `covered` (the full parity run) leaves out, 3.15 and the free-threaded 3.14t."""
+    """The legs of the cheap Python-version job: every supported Python that `covered` (the full parity run) leaves out, and the free-threaded 3.14t."""
     return [
         {
             "python": py,
@@ -155,11 +156,21 @@ def select(event: str) -> dict:
         for k in platforms
         for py in pythons
     ]
-    examples = [leg for leg in test if leg["python"] in EXAMPLES_PYTHONS]
+    # the examples have their own Pythons: not every one of them is a parity Python of every event
+    examples = [
+        {
+            "key": k,
+            "runner": PLATFORMS[k]["runner"],
+            "python": py,
+            "test_minutes": PLATFORMS[k]["test_minutes"],
+        }
+        for k in platforms
+        for py in EXAMPLES_PYTHONS
+    ]
     pyver = pyver_legs(pythons)
     if event == "pull_request":
         # The fast tier is one platform and one Python: the other Pythons (the `pyver` job) and the examples, the slowest job (about
-        # 20 minutes), run on main, every night, on a manual run and for a release (where 3.15 and 3.14t are a gate).
+        # 20 minutes), run on main, every night, on a manual run and for a release (where 3.14t is a gate).
         # test-native.yml skips a job when its list is empty.
         pyver, examples = [], []
         test = [
