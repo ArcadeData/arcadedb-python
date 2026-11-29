@@ -109,8 +109,10 @@ PULL_REQUEST_PLATFORMS = ["linux-x86_64"]
 # The newest Python the full parity suite runs on (3.15 has no jpype1 wheel yet and gets the `pyver` subset in the full tier).
 PULL_REQUEST_PYTHONS = [ALL_PYTHONS[-1]]
 # The shards of the parity run of a pull request: the suite takes about 9 minutes in one job, and after a native image build
-# (about 11 minutes, when the pull request changes the library) the shards must be short.
-PULL_REQUEST_SHARDS = 3
+# (9 to 12 minutes, when the pull request changes the library) the shards must be short. With three shards such a pull request
+# could wait more than 15 minutes (ArcadeData/arcadedb-python#528). The longest file takes about 1.5 minutes, so more shards than
+# this gain little.
+PULL_REQUEST_SHARDS = 5
 MAIN_PYTHONS = ["3.12", "3.14"]
 # The Pythons of the `examples` job (the examples of examples/ against the installed wheel): the parity Pythons of a push, the nightly run and a
 # dispatch. A release runs the parity suite on every supported Python, but the examples only on these two.
