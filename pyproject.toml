@@ -41,8 +41,13 @@ classifiers = [
     "Topic :: Software Development :: Libraries :: Python Modules",
 ]
 
+# CAP on CPython 3.11: jpype1 1.8.0 ends the process with a segmentation fault there when an exception that CPython
+# holds without an instance goes through JPype, such as the KeyboardInterrupt of a Ctrl-C while a query calls a Python
+# function, or the StopIteration of next(). CPython 3.12 and later always hold an instance and are not affected.
+# REMOVE THE CAP when a newer jpype1 passes tests/test_jpype_bare_exceptions.py on Python 3.11.
 dependencies = [
-    "jpype1>=1.5.0",
+    "jpype1>=1.5.0,<1.8; python_version < '3.12'",
+    "jpype1>=1.5.0; python_version >= '3.12'",
 ]
 
 [tool.uv]
