@@ -36,6 +36,7 @@ import com.arcadedb.event.BeforeRecordCreateListener;
 import com.arcadedb.event.BeforeRecordDeleteListener;
 import com.arcadedb.event.BeforeRecordUpdateListener;
 import com.arcadedb.exception.DatabaseOperationException;
+import com.arcadedb.exception.RecordNotFoundException;
 import com.arcadedb.function.CypherBuiltinFunctions;
 import com.arcadedb.function.CypherFunctionRegistry;
 import com.arcadedb.function.FunctionRegistry;
@@ -217,6 +218,28 @@ public final class NativeExtras {
         return;
       a = ae + 1;
       b = be + 1;
+    }
+  }
+
+  /**
+   * Refuses an endpoint that is not an existing vertex, as EdgeBatcher does on the JPype path (ArcadeData/arcadedb-python#506):
+   * GraphBatch.newEdge() takes its endpoints on trust, and a flush or close that gets a bad one leaves the whole load unreachable.
+   */
+  private static void requireVertex(final Database db, final RID rid) {
+    if (!db.existsRecord(rid))
+      throw new RecordNotFoundException("Vertex " + rid + " does not exist", rid);
+    if (!(db.getSchema().getTypeByBucketId(rid.getBucketId()) instanceof VertexType))
+      throw new IllegalArgumentException("Record " + rid + " is not a vertex");
+  }
+
+  /** requireVertex for every RID of a ';'-joined text. */
+  private static void requireVertices(final Database db, final String joined) {
+    for (int from = 0; from < joined.length(); ) {
+      int to = joined.indexOf(';', from);
+      if (to < 0)
+        to = joined.length();
+      requireVertex(db, rid(joined, from, to));
+      from = to + 1;
     }
   }
 
@@ -552,7 +575,8 @@ public final class NativeExtras {
 
   /**
    * ops: create_vertex {type, props} -> rid; create_vertices {type, count} | {type, rows} -> rids; new_edge {src, type, dst, props};
-   * new_edges {src:[..], type, dst:[..], props:[..]|null}; flush; close; stats.
+   * new_edges {src:[..], type, dst:[..], props:[..]|null}; check_endpoints {src, dst} (';'-joined RIDs, before the new_edges calls); flush;
+   * close; stats.
    */
   @CEntryPoint(name = "arcadedb_n_gb")
   public static CCharPointer gb(final IsolateThread thread, final long h, final CCharPointer op, final CCharPointer argsJson) {
@@ -638,8 +662,16 @@ public final class NativeExtras {
         }
         return ArcadeNative.out("{\"ok\":true,\"rids\":" + ridList(rids) + "}");
       }
-      case "new_edge" -> batch.newEdge(new RID((String) a.get("src")), (String) a.get("type"), new RID((String) a.get("dst")),
-          varargs(a.get("props")));
+      case "new_edge" -> {
+        final RID src = new RID((String) a.get("src")), dst = new RID((String) a.get("dst"));
+        requireVertex(entry.db(), src);
+        requireVertex(entry.db(), dst);
+        batch.newEdge(src, (String) a.get("type"), dst, varargs(a.get("props")));
+      }
+      case "check_endpoints" -> {
+        requireVertices(entry.db(), (String) a.get("src"));
+        requireVertices(entry.db(), (String) a.get("dst"));
+      }
       case "new_edges" -> {
         if (a.get("src") instanceof String srcText && a.get("dst") instanceof String dstText) {
           newEdgesJoined(batch, srcText, (String) a.get("type"), dstText);
