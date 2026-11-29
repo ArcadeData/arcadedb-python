@@ -352,6 +352,121 @@ CASES = [
 ]
 
 
+# The subclasses of listed classes that a row names (#507): (Java class, message, Python class, code). The table compares names
+# exactly, so each is a literal of its own; tests/test_error_codes_subclasses.py finds a subclass that has no decision.
+_SUBCLASSES = [
+    (
+        E + "DatabaseIsReopeningException",
+        "reopening",
+        "DatabaseClosedError",
+        "database_closed",
+    ),
+    (
+        E + "CommandSemanticException",
+        "Variable `x` not defined",
+        "QuerySyntaxError",
+        "syntax_error",
+    ),
+    (
+        "com.arcadedb.query.opencypher.parser.NonBooleanPatternExpressionException",
+        "UnexpectedSyntax: pattern",
+        "QuerySyntaxError",
+        "syntax_error",
+    ),
+    (
+        "com.arcadedb.query.opencypher.parser.FeatureNotImplementedException",
+        "FeatureNotImplemented: x",
+        "QuerySyntaxError",
+        "syntax_error",
+    ),
+    (
+        "com.arcadedb.database.RefusedBeforePublishingException",
+        "refused",
+        "ConflictError",
+        "conflict",
+    ),
+    (
+        "com.arcadedb.network.binary.QuorumNotReachedException",
+        "no quorum",
+        "ConflictError",
+        "conflict",
+    ),
+    (
+        "com.arcadedb.network.binary.ReplicationQueueFullException",
+        "queue full",
+        "ConflictError",
+        "conflict",
+    ),
+    (
+        "com.arcadedb.network.binary.ServerIsNotTheLeaderException",
+        "not the leader",
+        "ConflictError",
+        "conflict",
+    ),
+    (
+        "com.arcadedb.server.http.RetryLaterException",
+        "retry later",
+        "ConflictError",
+        "conflict",
+    ),
+    (E + "WALVersionGapException", "version gap", "ConflictError", "conflict"),
+    (
+        E + "EquivalentIndexException",
+        "Found the existing index",
+        "SchemaError",
+        "already_exists",
+    ),
+    (
+        E + "ConstraintDropFailedException",
+        "no such constraint",
+        "SchemaError",
+        "schema",
+    ),
+    (E + "IndexDropFailedException", "no such index", "SchemaError", "schema"),
+    (
+        "com.arcadedb.schema.Type$InconvertibleValueException",
+        "cannot be converted to type INTEGER",
+        "ValidationError",
+        "type_mismatch",
+    ),
+    (
+        E + "ValueOutOfRangeException",
+        "out of range for type FLOAT",
+        "ValidationError",
+        "type_mismatch",
+    ),
+    (
+        E + "InvalidPropertyTypeException",
+        "Property values cannot be maps",
+        "ValidationError",
+        "type_mismatch",
+    ),
+    (
+        E + "RecordVetoedException",
+        "a listener vetoed it",
+        "ValidationError",
+        "validation",
+    ),
+    (
+        "com.arcadedb.server.DatabaseAlreadyExistsException",
+        "Database 'db' already exists",
+        "DatabaseExistsError",
+        "database_exists",
+    ),
+]
+CASES += [
+    (
+        name.rsplit(".", 1)[-1],
+        f"Command failed: {name}: {message}",
+        [(name, message)],
+        class_name,
+        code,
+        name,
+    )
+    for name, message, class_name, code in _SUBCLASSES
+]
+
+
 def _ids(cases):
     return [case[0] for case in cases]
 

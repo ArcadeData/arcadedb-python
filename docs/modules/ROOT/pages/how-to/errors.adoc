@@ -83,8 +83,7 @@ A code that the table does not know is not an empty answer: `e.code` is `unknown
 
 == The codes
 
-// REMOVE WHEN: ArcadeData/arcadedb-python#544 merges; it gives these subclasses rows of their own.
-One row for each code. A row with more than one engine exception matches any of them. The engine exception is matched by its Java class name, and the name must be the same: a subclass of a listed exception that has no row of its own, for example `RecordVetoedException` (a `ValidationException`) or `DatabaseIsReopeningException` (a `DatabaseIsClosedException`), or, from engine 26.12.1, `IndexDropFailedException` and `ConstraintDropFailedException` (both a `SchemaException`, raised by an openCypher `DROP INDEX` or `DROP CONSTRAINT` of a name that does not exist), gets the code `unknown` unless a rule on its text matches (https://github.com/ArcadeData/arcadedb-python/issues/507[#507]). A failure that the Python layer raises itself, or that one package words differently, is matched by its text, after the rows that match a class. The first row that matches decides.
+Each row gives one hint, and a code that has more than one cause has a row for each. A row with more than one engine exception matches any of them. The engine exception is matched by its Java class name, exactly: a subclass of a listed class is named in a row of its own, or stays `unknown` for a reason that `tests/test_error_codes_subclasses.py` records. A failure that the Python layer raises itself, or that one package words differently, is matched by its text, after the rows that match a class. The first row that matches decides.
 
 [cols="2,2,3,5"]
 |===
@@ -117,7 +116,7 @@ One row for each code. A row with more than one engine exception matches any of 
 
 | `database_exists`
 | `DatabaseExistsError`
-| `DatabaseOperationException`
+| `DatabaseOperationException`, `DatabaseAlreadyExistsException`
 | A database already exists at this path: open it with `open_database(path)`, or choose another path.
 
 | `database_not_found`
@@ -130,6 +129,11 @@ One row for each code. A row with more than one engine exception matches any of 
 | `DatabaseIsClosedException`
 | The database was closed: open it again with `open_database(path)`, and read what you need from a result before you close the database.
 
+| `database_closed`
+| `DatabaseClosedError`
+| `DatabaseIsReopeningException`
+| The database is being reopened (a replica installing a snapshot, for example): wait a moment, then open it again and repeat the call.
+
 | `database_read_only`
 | `ArcadeDBError`
 | `DatabaseIsReadOnlyException`
@@ -139,6 +143,16 @@ One row for each code. A row with more than one engine exception matches any of 
 | `QuerySyntaxError`
 | `CommandSQLParsingException`, `CommandParsingException`
 | The statement does not parse: fix the token that the message points at (line and column), and check the keywords against the ArcadeDB SQL or openCypher syntax.
+
+| `syntax_error`
+| `QuerySyntaxError`
+| `CommandSemanticException`, `NonBooleanPatternExpressionException`
+| The statement parses but breaks a rule of the query language (an undefined variable, or a pattern where only a true or false value fits, for example): change what the message names.
+
+| `syntax_error`
+| `QuerySyntaxError`
+| `FeatureNotImplementedException`
+| The engine does not support this construct: write the statement another way (the message names the construct).
 
 | `timeout`
 | `QueryTimeoutError`
@@ -150,6 +164,16 @@ One row for each code. A row with more than one engine exception matches any of 
 | `ConcurrentModificationException`, `LockTimeoutException`, `NeedRetryException`
 | Another transaction changed the same data first: run the whole transaction again, for example with `db.run_in_transaction(fn)`, which retries it.
 
+| `conflict`
+| `ConflictError`
+| `RefusedBeforePublishingException`, `QuorumNotReachedException`, `ReplicationQueueFullException`, `ServerIsNotTheLeaderException`, `RetryLaterException`
+| The server or its cluster cannot take the transaction now (the message says why): run the whole transaction again, on the leader node when this node is not the leader.
+
+| `conflict`
+| `ConflictError`
+| `WALVersionGapException`
+| A replicated or recovered change does not follow the page version stored here, so this copy of the database may be behind or damaged: check the server log before you run the transaction again.
+
 | `type_not_found`
 | `SchemaError`
 | `SchemaException`
@@ -160,9 +184,14 @@ One row for each code. A row with more than one engine exception matches any of 
 | `AlreadyExistsException`, `TypeAlreadyExistsException`
 | A type, property or index with this name already exists: choose another name, or add `IF NOT EXISTS` to the CREATE statement of a type or an index.
 
+| `already_exists`
+| `SchemaError`
+| `EquivalentIndexException`
+| An index or constraint on these properties exists already, perhaps under another name: use it (`SELECT FROM schema:indexes` lists the indexes), or add `IF NOT EXISTS` to the CREATE statement.
+
 | `schema`
 | `SchemaError`
-| `SchemaException`
+| `SchemaException`, `ConstraintDropFailedException`, `IndexDropFailedException`
 | The schema does not allow this change: read the message, and compare it with the current schema (`SELECT FROM schema:types`).
 
 | `type_mismatch`
@@ -170,10 +199,20 @@ One row for each code. A row with more than one engine exception matches any of 
 | `IllegalArgumentException`, `TypeMismatchException`
 | A value does not fit the type of its property: send a value of the declared type (the message names the property and the type).
 
+| `type_mismatch`
+| `ValidationError`
+| `Type$InconvertibleValueException`, `ValueOutOfRangeException`, `InvalidPropertyTypeException`
+| A value cannot become the type it has to be (a wrong shape, a number out of range, or a map where a property cannot hold one): change the value that the message names.
+
 | `validation`
 | `ValidationError`
 | `ValidationException`
 | A property constraint (mandatory, not null, min, max, regexp or read-only) refused the record: change the value that the message names, or change the constraint in the schema.
+
+| `validation`
+| `ValidationError`
+| `RecordVetoedException`
+| A listener on the database vetoed this write: change the record so that the listener accepts it, or remove the listener.
 
 | `query_not_idempotent`
 | `ArcadeDBError`
@@ -191,7 +230,7 @@ The causes without a subclass (`database_read_only`, `query_not_idempotent`, `mi
 
 == Which error to retry
 
-`ConflictError` is the one that a retry can fix: another transaction changed the same data first. Run the whole transaction again, or let `db.run_in_transaction(fn)` do it, as described on xref:how-to/transactions.adoc[Transactions] and xref:how-to/concurrency.adoc[Concurrency, processes and crashes]. A `DuplicateKeyError` is not a conflict: the same statement fails again until the value changes. A `PartialCommitError` is a conflict that a retry must not repeat.
+`ConflictError` is the one that a retry can fix: another transaction changed the same data first, or the server or its cluster could not take the transaction (the hint says which, and a WAL version gap needs a look at the server log first). Run the whole transaction again, or let `db.run_in_transaction(fn)` do it, as described on xref:how-to/transactions.adoc[Transactions] and xref:how-to/concurrency.adoc[Concurrency, processes and crashes]. A `DuplicateKeyError` is not a conflict: the same statement fails again until the value changes. A `PartialCommitError` is a conflict that a retry must not repeat.
 
 [[partial-commit]]
 == A block that already committed part of its work

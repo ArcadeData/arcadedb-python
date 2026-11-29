@@ -147,6 +147,7 @@ NATIVE_NOT_APPLICABLE = {
     "test_jvm_windows_avx512.py": "JVM arguments of Windows hosts with AVX-512",
     "test_jar_provenance.py": "jar fingerprint of the JVM wheel",
     "test_jar_closure.py": "jar closure of the JVM wheel",
+    "test_error_codes_subclasses.py": "the exception classes in the engine jars of the JVM wheel",
     "test_java_package_shadowing.py": "JPype package import hooks",
     "test_jpype_bare_exceptions.py": "the installed JPype of the JVM wheel",
     "test_wheel_platform_tag.py": "JVM wheel tag",

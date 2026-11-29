@@ -292,6 +292,15 @@ def unknown_property_type(db):
     db.command("sql", "CREATE PROPERTY T.z FOOBAR")
 
 
+def undefined_cypher_variable(db):
+    db.query("opencypher", "MATCH (n:V) RETURN nothere").to_list()
+
+
+def list_for_an_integer(db):
+    with db.transaction():
+        db.command("sql", "INSERT INTO T SET id = [1, 2]")
+
+
 def division_by_zero(db):
     db.query("sql", "SELECT 1/0 AS x").to_list()
 
@@ -521,6 +530,19 @@ SCENARIOS = [
         "ArcadeDBError",
         "missing_parameter",
         E + "CommandParameterMissingException",
+    ),
+    # a subclass of a listed class has its own row (#507)
+    (
+        on_a_database(undefined_cypher_variable),
+        "QuerySyntaxError",
+        "syntax_error",
+        E + "CommandSemanticException",
+    ),
+    (
+        on_a_database(list_for_an_integer),
+        "ValidationError",
+        "type_mismatch",
+        "com.arcadedb.schema.Type$InconvertibleValueException",
     ),
     # failures that the table does not know stay ArcadeDBError with the code unknown, with the same text as before
     (
