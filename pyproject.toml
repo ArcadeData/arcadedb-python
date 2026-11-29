@@ -16,13 +16,9 @@ name = "arcadedb-jvm"
 version = "0.0.0"
 description = "ArcadeDB embedded multi-model database, JVM build with a bundled JRE (no Java installation needed). The native build is the package arcadedb; both import as arcadedb"
 readme = "README.md"
-# The upper bound is JPype: jpype1 1.7.1 has wheels for CPython 3.11 to 3.14 and none for 3.15 (JPype
-# merged 3.15 support in jpype-project/jpype#1501, not released yet). The wheels of this package are
-# py3-none-<platform>, so the wheel tag no longer keeps an installer off an interpreter: without this cap an installer
-# would put the wheel on 3.15 and then try to build JPype from source.
-# REMOVE THE CAP when jpype1 ships cp315 wheels: then add the 3.15 classifier below, 3.15 to PYTHONS in
-# scripts/select_matrix.py and the cap in tests/test_select_matrix.py.
-requires-python = ">=3.11,<3.15"
+# No upper bound. The wheels of this package are py3-none-<platform>, so the wheel tag does not keep an installer off an
+# interpreter. The Pythons that CI tests are the classifiers below (PYTHONS in scripts/select_matrix.py).
+requires-python = ">=3.11"
 license = { text = "Apache-2.0" }
 authors = [
     { name = "Taewoon Kim", email = "taewoon@humem.ai" }
@@ -37,6 +33,7 @@ classifiers = [
     "Programming Language :: Python :: 3.12",
     "Programming Language :: Python :: 3.13",
     "Programming Language :: Python :: 3.14",
+    "Programming Language :: Python :: 3.15",
     "Topic :: Database",
     "Topic :: Software Development :: Libraries :: Python Modules",
 ]
@@ -45,9 +42,12 @@ classifiers = [
 # holds without an instance goes through JPype, such as the KeyboardInterrupt of a Ctrl-C while a query calls a Python
 # function, or the StopIteration of next(). CPython 3.12 and later always hold an instance and are not affected.
 # REMOVE THE CAP when a newer jpype1 passes tests/test_jpype_bare_exceptions.py on Python 3.11.
+# FLOOR on CPython 3.15: jpype1 1.8.0 is the first release with cp315 wheels. The floor keeps a resolver from taking an
+# older jpype1 on 3.15, which has only a source archive there and would be compiled on the user's machine.
 dependencies = [
     "jpype1>=1.5.0,<1.8; python_version < '3.12'",
-    "jpype1>=1.5.0; python_version >= '3.12'",
+    "jpype1>=1.5.0; python_version >= '3.12' and python_version < '3.15'",
+    "jpype1>=1.8.0; python_version >= '3.15'",
 ]
 
 [tool.uv]

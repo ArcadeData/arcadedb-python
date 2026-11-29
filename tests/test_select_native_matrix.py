@@ -25,7 +25,7 @@ def test_pull_request_builds_one_platform_and_tests_one_python():
     assert [
         (t["key"], t["python"], t["shard"], t["suffix"]) for t in chosen["test"]
     ] == [
-        ("linux-x86_64", "3.14", f"{i}/{count}", f"-shard{i}")
+        ("linux-x86_64", "3.15", f"{i}/{count}", f"-shard{i}")
         for i in range(1, count + 1)
     ]
     assert chosen["pyver"] == [] and chosen["examples"] == []
@@ -86,8 +86,14 @@ def test_main_nightly_and_dispatch_build_all_four_platforms():
 def test_a_release_tests_every_supported_python_on_every_platform():
     chosen = sel.select("release")
     assert len(chosen["build"]) == 4
-    assert len(chosen["test"]) == 4 * 4
-    assert {t["python"] for t in chosen["test"]} == {"3.11", "3.12", "3.13", "3.14"}
+    assert len(chosen["test"]) == 4 * 5
+    assert {t["python"] for t in chosen["test"]} == {
+        "3.11",
+        "3.12",
+        "3.13",
+        "3.14",
+        "3.15",
+    }
 
 
 def test_pythons_are_the_classifiers_of_the_native_wheel():
@@ -134,7 +140,7 @@ def test_the_script_prints_github_output_lines():
     assert [leg["python"] for leg in json.loads(full[2].split("=", 1)[1])] == [
         "3.11",
         "3.13",
-        "3.15",
+        "3.14",
         "3.14t",
     ]
 
@@ -147,10 +153,9 @@ def _pyver(event):
 
 
 def test_the_python_version_job_covers_what_the_full_parity_run_leaves_out():
-    # a pull request (the fast tier) runs one Python, the parity suite on 3.14: every other Python waits for the full tier
+    # a pull request (the fast tier) runs one Python, the parity suite on 3.15: every other Python waits for the full tier
     assert _pyver("pull_request") == []
-    # the selection itself still knows what one full Python leaves out: the other three Pythons, 3.15 (no jpype1 wheel yet) and the
-    # free-threaded one
+    # the selection itself still knows what one full Python leaves out: the other four Pythons and the free-threaded one
     assert [
         (leg["python"], leg["freethreaded"], leg["polars"], leg["jpype"])
         for leg in sel.pyver_legs(sel.PULL_REQUEST_PYTHONS)
@@ -158,22 +163,19 @@ def test_the_python_version_job_covers_what_the_full_parity_run_leaves_out():
         ("3.11", False, True, True),
         ("3.12", False, True, True),
         ("3.13", False, True, True),
-        ("3.15", False, True, False),
+        ("3.14", False, True, True),
         ("3.14t", True, False, True),
     ]
-    # main, nightly, dispatch and a pull request that asks for the full tier test 3.12 and 3.14 in full
+    # main, nightly, dispatch and a pull request that asks for the full tier test 3.12 and 3.15 in full
     for event in ("pull_request_full", "push", "schedule", "workflow_dispatch"):
         assert _pyver(event) == [
             ("3.11", False, True, True),
             ("3.13", False, True, True),
-            ("3.15", False, True, False),
+            ("3.14", False, True, True),
             ("3.14t", True, False, True),
         ]
-    # a release tests 3.11 to 3.14 in full: 3.15 and the free-threaded build are left
-    assert _pyver("release") == [
-        ("3.15", False, True, False),
-        ("3.14t", True, False, True),
-    ]
+    # a release tests 3.11 to 3.15 in full: only the free-threaded build is left
+    assert _pyver("release") == [("3.14t", True, False, True)]
 
 
 def test_the_python_version_job_never_repeats_a_full_parity_leg_and_has_no_polars_on_a_free_threaded_python():

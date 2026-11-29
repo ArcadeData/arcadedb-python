@@ -61,7 +61,7 @@ print_usage() {
     echo "PYTHON_VERSION:"
     echo "  Python of the Linux (Docker) build and its smoke test (default: 3.12); ignored on macOS and Windows."
     echo "  The wheel is py3-none-<platform>: the same file whichever Python builds it"
-    echo "  Examples: 3.11, 3.12, 3.13, 3.14"
+    echo "  Examples: 3.11, 3.12, 3.13, 3.14, 3.15"
     echo ""
     echo "JAR_LIB_DIR (optional):"
     echo "  Directory containing ArcadeDB JARs to embed"

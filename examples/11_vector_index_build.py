@@ -158,7 +158,7 @@ def resolve_milvus_compose_version(release_tag: str) -> str:
 
 # The uv release the containers download: the version the repo's CI pins (.github/workflows/test-native.yml UV_VERSION),
 # fetched straight from its release URL instead of asking the GitHub API for "latest" (unpinned, and rate-limited for anonymous use).
-UV_VERSION = "0.12.0"
+UV_VERSION = "0.13.10"
 
 
 def uv_bootstrap_commands(python_cmd: str = "python") -> List[str]:

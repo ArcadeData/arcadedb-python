@@ -24,8 +24,8 @@ PLATFORM_TAGS = {
     "macos-arm64": "macosx_11_0_arm64",
     "windows-x64": "win_amd64",
 }
-PYTHONS = ["3.11", "3.12", "3.13", "3.14"]
-PYVER_PYTHONS = ["3.15", "3.14t"]
+PYTHONS = ["3.11", "3.12", "3.13", "3.14", "3.15"]
+PYVER_PYTHONS = ["3.14t"]
 
 
 def _script() -> str:

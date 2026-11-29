@@ -151,7 +151,7 @@ A build that fails is a bad draw, not a bug to chase: the same commit, built aga
 . Stop at the first pass and approve the deployment.
 . When K builds have all failed, stop. The tool does not decide what happens next: that is the owner's call, with the JSON of every attempt in front of them.
 
-Each attempt is a full release run of all four platforms on Python 3.11 to 3.14, on the runner limit that the organisation shares with upstream ArcadeDB. Do not start one without a reason. A control that reads outside 0.97 to 1.03 (exit status 3) is not a failed build: run the same wheels again.
+Each attempt is a full release run of all four platforms on Python 3.11 to 3.15, on the runner limit that the organisation shares with upstream ArcadeDB. Do not start one without a reason. A control that reads outside 0.97 to 1.03 (exit status 3) is not a failed build: run the same wheels again.
 
 [[_release_notes]]
 == What goes into the release notes

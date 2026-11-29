@@ -7,7 +7,7 @@
 #
 # REQUIRED BUILD ARGS (passed from build.sh):
 #   PYTHON_VERSION - Python that builds the wheel and runs its smoke test (e.g., 3.12). The wheel is py3-none-<platform>
-#                    (setup.py), so any of 3.11 to 3.14 gives the same file; the test workflow runs it on each
+#                    (setup.py), so any of 3.11 to 3.15 gives the same file; the test workflow runs it on each
 #   PACKAGE_NAME - always: arcadedb-jvm
 #   PACKAGE_DESCRIPTION - package description
 #   TARGET_PLATFORM - Linux target platform for bundled JRE (linux-x64, linux-arm64)
@@ -210,7 +210,7 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
     && rm -rf /var/lib/apt/lists/*
 
 # Install uv (pinned, the same version as the CI workflows)
-ARG UV_VERSION=0.12.0
+ARG UV_VERSION=0.13.10
 ENV PATH="/root/.cargo/bin:/root/.local/bin:${PATH}"
 RUN curl -LsSf "https://astral.sh/uv/${UV_VERSION}/install.sh" | sh && uv --version
 
@@ -236,8 +236,8 @@ COPY README.md ./
 
 
 # The wheel is built with `build` run through uvx, in an isolated environment that uv creates from [build-system]
-# (setuptools, wheel). No jpype1: setup.py never imports it, and a Python without a JPype wheel (3.15, until JPype > 1.7.1)
-# would compile it. Nothing is installed into the image's Python, and uv never downloads another one.
+# (setuptools, wheel). No jpype1: setup.py never imports it, and a Python without a JPype wheel (a new CPython before JPype
+# releases for it) would compile it. Nothing is installed into the image's Python, and uv never downloads another one.
 ENV UV_PYTHON_DOWNLOADS=never
 
 # Re-declare build args for this stage (required after FROM)
@@ -333,7 +333,7 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
     && rm -rf /var/lib/apt/lists/*
 
 # Install uv (pinned, the same version as the CI workflows)
-ARG UV_VERSION=0.12.0
+ARG UV_VERSION=0.13.10
 ENV PATH="/root/.cargo/bin:/root/.local/bin:${PATH}"
 RUN curl -LsSf "https://astral.sh/uv/${UV_VERSION}/install.sh" | sh && uv --version
 
