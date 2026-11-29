@@ -650,9 +650,9 @@ def test_the_classes_of_the_table_of_codes_are_read_from_this_repository():
     assert "com.arcadedb.exception.DuplicatedKeyException" in errors
 
 
-def test_a_change_inside_a_method_body_is_no_finding_but_its_pull_request_is_listed():
+def test_a_change_inside_a_method_body_is_no_finding_but_its_fix_commit_is_listed():
     scan = scan_of(changed_engine())
-    assert 106 in [commit.pull_request for commit, _ in scan.others]
+    assert 106 in numbers(scan.fixes)
     assert 106 not in found(scan).values()
 
 
@@ -690,14 +690,18 @@ def test_a_file_the_scan_reads_that_moved_is_an_error_not_silence():
 # -- the text -------------------------------------------------------------------------------------------------------------------------
 
 
+def outside_code(text: str) -> str:
+    """The markdown that GitHub reads: without the code spans and the link targets."""
+    return re.sub(r"\]\([^)]*\)", "]", re.sub(r"`[^`\n]*`", "", text))
+
+
 def test_the_text_never_links_into_upstream_or_names_a_person_or_a_local_issue():
     scan = scan_of(changed_engine())
     body = ew.render(scan, "https://example.invalid/run")
     assert "https://github.com/ArcadeData/arcadedb/" not in body
     assert "https://redirect.github.com/ArcadeData/arcadedb/pull/104" in body
-    outside_code = re.sub(r"\]\([^)]*\)", "]", re.sub(r"`[^`\n]*`", "", body))
-    assert not re.search(r"(?<![\w&])#\d", outside_code)
-    assert "@" not in outside_code
+    assert not re.search(r"(?<![\w&])#\d", outside_code(body))
+    assert "@" not in outside_code(body)
     assert chr(0x2014) not in body
     assert ew.read_marker(body) == {
         "base": scan.base,
@@ -790,7 +794,8 @@ def test_an_unchanged_result_writes_nothing_and_an_empty_one_opens_nothing():
     api, scan = FakeApi(), scan_of(changed_engine())
     current = {"number": 4, "body": ew.render(scan)}
     ew.publish(api, "o/r", scan, current, "")
-    scan.findings = []
+    scan.findings, scan.features = [], []
+    assert scan.fixes
     ew.publish(api, "o/r", scan, None, "")
     ew.publish(api, "o/r", scan, current, "")
     assert api.calls == []
@@ -808,6 +813,135 @@ def test_a_newer_finding_rewrites_the_text_and_comments_on_it_only():
     ]
     comment = api.calls[1][2]["body"]
     assert "COLUMNAR" in comment and "void drop(String)" not in comment
+    assert comment.startswith("6 new findings and 1 new `feat` commit, ")
+
+
+# -- the two lists of commits ---------------------------------------------------------------------------------------------------------
+
+
+def listed_engine():
+    """No finding at all: only commits whose subjects and files decide where they are listed."""
+    local = f"{E}/database/LocalDatabase.java"
+    body = LOCAL % "public void begin() { %s }"
+    other = "bolt/src/main/java/com/arcadedb/bolt/Pipeline.java"
+    pipeline = "package com.arcadedb.bolt;\npublic class Pipeline { %s }\n"
+    return FakeRepo(
+        FIRST,
+        ("feat: in a module the scan does not read (#1)", {other: pipeline % ""}),
+        ("fix: a body in a watched class (#2)", {local: body % "two();"}),
+        ("fix(bolt): outside the watched classes (#3)", {other: pipeline % "int a;"}),
+        ("Feat(sql)!: @someone closes #9 (#4)", {local: body % "four();"}),
+        ("perf: neither word (#5)", {local: body % "five();"}),
+        ("fix: pushed without a pull request", {local: body % "six();"}),
+        ("fix: the grammar is no class (#7)", {ew.PARSER_FILE: GRAMMAR % "" + "\n"}),
+    )
+
+
+def numbers(listed):
+    return [commit.pull_request for commit, _ in listed]
+
+
+def test_feat_commits_and_fix_commits_on_watched_classes_are_listed_with_their_pull_request():
+    scan = scan_of(listed_engine())
+    assert scan.findings == []
+    # newest first; a `feat` commit counts whatever it touched, a `fix` commit only when it changed a watched class
+    assert numbers(scan.features) == [4, 1]
+    assert numbers(scan.fixes) == [None, 2]
+    assert numbers(scan.others) == [7, 5]
+    body = ew.render(scan)
+    features, rest = body.split("## New features upstream", 1)[1].split("## Fixes", 1)
+    fixes, others = rest.split("<details>", 1)
+    assert "/pull/1)" in features and "/pull/4)" in features
+    assert "(LocalDatabase.java)" in features
+    assert "/pull/2)" in fixes and f"/commit/{scan.fixes[0][0].sha})" in fixes
+    assert "/pull/5)" in others and "/pull/2)" not in others
+    assert "/pull/3)" not in body
+    assert "@" not in outside_code(body)
+    assert not re.search(r"(?<![\w&])#\d", outside_code(body))
+
+
+def test_a_feat_commit_alone_opens_the_issue_and_fix_commits_alone_do_not():
+    local = f"{E}/database/LocalDatabase.java"
+    change = {local: LOCAL % "public void begin() { x(); }"}
+    api = FakeApi()
+    fixed = scan_of(FakeRepo(FIRST, ("fix: a body (#1)", change)))
+    assert numbers(fixed.fixes) == [1] and not fixed.relevant
+    ew.publish(api, "o/r", fixed, None, "")
+    assert api.calls == []
+    new = scan_of(FakeRepo(FIRST, ("feat: a body (#2)", change)))
+    assert new.findings == [] and new.relevant
+    ew.publish(api, "o/r", new, None, "")
+    ((method, path, payload),) = api.calls
+    assert (method, path) == ("POST", "repos/o/r/issues")
+    assert "0 findings, 1 `feat` commit, and 0 `fix` commits" in payload["body"]
+    assert "/pull/2)" in payload["body"]
+
+
+def test_a_newer_feat_commit_is_commented_on_and_a_newer_fix_only_rewrites_the_text():
+    repo = listed_engine()
+
+    def update(shown: int, now: int) -> list:
+        """The calls of a run at the commit `now` on an issue that was written at the commit `shown`."""
+        api = FakeApi()
+        before = scan_of(repo, head=repo.log[shown - 1].sha)
+        current = {"number": 4, "body": ew.render(before)}
+        ew.publish(api, "o/r", scan_of(repo, head=repo.log[now - 1].sha), current, "")
+        return api.calls
+
+    patch, comment = update(3, 4)
+    assert patch[:2] == ("PATCH", "repos/o/r/issues/4")
+    assert comment[:2] == ("POST", "repos/o/r/issues/4/comments")
+    text = comment[2]["body"]
+    assert text.startswith("1 new `feat` commit, ")
+    assert "/pull/4)" in text and "/pull/1)" not in text
+    assert "@" not in outside_code(text)
+    # a `perf` and a `fix` commit: the list of fixes grew, so the text is rewritten, without a comment
+    assert [call[:2] for call in update(4, 6)] == [("PATCH", "repos/o/r/issues/4")]
+    # a `perf` commit alone is nothing new
+    assert update(4, 5) == []
+
+
+def many_commits(word: str, count: int) -> list:
+    path = f"{E}/database/Database.java"
+    return [
+        (ew.Commit(f"{n:040x}", "d", f"{word}: {'x' * 200} (#{n})"), [path])
+        for n in range(1, count + 1)
+    ]
+
+
+def test_long_lists_of_commits_are_cut_with_a_count_and_the_full_text_keeps_them():
+    url = "https://example.invalid/run"
+    scan = scan_of(changed_engine())
+    scan.features, scan.fixes = many_commits("feat", 400), many_commits("fix", 400)
+    full = ew.render(scan, url)
+    assert full.count("`feat: x") == 400 and full.count("`fix: x") == 400
+    body = ew.fit(scan, url)
+    assert len(body) <= ew.BODY_LIMIT < len(full)
+    for word in ("feat", "fix"):
+        shown = body.count(f"`{word}: x")
+        assert 0 < shown < 400
+        assert f"{400 - shown} more are in the [run]({url})." in body
+    assert ew.read_marker(body)["head"] == scan.head
+
+
+def test_the_list_of_fix_commits_is_cut_before_the_list_of_feat_commits():
+    scan = scan_of(changed_engine())
+    scan.features, scan.fixes = many_commits("feat", 40), many_commits("fix", 400)
+    body = ew.fit(scan, "https://example.invalid/run")
+    assert body.count("`feat: x") == 40
+    assert 0 < body.count("`fix: x") < 400
+
+
+def test_the_shortest_cut_fits_when_every_part_is_long():
+    scan = scan_of(changed_engine())
+    scan.findings = [
+        ew.Finding(section, "changed", "s" * 400, "d" * 400, f"{E}/{'F' * 80}.java")
+        for section, _ in ew.SECTIONS
+        for _ in range(200)
+    ]
+    scan.features, scan.fixes = many_commits("feat", 900), many_commits("fix", 900)
+    scan.others = many_commits("perf", 900)
+    assert len(ew.fit(scan, "https://example.invalid/run")) <= ew.BODY_LIMIT
 
 
 # -- when and how it runs -------------------------------------------------------------------------------------------------------------
