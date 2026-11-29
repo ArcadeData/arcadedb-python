@@ -143,10 +143,12 @@ def probe(arm):
 
 
 def hs_files(log_dir):
+    # with the time of the last write: Windows reuses process ids, so a later crash can write a name that exists
     found = set()
     for folder in (log_dir, EXAMPLES):
         if folder.is_dir():
-            found.update(folder.glob("hs_err_pid*.log"))
+            for path in folder.glob("hs_err_pid*.log"):
+                found.add((path, path.stat().st_mtime_ns))
     return found
 
 
@@ -197,7 +199,7 @@ def run_once(phase, arm, index, args):
     except subprocess.TimeoutExpired as expired:
         code, output = "timeout", expired.output or b""
     wall = time.perf_counter() - clock
-    new = sorted(hs_files(log_dir) - before)
+    new = sorted(path for path, _ in hs_files(log_dir) - before)
     row = dict.fromkeys(FIELDS, "")
     row.update(
         phase=phase,
