@@ -8,7 +8,7 @@ ifdef::env-github[]
 :jvm-pkg-name: arcadedb-jvm
 endif::[]
 
-// Sources: the pull requests ArcadeData/arcadedb-python #479 to #483, and the changes of issues #454, #445 and #504. Pinned by tests/test_run_in_transaction_partial_commit.py, tests/test_auto_transaction_default.py, tests/test_error_codes_table.py, tests/test_error_codes_parity.py, tests/test_lazy_import.py, tests/test_cross_wheel_golden.py and tests/test_insert_many_integer_types.py.
+// Sources: the pull requests ArcadeData/arcadedb-python #479 to #483, and the changes of issues #454, #445, #504 and #352. Pinned by tests/test_jvm_windows_avx512.py, tests/test_run_in_transaction_partial_commit.py,tests/test_auto_transaction_default.py, tests/test_error_codes_table.py, tests/test_error_codes_parity.py, tests/test_lazy_import.py, tests/test_cross_wheel_golden.py and tests/test_insert_many_integer_types.py.
 
 Read this page before you move a program from 26.11.1, or from one of its post releases, to 26.12.1. It covers both packages, `{native-pkg-name}` and `{jvm-pkg-name}`. The changes of the engine itself are listed with the https://github.com/ArcadeData/arcadedb/releases[releases of ArcadeDB].
 
@@ -57,6 +57,10 @@ See xref:how-to/errors.adoc#partial-commit[A block that already committed part o
 === A relative path is taken from the current directory
 
 Before, a relative database path, or a relative `root_path` of `ArcadeDBServer`, did not name one directory once your program had changed its directory with `os.chdir`, because the engine resolved a part of the path against the directory in which it had started. For example, `database_exists` could answer `False` for a database that you had just created, and a second database with the same relative path in another directory was refused as already in use. Now both packages take a relative path from the current directory at the time of the call. `db.get_database_path()` and the error messages show the absolute path, also when you passed a relative one. See xref:how-to/databases-and-queries.adoc[Databases and queries].
+
+=== `{jvm-pkg-name}` uses narrower vectors on some Windows hosts
+
+On Windows on x86-64 with AVX-512, build 26100 or 26200 (Windows 11 24H2 and 25H2, Windows Server 2025), the JVM now starts with `-XX:UseAVX=2 -XX:MaxVectorSize=16` and logs one warning. This works around a likely Windows bug that has crashed the JVM in vector index code. On the two affected hosts that we measured, `create_index` took 37 to 41% longer and a whole vector index example 21 to 24% longer. `ARCADEDB_WINDOWS_AVX512_WORKAROUND=0` turns it off. `{native-pkg-name}` is not changed. See xref:installation.adoc#windows-avx512[Windows hosts with AVX-512].
 
 === Engine 26.12.1
 

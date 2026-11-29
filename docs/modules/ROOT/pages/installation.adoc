@@ -157,6 +157,51 @@ WARNING: *One JVM configuration per process.* JVM options are locked after the J
 
 Each Python process starts its own JVM, and each JVM sees the whole container limit. With several Python processes in one container, give each process its own `heap_size`.
 
+[[windows-avx512]]
+=== Windows hosts with AVX-512
+
+On some Windows hosts, `start_jvm` adds `-XX:UseAVX=2 -XX:MaxVectorSize=16` to the JVM options and logs one warning that says so. All of these must be true:
+
+* The system is Windows on x86-64.
+* The Windows build is 26100 or 26200 (Windows 11 24H2 and 25H2, Windows Server 2025).
+* The CPU has AVX-512 (`IsProcessorFeaturePresent(41)` is true).
+
+Every other host starts as before. The `{native-pkg-name}` package needs nothing: it has no HotSpot JVM, so these flags have no meaning there, and its library is compiled ahead of time for the x86-64 baseline (`-march=compatibility`, without the Vector API). We did not test the native package on an affected host or inspect its machine code.
+
+==== Why
+
+On affected hosts, `{jvm-pkg-name}` has crashed with `EXCEPTION_ACCESS_VIOLATION` in vector index code (`VamanaDiversityProvider.isDiverse`), see {repo-url}/issues/352[issue #352]. The likely cause is a Windows bug (JDK-8365196) that loses AVX-512 register state when a thread resumes after a JVM pause. If so, an affected host can also return a wrong similarity score without an error. We have not reproduced the Windows bug on its own.
+
+In a test on `windows-2025` CI runners, one vector index example crashed in 6 of 600 runs without the flags and in 0 of 600 runs with them. The two sets of runs were on different CPUs (Intel Xeon 8573C without the flags, AMD EPYC 9V74 with them), so the test supports the flags and does not prove that they prevent the crash.
+
+==== What it costs
+
+Vector work is slower with the flags. The table gives how much longer the same example took with the flags than without them, on two affected hosts (medians of 15 runs for each setting, taken in turn on one host). We did not measure other workloads.
+
+[cols="2,1,1"]
+|===
+| Host | `create_index` phase | Whole example
+
+| Intel Xeon 8573C
+| 41% longer
+| 24% longer
+
+| AMD EPYC 9V74
+| 37% longer
+| 21% longer
+
+|===
+
+==== Turn it off
+
+Set the environment variable `ARCADEDB_WINDOWS_AVX512_WORKAROUND=0` (or `false`, `no`, `off`) before the JVM starts. A `-XX:UseAVX` or `-XX:MaxVectorSize` of your own also wins: when either one is in `jvm_args`, `ARCADEDB_JVM_ARGS`, `JAVA_TOOL_OPTIONS` or `_JAVA_OPTIONS`, the package adds neither flag.
+
+Turn it off only when you know that your Windows build has the fix. The author of a https://github.com/Auties00/jdk-c2-avx512-windows-repro[public reproducer] reports that Windows 11 24H2 and 25H2 are fixed from kernel 26100.7920, and that no Windows Server 2025 kernel with the fix exists yet. We have not verified either statement, so the default covers every revision of the two builds.
+
+==== When it will be removed
+
+We will remove the default, or limit it to the revisions without the fix, when a Windows update that fixes the bug is confirmed: the CI test of issue #352 then runs without the flags on a fixed host and does not crash.
+
 [[jvm-cds]]
 === Class-data sharing
 
