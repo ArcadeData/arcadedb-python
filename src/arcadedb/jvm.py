@@ -52,6 +52,17 @@ _MAX_HEAP_FLAG_PREFIXES = (
 _JVM_INTERRUPT = None  # the `interrupt` the running JVM was started with
 _LOG_DIR_USED = None  # the log directory the running JVM was started with
 
+# Windows on x86-64 with AVX-512 on the affected build line (ArcadeData/arcadedb-python#352). The likely cause (JDK-8365196):
+# Windows loses AVX-512 register state when a thread resumes after a JVM pause, so C2 code reads a zeroed reference and the
+# process dies in jvector's VamanaDiversityProvider.isDiverse. These two flags keep HotSpot off the state that is lost.
+# Remove this default when a Windows update that fixes the bug is confirmed.
+WINDOWS_AVX512_ENV = "ARCADEDB_WINDOWS_AVX512_WORKAROUND"
+_WINDOWS_AVX512_FLAGS = ("-XX:UseAVX=2", "-XX:MaxVectorSize=16")
+# 26100 is Windows 11 24H2 and Windows Server 2025. Windows 11 25H2 is an enablement package on the same files that
+# reports build 26200.
+_WINDOWS_AVX512_BUILDS = (26100, 26200)
+_PF_AVX512F_INSTRUCTIONS_AVAILABLE = 41  # argument of IsProcessorFeaturePresent
+
 _ENGINE_LOG_RESOURCE = "arcadedb-log.properties"
 
 
@@ -455,6 +466,16 @@ def start_jvm(
         Path for JVM crash logs (default: ``hs_err_pid%p.log`` in the log
         directory above). ``-XX:ErrorFile=`` in ``jvm_args`` wins over it.
 
+    ARCADEDB_WINDOWS_AVX512_WORKAROUND (optional)
+        On Windows on x86-64 with AVX-512, build 26100 or 26200 (Windows 11
+        24H2 and 25H2, Windows Server 2025), the JVM starts with
+        ``-XX:UseAVX=2 -XX:MaxVectorSize=16`` and one warning says so. It
+        mitigates a JVM crash in vector index code; vector index builds are
+        slower. ``0`` (or ``false``, ``no``, ``off``) turns the default off.
+        Neither flag is added when ``-XX:UseAVX`` or ``-XX:MaxVectorSize`` is
+        in ``jvm_args``, ``ARCADEDB_JVM_ARGS``, ``JAVA_TOOL_OPTIONS`` or
+        ``_JAVA_OPTIONS``.
+
     Note: JVM options must be set BEFORE the first JVM start, as the JVM
           can only be configured once per Python process.
     """
@@ -520,6 +541,7 @@ def start_jvm(
         jvm_args=jvm_args,
         common_pool_parallelism=common_pool_parallelism,
         log_dir=log_dir,
+        announce=True,
     )
     _check_initial_heap(jvm_args)
     aot_flags = _aot_flags(aot, jvm_args, classpath)
@@ -795,14 +817,55 @@ def _prepare_log_dir(log_dir: Path, jar_files: Iterable[str]) -> Path:
     return log_dir
 
 
+def _windows_avx512_affected() -> bool:
+    """Whether this host is Windows on x86-64, on an affected build, with a CPU that has AVX-512."""
+    if sys.platform != "win32" or platform.machine().lower() not in ("amd64", "x86_64"):
+        return False
+    try:
+        if sys.getwindowsversion().build not in _WINDOWS_AVX512_BUILDS:
+            return False
+        import ctypes
+
+        present = ctypes.windll.kernel32.IsProcessorFeaturePresent
+        return bool(present(_PF_AVX512F_INSTRUCTIONS_AVAILABLE))
+    except (AttributeError, OSError) as exc:  # never fail a start over this check
+        _LOGGER.debug("AVX-512 check skipped: %s: %s", type(exc).__name__, exc)
+        return False
+
+
+def _windows_avx512_flags(args: list[str]) -> list[str]:
+    """The AVX-512 workaround flags to add to ``args``.
+
+    None when ``ARCADEDB_WINDOWS_AVX512_WORKAROUND`` turns the default off, when the user chose ``-XX:UseAVX`` or
+    ``-XX:MaxVectorSize`` (in ``args``, or in a variable that the JVM reads by itself), or when the host is not affected.
+    """
+    value = os.environ.get(WINDOWS_AVX512_ENV, "").strip().lower()
+    if value in ("0", "false", "no", "off"):
+        return []
+    chosen = [
+        *args,
+        os.environ.get("JAVA_TOOL_OPTIONS", ""),
+        os.environ.get("_JAVA_OPTIONS", ""),
+    ]
+    if any("-XX:UseAVX" in a or "-XX:MaxVectorSize" in a for a in chosen):
+        return []
+    if not _windows_avx512_affected():
+        return []
+    return list(_WINDOWS_AVX512_FLAGS)
+
+
 def _build_jvm_args(
     heap_size: Optional[str],
     disable_xml_limits: bool,
     jvm_args: Optional[Union[Iterable[str], str]],
     common_pool_parallelism: Optional[int] = None,
     log_dir: Optional[Path] = None,
+    announce: bool = False,
 ) -> list[str]:
-    """Helper to construct JVM arguments from params, env vars, and defaults."""
+    """Helper to construct JVM arguments from params, env vars, and defaults.
+
+    ``announce`` is set for the arguments that really start the JVM: a default that changes performance is then logged.
+    """
     if common_pool_parallelism is not None and common_pool_parallelism < 1:
         raise ArcadeDBError("common_pool_parallelism must be >= 1")
 
@@ -892,6 +955,18 @@ def _build_jvm_args(
     # archive dumped with another setting of it, so a change here is a change there, and tests/test_jvm_cds.py fails when they differ.
     if not any("UseCompactObjectHeaders" in arg for arg in merged_args):
         merged_args.append("-XX:+UseCompactObjectHeaders")
+
+    # Windows hosts with AVX-512 only (see WINDOWS_AVX512_ENV above).
+    avx512_flags = _windows_avx512_flags(merged_args)
+    if avx512_flags:
+        merged_args.extend(avx512_flags)
+        if announce:
+            _LOGGER.warning(
+                "Windows with AVX-512: starting the JVM with %s to avoid a known crash (ArcadeData/arcadedb-python#352); "
+                "vector index builds are slower. Set %s=0 to turn this off.",
+                " ".join(avx512_flags),
+                WINDOWS_AVX512_ENV,
+            )
 
     # Heap handling (single place):
     # - An explicit heap_size wins over every -Xmx from the environment or jvm_args.
