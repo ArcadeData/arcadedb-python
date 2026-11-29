@@ -407,6 +407,14 @@ class NativeGraphBatch(_BaseGraphBatch):
                         f"Failed to buffer batch edges '{edge_type}': property names must be str, got {key!r}"
                     )
         chunk = self._BULK_CHUNK
+        # all chunks before the first edge is buffered, so a call with an endpoint that is not a vertex leaves nothing behind
+        for start in range(0, len(source_rids), chunk):
+            self._op(
+                f"Failed to buffer batch edges '{edge_type}'",
+                "check_endpoints",
+                src=";".join(source_rids[start : start + chunk]),
+                dst=";".join(destination_rids[start : start + chunk]),
+            )
         if properties is None:
             # no properties: the RIDs of a chunk go over as two ';'-joined texts (as EdgeBatcher.newEdgesJoined takes them on the
             # JPype path) and are read straight into RIDs, not as two JSON lists of Strings

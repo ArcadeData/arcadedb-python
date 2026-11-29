@@ -315,8 +315,9 @@ Both arguments are bounds, not allocations you must reach: a batch that holds mo
 
 == Edge endpoints in a graph batch
 
-// REMOVE WHEN: the endpoint check of ArcadeData/arcadedb-python#543 merges; its section replaces this one.
-`GraphBatch.new_edge` and `GraphBatch.new_edges` do not check, on either package, that an endpoint is a vertex that exists (https://github.com/ArcadeData/arcadedb-python/issues/506[#506]). A RID of no record, or a RID of a document or an edge, is buffered like any other endpoint, and the error comes only at the flush or at `close()`: `RecordNotFoundError` for a RID of no record, and an `ArcadeDBError` for a document or an edge. By then the batch can already have written edge records that `out()` and `in()` do not reach, in the worst case every edge of the load. Pass vertices or RIDs that the load itself created or read, and check RIDs that come from elsewhere before you buffer edges to them.
+`GraphBatch.new_edge` and `GraphBatch.new_edges` take vertices or RIDs, on both packages, and check that every endpoint is a vertex that exists before they buffer an edge. A RID of no record raises `RecordNotFoundError`, a RID of a document or an edge raises `ArcadeDBError`, and both name the RID. A refused call buffers nothing, and the batch stays usable. The check reads each endpoint once for each edge, so it adds to the time of a large load.
+
+The check is there because the engine's batch takes the endpoints on trust: a flush or close that got a bad one failed after it had written the edge records, and then no vertex led to any edge of the load. A vertex that you delete between the call and the flush is not caught, so do not delete vertices while a batch that points at them is open.
 
 == If a graph batch is interrupted
 
