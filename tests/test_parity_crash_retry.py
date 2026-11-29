@@ -236,10 +236,11 @@ os._exit(int(sys.argv[3]))
 SEGV = """
 import os, sys
 if sys.platform == "win32":
-    # a real access violation (0xC0000005); ctypes would turn one into an OSError, and raise(SIGSEGV) exits with 3
-    import ctypes, faulthandler
+    # a real access violation (0xC0000005): ctypes reads address 0 in its own code. A fault inside a ctypes function
+    # call would become an OSError, and raise(SIGSEGV) exits with 3. (faulthandler._read_null() is gone in Python 3.15.)
+    import ctypes
     ctypes.windll.kernel32.SetErrorMode(0x8003)  # no crash dialog and no Windows Error Reporting for this child
-    faulthandler._read_null()
+    ctypes.c_int.from_address(0).value
 else:
     import resource, signal
     resource.setrlimit(resource.RLIMIT_CORE, (0, 0))  # no core file for a test child
@@ -458,15 +459,13 @@ def test_the_harness_retry_is_off_unless_asked_for():
 # ---------------------------------------------------------------------------------------------------------------------------------
 
 FAULT_CHILD = """
-import faulthandler, os, sys
+import ctypes, faulthandler, os, sys
 
 if os.name == "posix":
     import resource
 
     resource.setrlimit(resource.RLIMIT_CORE, (0, 0))  # no core file for a test child
 else:
-    import ctypes
-
     ctypes.windll.kernel32.SetErrorMode(0x8003)  # no crash dialog and no Windows Error Reporting for this child
 
 sys.path.insert(0, sys.argv[1])
@@ -502,7 +501,7 @@ os.environ[conftest.FAULT_FILE_ENV] = trace
 conftest.pytest_configure(None)
 assert faulthandler.is_enabled(), "native on win32 with the variable"
 print("configured", flush=True)
-faulthandler._read_null()  # a read of address 0: an access violation on Windows, SIGSEGV elsewhere
+ctypes.c_int.from_address(0).value  # a read of address 0: an access violation on Windows, SIGSEGV elsewhere
 """
 
 
