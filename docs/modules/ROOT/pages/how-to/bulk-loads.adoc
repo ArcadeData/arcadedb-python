@@ -313,6 +313,11 @@ with db.graph_batch(batch_size=100, chunk_cache_capacity=1_000) as batch:
 
 Both arguments are bounds, not allocations you must reach: a batch that holds more edges than `batch_size` flushes early, and a cache that fills evicts entries and reloads them from the database on a miss. Leave them at their defaults for a bulk load of many edges in one batch. The numbers are one machine and single runs, so read them as an order of magnitude.
 
+== Edge endpoints in a graph batch
+
+// REMOVE WHEN: the endpoint check of ArcadeData/arcadedb-python#543 merges; its section replaces this one.
+`GraphBatch.new_edge` and `GraphBatch.new_edges` do not check, on either package, that an endpoint is a vertex that exists (https://github.com/ArcadeData/arcadedb-python/issues/506[#506]). A RID of no record, or a RID of a document or an edge, is buffered like any other endpoint, and the error comes only at the flush or at `close()`: `RecordNotFoundError` for a RID of no record, and an `ArcadeDBError` for a document or an edge. By then the batch can already have written edge records that `out()` and `in()` do not reach, in the worst case every edge of the load. Pass vertices or RIDs that the load itself created or read, and check RIDs that come from elsewhere before you buffer edges to them.
+
 == If a graph batch is interrupted
 
 This section is about a `graph_batch()` load that stops before `close()` returns, for example when the process is killed (`kill -9`, the out-of-memory killer, power loss). An exception inside a `with db.graph_batch() as batch:` block still runs `close()`. The numbers below come from a kill probe on the `arcadedb` (native) package: `kill -9` in the middle of the edge phase, the default `commit_every=1000`, with and without `use_wal=True`. In the 40 kills of the probe, no committed vertex or edge chunk was lost, no record was torn, no edge pointed at a missing vertex, and every database reopened and accepted writes. The example below is one of these kills: 30,000 vertices and 70,000 edge records were in the database afterwards.
