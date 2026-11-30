@@ -83,7 +83,8 @@ A code that the table does not know is not an empty answer: `e.code` is `unknown
 
 == The codes
 
-One row for each code. A row with more than one engine exception matches any of them. The engine exception is matched by its Java class name. A failure that the Python layer raises itself, or that one package words differently, is matched by its text, after the rows that match a class. The first row that matches decides.
+// REMOVE WHEN: ArcadeData/arcadedb-python#544 merges; it gives these subclasses rows of their own.
+One row for each code. A row with more than one engine exception matches any of them. The engine exception is matched by its Java class name, and the name must be the same: a subclass of a listed exception that has no row of its own, for example `RecordVetoedException` (a `ValidationException`) or `DatabaseIsReopeningException` (a `DatabaseIsClosedException`), gets the code `unknown` unless a rule on its text matches (https://github.com/ArcadeData/arcadedb-python/issues/507[#507]). A failure that the Python layer raises itself, or that one package words differently, is matched by its text, after the rows that match a class. The first row that matches decides.
 
 [cols="2,2,3,5"]
 |===
