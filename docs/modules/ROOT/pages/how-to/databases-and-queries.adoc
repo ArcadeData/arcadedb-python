@@ -70,7 +70,7 @@ Notes on the script:
 * A relative path such as `./mydb` is taken from the current directory of your program (`os.getcwd()`) at the time of the call, so it follows `os.chdir`. A `DatabaseFactory` and a server (`root_path`) keep the directory that was current when you made them. `db.get_database_path()` and the error messages show the absolute path: `/path/to/workdir` in the output above stands for the directory the script ran in.
 * `open_or_create_database(path)` opens the database when it exists and creates it when it does not, so a script that keeps its data in one database runs the same way the first time and every time after. See <<open-or-create>>.
 * `with` closes the database when the block ends, also when an exception leaves it. On close, active transactions roll back. You can call `db.close()` yourself, inside `try`/`finally`, but the context manager is the recommended way.
-* `db.drop()` deletes all files of the database. It cannot be undone.
+* `db.drop()` closes the database and deletes all its files. It cannot be undone. From engine 26.12.1, it raises `ArcadeDBError` when a file could not be deleted, for example one that another process holds open on Windows. The database is closed then too, and the files that were not deleted stay on disk.
 * `db.is_transaction_active()` is `True` only inside `with db.transaction():` (or between `begin()` and `commit()` or `rollback()`). The other ways to end a transaction, and what an error does to it, are on xref:how-to/transactions.adoc[Transactions].
 
 [#open-or-create]
