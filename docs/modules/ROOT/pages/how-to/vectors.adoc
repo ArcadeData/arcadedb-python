@@ -122,6 +122,34 @@ refused: True
 refused: True
 ----
 
+[[graph-parameter-limits]]
+=== The limits of the graph parameters
+
+From engine 26.12.1, a new `LSM_VECTOR` index is refused with `ArcadeDBError` when it declares a graph parameter above its limit. The engine added the limits on 2026-11-29, so a pre-release of 26.12.1 built before that day does not have them. They hold for `create_vector_index`, for the `METADATA` of SQL `CREATE INDEX`, and for the options of openCypher `CREATE VECTOR INDEX`.
+
+[cols="2,2,1"]
+|===
+| `create_vector_index` | `METADATA` | Largest value
+
+| `max_connections`
+| `maxConnections`
+| 2,048
+
+| `beam_width`
+| `beamWidth`
+| 10,000
+
+| -
+| `neighborOverflowFactor`
+| 100
+
+| -
+| `alphaDiversityRelaxation`
+| 100
+|===
+
+No setting raises these limits. They are far above the useful values: the engine gives 16 to 64 connections, a beam of 50 to 500, and factors of 1.0 to 1.5 as typical. An index that is already stored with a larger value keeps opening and keeps working.
+
 == Insert vectors
 
 A vector is a property value like any other. Bind it as a parameter of `INSERT`. A NumPy `float32` array crosses into the engine as one buffer. A list of Python floats also works, and a list that is the only parameter of a statement is read as the whole parameter list, so give a vector as a list only next to other parameters or by name. The details are in xref:how-to/databases-and-queries.adoc#a-query-vector[A query vector].
