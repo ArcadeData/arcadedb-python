@@ -2,8 +2,8 @@
 
 jpype1 1.8.0 on CPython 3.11 ends the process with a segmentation fault when such an exception
 goes through JPype's own code: the ``KeyboardInterrupt`` of a Ctrl-C, or the ``StopIteration`` of
-``next()``. CPython 3.12 and later always hold an instance. ``pyproject.toml`` keeps jpype1 below
-1.8 on CPython 3.11, and this test fails when the installed JPype has the fault.
+``next()``. CPython 3.12 and later always hold an instance. jpype1 1.8.1 fixes it, ``pyproject.toml``
+leaves out 1.8.0 on CPython 3.11, and this test fails when the installed JPype has the fault.
 
 Each case runs in a child process, because the fault ends the process it happens in. Nothing
 depends on timing: ``signal.raise_signal`` and ``next()`` raise at a fixed point.

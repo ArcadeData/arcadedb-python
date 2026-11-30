@@ -227,14 +227,14 @@ def test_pythons_match_the_classifiers_of_pyproject():
     assert project["requires-python"] == f">={sm.PYTHONS[0]}"
 
 
-def test_jpype1_is_capped_below_python_3_12_and_floored_on_python_3_15():
-    # Below 3.12, jpype1 1.8.0 can end the process (tests/test_jpype_bare_exceptions.py). 1.8.0 is also the first jpype1
-    # with cp315 wheels: an older one on 3.15 would be compiled from its source archive.
+def test_jpype1_skips_1_8_0_below_python_3_12_and_is_floored_on_python_3_15():
+    # Below 3.12, jpype1 1.8.0 can end the process and 1.8.1 fixes it (tests/test_jpype_bare_exceptions.py). 1.8.0 is
+    # also the first jpype1 with cp315 wheels: an older one on 3.15 would be compiled from its source archive.
     project = tomllib.loads((ROOT / "pyproject.toml").read_text(encoding="utf-8"))[
         "project"
     ]
     assert project["dependencies"] == [
-        "jpype1>=1.5.0,<1.8; python_version < '3.12'",
+        "jpype1>=1.5.0,!=1.8.0; python_version < '3.12'",
         "jpype1>=1.5.0; python_version >= '3.12' and python_version < '3.15'",
         "jpype1>=1.8.0; python_version >= '3.15'",
     ]
