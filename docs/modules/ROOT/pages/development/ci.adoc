@@ -65,7 +65,7 @@ The wheel of `arcadedb-jvm` is tagged `py3-none-<platform>` (`setup.py`), like t
 * `Build arcadedb-jvm wheel (<platform>)` builds the wheel once for each platform and uploads it as `wheel-<platform>`. `scripts/verify_wheel_tag.py` fails the build when the wheel is not `py3-none-<platform>`.
 * `Test arcadedb (<platform>, Python <version>)` downloads that wheel and runs the tests on one Python in a throwaway `uv run --no-project --with "<wheel>[test]" python -m pytest` environment. It builds nothing. The release publishes these same four files.
 
-The `requires-python` of the package is `>=3.11`, with no upper bound. The classifiers and `scripts/select_matrix.py` say which Pythons are tested. `pyproject.toml` asks for `jpype1` 1.8.0 or later on 3.15, so that an installer never compiles JPype from its source archive there.
+The `requires-python` of the package is `>=3.11`, with no upper bound. The classifiers and `scripts/select_matrix.py` say which Pythons are tested. `pyproject.toml` asks for `jpype1` 1.8.1 or later on 3.15, so that an installer never compiles JPype from its source archive there.
 
 [[what-runs]]
 == What runs when

@@ -44,12 +44,13 @@ classifiers = [
 # hold an instance and are not affected. jpype1 1.8.1 fixes it (tests/test_jpype_bare_exceptions.py checks it), so only
 # 1.8.0 is left out: a resolver or a lock file that still holds 1.8.0 on 3.11 moves off it.
 # REMOVE THE EXCLUSION when the floor on 3.11 rises above 1.8.0.
-# FLOOR on CPython 3.15: jpype1 1.8.0 is the first release with cp315 wheels. The floor keeps a resolver from taking an
-# older jpype1 on 3.15, which has only a source archive there and would be compiled on the user's machine.
+# FLOOR on CPython 3.15: jpype1 1.8.0 was the first release with cp315 wheels, and PyPI has yanked it for the fault
+# above, so the floor is 1.8.1. It keeps a resolver from taking an older jpype1 on 3.15, which has only a source
+# archive there and would be compiled on the user's machine.
 dependencies = [
     "jpype1>=1.5.0,!=1.8.0; python_version < '3.12'",
     "jpype1>=1.5.0; python_version >= '3.12' and python_version < '3.15'",
-    "jpype1>=1.8.0; python_version >= '3.15'",
+    "jpype1>=1.8.1; python_version >= '3.15'",
 ]
 
 [tool.uv]
