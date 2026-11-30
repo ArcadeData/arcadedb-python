@@ -129,6 +129,8 @@ Both channels must carry `<VERSION>`. They are published by different upstream s
 
 Each step is a script, CI, or the owner's decision. The owner's tag push is the only step that publishes anything.
 
+For a final release `A.B.C` the dev-engine bump (steps 2 and 3) merges before the tag. The native build of a final tag links the engine of the tag and compares `native/wheel/THIRD_PARTY_NOTICES.md` with it, and only a `-SNAPSHOT` engine skips that comparison, so notices that still name the previous engine stop the build on every platform (https://github.com/ArcadeData/arcadedb-python/issues/547[#547]). The notices and the engine pins move together in one pull request, because a pull request build that links the old engine fails the same comparison against new notices. A `postN` release keeps the engine of its base: skip steps 2 and 3.
+
 [cols="1,4,2"]
 |===
 | Step | What | Who
@@ -138,50 +140,50 @@ Each step is a script, CI, or the owner's decision. The owner's tag push is the 
 | script: `scripts/release_preflight.py`
 
 | 2
+| Final release only, once the lines `(a)` to `(c)` of the preflight pass and upstream `main` has moved to the next version (<<choosing-the-next-dev-version,Choosing the next dev version>>): the dev-engine bump PR. `scripts/bump_engine.py` moves the pins that dev, PR and nightly builds link: `DEV_ENGINE`, `DEFAULT_VERSION` and the default of the manual-run input `version` in `test-native.yml`, `arcadedb.version` in `native/pom.xml`, the default in `native/scripts/build-image.sh`, and the default of `--version` in `native/wheel/build_wheel.py`. `--check` reports drift and writes nothing; it refuses a `<NEXT_DEV>` that `check_version.py` would refuse.
+| script: `scripts/bump_engine.py`
+
+| 3
+| Final release only: the notices of the new engine (below), then the CI of the bump PR, then the merge on green. Then run the preflight again: its line `(e)` must read green runs of `main` on the new engine.
+| script, CI, then merge
+
+| 4
 | The go. Zero FAILs, the readiness bar met for a final or post release (the `SKIP` on the variable means the login cannot read it, so check it), and a decision to publish.
 | owner
 
-| 3
+| 5
 | Push the tag, the bare version on the tip of `main`. One tag starts both release workflows.
 | owner (the only publishing step)
 
-| 4
+| 6
 | `release-jvm.yml` and `release-native.yml` validate the tag, build and test the wheels, check them, and publish with trusted publishing. A failed upload is retried by re-running only the publish job. For a final or `postN` release the `pypi` deployment of the native package waits for the owner, and the speed smoke of the native wheel runs before it is approved (xref:development/release-native-smoke.adoc[Speed smoke of the native wheel]). When both have succeeded, `release-notes.yml` creates the GitHub Release and, for a final release, closes the milestone (<<_github_release,GitHub Release>>).
 | CI
 
-| 5
+| 7
 | After-tag verification of both packages: the workflow run and its publish step, the file set and sizes on PyPI, the sha256 of every file against the wheels the workflow checked, and a fresh `uv run --with` install on Python 3.12 and 3.14 that opens a database and runs one SQL and one openCypher query. For the native package, the library hash of the wheel on PyPI is also compared with the one that passed the speed smoke.
 | script: `scripts/after_tag_verify.sh` and `PACKAGE=native scripts/after_tag_verify.sh`, then `native_update_smoke.py --hash-only`
-
-| 6
-| The dev-engine bump PR. `scripts/bump_engine.py` moves the pins that dev, PR and nightly builds link: `DEV_ENGINE`, `DEFAULT_VERSION` and the default of the manual-run input `version` in `test-native.yml`, `arcadedb.version` in `native/pom.xml`, the default in `native/scripts/build-image.sh`, and the default of `--version` in `native/wheel/build_wheel.py`. `--check` reports drift and writes nothing; it refuses a `<NEXT_DEV>` that `check_version.py` would refuse.
-| script: `scripts/bump_engine.py`
-
-| 7
-| The notices of the new engine (below), then the CI of the bump PR, then the merge on green.
-| script, CI, then merge
 |===
 
 === Commands
 
 [source,bash]
 ----
-# 1. preflight
+# 1. preflight (and again after step 3)
 uv run --no-project python -I scripts/release_preflight.py <VERSION>
 
-# 3. the tag (owner)
-git fetch origin main --no-tags && git tag <VERSION> origin/main && git push origin <VERSION>
-
-# 3a. preview the GitHub Release notes (read-only; a tag that does not exist yet is read as the tip of main)
-uv run --no-project python -I scripts/release_notes.py <VERSION> --dry-run
-
-# 5. after the workflows finished (run ids: gh run list -R ArcadeData/arcadedb-python --branch <VERSION>)
-scripts/after_tag_verify.sh <VERSION> <PREVIOUS> <jvm-run-id>
-PACKAGE=native scripts/after_tag_verify.sh <VERSION> <PREVIOUS> <native-run-id>
-
-# 6. the bump
+# 2. the bump (final release only, before the tag)
 uv run --no-project python scripts/bump_engine.py --engine <VERSION> --dev-version <NEXT_DEV> --check
 uv run --no-project python scripts/bump_engine.py --engine <VERSION> --dev-version <NEXT_DEV>
+
+# 4. preview the GitHub Release notes before the go (read-only; a tag that does not exist yet is read as the tip of main)
+uv run --no-project python -I scripts/release_notes.py <VERSION> --dry-run
+
+# 5. the tag (owner)
+git fetch origin main --no-tags && git tag <VERSION> origin/main && git push origin <VERSION>
+
+# 7. after the workflows finished (run ids: gh run list -R ArcadeData/arcadedb-python --branch <VERSION>)
+scripts/after_tag_verify.sh <VERSION> <PREVIOUS> <jvm-run-id>
+PACKAGE=native scripts/after_tag_verify.sh <VERSION> <PREVIOUS> <native-run-id>
 ----
 
 [[_github_release]]
@@ -209,7 +211,7 @@ The script only reads (`gh api`, so it needs `gh auth login` or `GH_TOKEN`) and 
 
 === Choosing the next dev version
 
-A dev version of a released base is refused, so after `<VERSION>` is out the dev line moves to the next base. The next base is the version of upstream `main`, which carries `-SNAPSHOT`:
+A dev version of a released base is refused, so the bump of a final release (step 2, before the tag) moves the dev line to the next base. The next base is the version of upstream `main`, which carries `-SNAPSHOT`:
 
 [source,bash]
 ----
