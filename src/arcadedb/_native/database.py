@@ -863,7 +863,18 @@ class NativeDatabase:
     def drop(self):
         self._check_not_closed()
         lib.flush_closes()
-        _call("Failed to drop database", "arcadedb_n_close", self._h, 1)
+        try:
+            _call("Failed to drop database", "arcadedb_n_close", self._h, 1)
+        except ArcadeDBError:
+            # engine 26.12.1: drop() closes the database, deletes the files and then throws when one stays (#554); the library
+            # forgets a handle whose database is closed, so a handle it still knows is a drop that failed before the close
+            try:
+                still_open = self._info()["open"]
+            except ArcadeDBError:
+                still_open = False
+            if not still_open:
+                self._closed = True
+            raise
         self._closed = True
 
     def __del__(self):

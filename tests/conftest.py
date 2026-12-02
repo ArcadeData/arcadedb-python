@@ -45,9 +45,14 @@ WINDOWS_NOT_APPLICABLE = {
     "test_parity_gate_awk.py": "runs the workflows' awk step code",
     # runs the bash code of the verify step of release-native.yml on small passed/ and wheels/ directories (#349)
     "test_release_native_verify.py": "runs the bash code of a workflow step",
+    # makes a drop fail with chmod 0o500 on the database directory, which does not stop a delete on Windows (#554)
+    "test_drop_failure.py": "chmod cannot make a directory undeletable",
 }
 if sys.platform == "win32":
     collect_ignore.extend(WINDOWS_NOT_APPLICABLE)
+if hasattr(os, "geteuid") and os.geteuid() == 0:
+    # a directory made undeletable with chmod still lets root delete its files
+    collect_ignore.append("test_drop_failure.py")
 if BACKEND != "native":
     # the old JSON-row route that the native column frames are compared with (the module lives in the native package)
     collect_ignore.append("test_native_column_frames_reference.py")
