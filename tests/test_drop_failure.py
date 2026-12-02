@@ -27,17 +27,21 @@ def _engine_version(db):
 def test_a_drop_that_leaves_a_file_closes_the_handle(tmp_path):
     path = tmp_path / "drop_fails"
     db = arcadedb.create_database(str(path))
-    if _engine_version(db) < SINCE:
-        db.drop()
-        pytest.xfail(
-            "the engine before 26.12.1 logs the files it could not delete and returns"
-        )
+    raises = (
+        _engine_version(db) >= SINCE
+    )  # the engine before 26.12.1 logs the files it could not delete and returns
     db.command("sql", "CREATE DOCUMENT TYPE Note")
     old_mode = stat.S_IMODE(os.stat(path).st_mode)
     os.chmod(path, 0o500)  # no entry of the directory can be removed
     try:
-        with pytest.raises(ArcadeDBError):
-            db.drop()
+        if raises:
+            with pytest.raises(ArcadeDBError):
+                db.drop()
+        else:
+            try:
+                db.drop()
+            except ArcadeDBError:
+                pass
     finally:
         os.chmod(path, old_mode)
     assert db.is_open() is False
@@ -45,13 +49,14 @@ def test_a_drop_that_leaves_a_file_closes_the_handle(tmp_path):
         db.get_name()  # the handle is closed, as it is after close()
     db.close()  # does nothing
     db.close()
-    reopened = arcadedb.open_database(
-        str(path)
-    )  # the files stayed, and the path is free to open again
-    try:
-        assert (
-            reopened.query("sql", "SELECT count(*) AS c FROM Note").first().get("c")
-            == 0
-        )
-    finally:
-        reopened.drop()
+    if raises:
+        reopened = arcadedb.open_database(
+            str(path)
+        )  # the files stayed, and the path is free to open again
+        try:
+            assert (
+                reopened.query("sql", "SELECT count(*) AS c FROM Note").first().get("c")
+                == 0
+            )
+        finally:
+            reopened.drop()
