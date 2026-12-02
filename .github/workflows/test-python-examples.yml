@@ -467,6 +467,15 @@ jobs:
           done
           echo "::warning::could not pre-warm the embedding model after 3 attempts; the dataset step will retry"
 
+      # The tiny Stack Overflow dataset with its vectors: embedding it takes 8 minutes on linux and 12 to 16 on macOS and Windows
+      # (the longest step of the nightly run), and the bytes are the same every night. scripts/run_examples.sh reuses the
+      # directory when it holds the marker file it writes after a complete download. The key changes with download_data.py.
+      - name: Cache the Stack Overflow Tiny dataset
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: examples/data/stackoverflow-tiny
+          key: so-tiny-vectors-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('examples/download_data.py') }}
+
       - name: Download datasets
         shell: bash
         run: |
