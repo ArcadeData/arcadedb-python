@@ -2175,9 +2175,15 @@ class Database:
         self._check_not_closed()
         try:
             self._java_db.drop()
-            self._closed = True
         except Exception as e:
+            # engine 26.12.1: drop() closes the database, deletes the files and then throws when one stays (#554)
+            try:
+                if not self._java_db.isOpen():
+                    self._closed = True
+            except Exception:  # nosec B110 - the error of the drop is the one to report
+                pass
             raise ArcadeDBError(f"Failed to drop database: {e}") from e
+        self._closed = True
 
     def is_transaction_active(self) -> bool:
         """

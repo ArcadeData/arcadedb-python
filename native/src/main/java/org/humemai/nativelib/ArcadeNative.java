@@ -171,6 +171,12 @@ public final class ArcadeNative {
       NESTED_BLOCKS.get().keySet().removeIf(key -> key >>> 32 == h);
       return OK();
     } catch (final Throwable t) {
+      // engine 26.12.1: drop() closes the database before it throws that a file could not be deleted; forget the closed handle
+      final Database closed = drop != 0 ? DBS.get(h) : null;
+      if (closed != null && !closed.isOpen()) {
+        DBS.remove(h);
+        NESTED_BLOCKS.get().keySet().removeIf(key -> key >>> 32 == h);
+      }
       return err(t);
     }
   }
