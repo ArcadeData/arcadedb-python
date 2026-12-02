@@ -105,9 +105,8 @@ def test_a_deleted_vertex_is_refused(graph):
     with db.graph_batch() as batch:
         vertices = batch.create_vertices("V", 3)
     with db.transaction():
-        db.command(
-            "sql", f"DELETE FROM {vertices[2]}"
-        )  # nosec B608 - a RID this test made
+        delete = f"DELETE FROM {vertices[2]}"  # nosec B608 - a RID this test made
+        db.command("sql", delete)
     with db.graph_batch() as batch:
         with pytest.raises(arcadedb.RecordNotFoundError):
             batch.new_edge(vertices[0], "E", vertices[2])
