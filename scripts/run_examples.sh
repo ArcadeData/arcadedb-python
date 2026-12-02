@@ -81,14 +81,28 @@ datasets() {
         fetch movielens-small movielens-small
     fi
 
-    if echo "$examples" | grep -qE '(^|[[:space:]])(07_stackoverflow_tables_oltp|08_stackoverflow_tables_olap|09_stackoverflow_graph_oltp|10_stackoverflow_graph_olap|13_stackoverflow_hybrid_queries)\.py([[:space:]]|$)'; then
+    # The tiny Stack Overflow dataset with its vectors takes 8 to 16 minutes to embed on a runner and is the same bytes every night
+    # (pinned dump, pinned model). The workflows cache examples/data/stackoverflow-tiny, keyed on download_data.py; this marker says
+    # the cached directory is the complete one (vectors included), which also serves the no-vector examples.
+    tiny_marker="data/stackoverflow-tiny/.ci-vectors-complete"
+    tiny_cached=0
+    if [ -f "$tiny_marker" ]; then
+        tiny_cached=1
+        echo "♻️  Reusing the cached Stack Overflow Tiny dataset (with vectors)"
+    fi
+
+    if [ "$tiny_cached" -eq 0 ] && echo "$examples" | grep -qE '(^|[[:space:]])(07_stackoverflow_tables_oltp|08_stackoverflow_tables_olap|09_stackoverflow_graph_oltp|10_stackoverflow_graph_olap|13_stackoverflow_hybrid_queries)\.py([[:space:]]|$)'; then
         echo "📥 Downloading Stack Overflow Tiny dataset (no vectors)..."
         fetch stackoverflow-tiny-novec stackoverflow-tiny --no-vectors
     fi
 
-    if echo "$examples" | grep -qE '(^|[[:space:]])(11_vector_index_build|12_vector_search)\.py([[:space:]]|$)'; then
+    if [ "$tiny_cached" -eq 0 ] && echo "$examples" | grep -qE '(^|[[:space:]])(11_vector_index_build|12_vector_search)\.py([[:space:]]|$)'; then
         echo "📥 Downloading Stack Overflow Tiny dataset (with vectors)..."
         fetch stackoverflow-tiny stackoverflow-tiny
+        case " $SKIPPED_DATASETS " in
+            *" stackoverflow-tiny "*) ;;
+            *) touch "$tiny_marker" ;;
+        esac
     fi
 
     # HAND THE SKIP LIST TO THE NEXT STEP.
