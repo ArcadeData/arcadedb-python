@@ -187,7 +187,7 @@ Each row gives one hint, and a code that has more than one cause has a row for e
 | `already_exists`
 | `SchemaError`
 | `EquivalentIndexException`
-| An index or constraint on these properties exists already, perhaps under another name: use it (`SELECT FROM schema:indexes` lists the indexes), or add `IF NOT EXISTS` to the CREATE statement.
+| An index or constraint on these properties exists already, perhaps under another name: use it (`SELECT FROM schema:indexes` lists the indexes), or drop it first to create the index under the new name.
 
 | `schema`
 | `SchemaError`

@@ -56,6 +56,7 @@ STAYS_UNKNOWN = {
     + "ProcedureCallFailedException": _ILLEGAL_ARGUMENT
     + " (the caller's own guard fired)",
     "com.arcadedb.mcp.MCPToolArgumentException": _WIRE,
+    "com.arcadedb.database.UserCodeNesting$UserCodeNestingException": "a refusal of nested user code, not a mistake in the statement text, so syntax_error would send the caller to the wrong place",
     "com.arcadedb.server.BackupRefusedException": _ILLEGAL_ARGUMENT,
     "com.arcadedb.server.ServerSettingRefusedException": _ILLEGAL_ARGUMENT,
     "com.arcadedb.server.http.RequestRefusedBeforeExecutionException": _WIRE,
@@ -195,7 +196,7 @@ def drop_a_missing_cypher_index(db):
             pattern_outside_a_boolean,
             "QuerySyntaxError",
             "syntax_error",
-            "com.arcadedb.query.opencypher.parser.NonBooleanPatternExpressionException",
+            "com.arcadedb.exception.CommandParsingException",  # engine 26.12.1 raises the parent class for this statement
         ),
         (
             equivalent_index_under_another_name,
@@ -233,7 +234,7 @@ def test_a_new_failure_of_26_12_1_has_its_code(
 
 
 def test_the_hint_for_an_equivalent_index_does_not_say_to_choose_another_name(tmp_path):
-    """A name is not what conflicts there: the same properties are indexed already. ``IF NOT EXISTS`` accepts that."""
+    """A name is not what conflicts there: the same properties are indexed already, and engine 26.12.1 refuses ``IF NOT EXISTS`` under a new name too."""
     with arcadedb.create_database(str(tmp_path / "db")) as db:
         db.command("sql", "CREATE DOCUMENT TYPE T")
         db.command("sql", "CREATE PROPERTY T.id INTEGER")
@@ -241,4 +242,4 @@ def test_the_hint_for_an_equivalent_index_does_not_say_to_choose_another_name(tm
         with pytest.raises(arcadedb.SchemaError) as caught:
             db.command("sql", "CREATE INDEX second ON T (id) UNIQUE")
         assert "choose another name" not in caught.value.hint
-        db.command("sql", "CREATE INDEX second IF NOT EXISTS ON T (id) UNIQUE")
+        assert "IF NOT EXISTS" not in caught.value.hint

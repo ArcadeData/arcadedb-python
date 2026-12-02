@@ -542,7 +542,7 @@ SCENARIOS = [
         on_a_database(list_for_an_integer),
         "ValidationError",
         "type_mismatch",
-        "com.arcadedb.schema.Type$InconvertibleValueException",
+        "java.lang.IllegalArgumentException",  # engine 26.12.1; 26.11.1 threw Type$InconvertibleValueException
     ),
     # failures that the table does not know stay ArcadeDBError with the code unknown, with the same text as before
     (

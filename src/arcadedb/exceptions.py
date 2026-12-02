@@ -549,7 +549,7 @@ _RULES = (
         "already_exists",
         SchemaError,
         "An index or constraint on these properties exists already, perhaps under another name: use it (`SELECT FROM "
-        "schema:indexes` lists the indexes), or add `IF NOT EXISTS` to the CREATE statement.",
+        "schema:indexes` lists the indexes), or drop it first to create the index under the new name.",
         java=(_E + "EquivalentIndexException",),
     ),
     _Rule(

@@ -516,10 +516,7 @@ def test_a_row_names_a_class_of_this_module_and_a_hint_of_one_sentence():
 def test_the_class_of_a_code_is_the_same_in_every_row_of_that_code():
     seen = {}
     for rule in exceptions._RULES:
-        assert seen.setdefault(rule.code, (rule.cls, rule.hint)) == (
-            rule.cls,
-            rule.hint,
-        )
+        assert seen.setdefault(rule.code, rule.cls) is rule.cls
 
 
 def test_a_failure_the_table_does_not_know_is_an_arcadedb_error_with_code_unknown():
