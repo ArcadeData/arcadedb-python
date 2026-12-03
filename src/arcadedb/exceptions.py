@@ -372,6 +372,7 @@ class _Rule(NamedTuple):
 
 
 _E = "com.arcadedb.exception."
+_CYPHER = "com.arcadedb.query.opencypher.parser."
 
 _HINT_RECORD_NOT_FOUND = (
     "No record has this RID: check the RID, or look the record up by a property with a query "
@@ -393,6 +394,8 @@ _HINT_SCHEMA = (
 # The table that decides the class, the code and the hint of every error. The Java names and the texts are the ones the engine
 # produces, collected by running both builds (tests/test_error_codes_table.py holds a literal for every row). A row with a
 # ``message`` and no ``java`` is for a failure that the Python layer raises itself or that one build words differently.
+# Class names are compared exactly, so a subclass of a listed class needs its own name here, or a reason to stay unknown in
+# tests/test_error_codes_subclasses.py, which fails on an engine subclass that has neither (#507).
 _RULES = (
     # first: the engine wraps this refusal in a timeout when a COMMIT RETRY block ran out of time, and the half that is committed
     # matters more than the deadline
@@ -436,7 +439,10 @@ _RULES = (
         "database_exists",
         DatabaseExistsError,
         "A database already exists at this path: open it with `open_database(path)`, or choose another path.",
-        java=(_E + "DatabaseOperationException",),
+        java=(
+            _E + "DatabaseOperationException",
+            "com.arcadedb.server.DatabaseAlreadyExistsException",
+        ),
         message=re.compile(r"already exists"),
     ),
     _Rule(
@@ -452,6 +458,13 @@ _RULES = (
         java=(_E + "DatabaseIsClosedException",),
     ),
     _Rule(
+        "database_closed",
+        DatabaseClosedError,
+        "The database is being reopened (a replica installing a snapshot, for example): wait a moment, then open it again "
+        "and repeat the call.",
+        java=(_E + "DatabaseIsReopeningException",),
+    ),
+    _Rule(
         "database_read_only",
         ArcadeDBError,
         "The database was opened with `read_only=True`: open it again without that argument to write.",
@@ -463,6 +476,22 @@ _RULES = (
         "The statement does not parse: fix the token that the message points at (line and column), and "
         "check the keywords against the ArcadeDB SQL or openCypher syntax.",
         java=(_E + "CommandSQLParsingException", _E + "CommandParsingException"),
+    ),
+    _Rule(
+        "syntax_error",
+        QuerySyntaxError,
+        "The statement parses but breaks a rule of the query language (an undefined variable, or a pattern where only a true "
+        "or false value fits, for example): change what the message names.",
+        java=(
+            _E + "CommandSemanticException",
+            _CYPHER + "NonBooleanPatternExpressionException",
+        ),
+    ),
+    _Rule(
+        "syntax_error",
+        QuerySyntaxError,
+        "The engine does not support this construct: write the statement another way (the message names the construct).",
+        java=(_CYPHER + "FeatureNotImplementedException",),
     ),
     _Rule(
         "timeout",
@@ -483,6 +512,26 @@ _RULES = (
         ),
     ),
     _Rule(
+        "conflict",
+        ConflictError,
+        "The server or its cluster cannot take the transaction now (the message says why): run the whole transaction again, on "
+        "the leader node when this node is not the leader.",
+        java=(
+            "com.arcadedb.database.RefusedBeforePublishingException",
+            "com.arcadedb.network.binary.QuorumNotReachedException",
+            "com.arcadedb.network.binary.ReplicationQueueFullException",
+            "com.arcadedb.network.binary.ServerIsNotTheLeaderException",
+            "com.arcadedb.server.http.RetryLaterException",
+        ),
+    ),
+    _Rule(
+        "conflict",
+        ConflictError,
+        "A replicated or recovered change does not follow the page version stored here, so this copy of the database may be "
+        "behind or damaged: check the server log before you run the transaction again.",
+        java=(_E + "WALVersionGapException",),
+    ),
+    _Rule(
         "type_not_found",
         SchemaError,
         _HINT_TYPE_NOT_FOUND,
@@ -497,10 +546,21 @@ _RULES = (
         java=(_E + "AlreadyExistsException", _E + "TypeAlreadyExistsException"),
     ),
     _Rule(
+        "already_exists",
+        SchemaError,
+        "An index or constraint on these properties exists already, perhaps under another name: use it (`SELECT FROM "
+        "schema:indexes` lists the indexes), or drop it first to create the index under the new name.",
+        java=(_E + "EquivalentIndexException",),
+    ),
+    _Rule(
         "schema",
         SchemaError,
         _HINT_SCHEMA,
-        java=(_E + "SchemaException",),
+        java=(
+            _E + "SchemaException",
+            _E + "ConstraintDropFailedException",
+            _E + "IndexDropFailedException",
+        ),
     ),
     _Rule(
         "type_mismatch",
@@ -511,11 +571,29 @@ _RULES = (
         message=re.compile(r"Cannot convert type"),
     ),
     _Rule(
+        "type_mismatch",
+        ValidationError,
+        "A value cannot become the type it has to be (a wrong shape, a number out of range, or a map where a property cannot "
+        "hold one): change the value that the message names.",
+        java=(
+            "com.arcadedb.schema.Type$InconvertibleValueException",
+            _E + "ValueOutOfRangeException",
+            _E + "InvalidPropertyTypeException",
+        ),
+    ),
+    _Rule(
         "validation",
         ValidationError,
         "A property constraint (mandatory, not null, min, max, regexp or read-only) refused the record: "
         "change the value that the message names, or change the constraint in the schema.",
         java=(_E + "ValidationException",),
+    ),
+    _Rule(
+        "validation",
+        ValidationError,
+        "A listener on the database vetoed this write: change the record so that the listener accepts it, or remove the "
+        "listener.",
+        java=(_E + "RecordVetoedException",),
     ),
     _Rule(
         "query_not_idempotent",
@@ -579,7 +657,7 @@ def _partial_commit_error(block, conflict):
     """
     chain = _java_chain_of(conflict)
     if chain:
-        conflicts = _RULE_OF_CODE["conflict"].java
+        conflicts = {n for r in _RULES if r.code == "conflict" for n in r.java}
         name, message = next(
             (link for link in chain if link[0] in conflicts), chain[-1]
         )
