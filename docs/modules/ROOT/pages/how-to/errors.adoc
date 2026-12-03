@@ -216,7 +216,7 @@ Each row gives one hint, and a code that has more than one cause has a row for e
 
 | `query_not_idempotent`
 | `ArcadeDBError`
-| `QueryNotIdempotentException`
+| `QueryNotIdempotentException`, `ReadOnlyScope$WriteRefusedException`
 | `db.query` runs reads only: send a statement that changes data with `db.command`.
 
 | `missing_parameter`

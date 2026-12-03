@@ -342,6 +342,19 @@ CASES = [
         E + "QueryNotIdempotentException",
     ),
     (
+        "query_not_idempotent",
+        "Query failed: com.arcadedb.database.ReadOnlyScope$WriteRefusedException: a read-only scope refused a write",
+        [
+            (
+                "com.arcadedb.database.ReadOnlyScope$WriteRefusedException",
+                "a read-only scope refused a write",
+            )
+        ],
+        "ArcadeDBError",
+        "query_not_idempotent",
+        "com.arcadedb.database.ReadOnlyScope$WriteRefusedException",
+    ),
+    (
         "missing_parameter",
         "Query failed: com.arcadedb.exception.CommandParameterMissingException: Expected parameter(s): x",
         [(E + "CommandParameterMissingException", "Expected parameter(s): x")],
