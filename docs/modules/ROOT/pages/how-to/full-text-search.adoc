@@ -69,7 +69,7 @@ A query that holds several terms finds a record that has any of them. The query 
 
 [source,python]
 ----
-for text in ["cat AND dog", "cat -dog", '"mat the on"']:
+for text in ["cat AND dog", "cat -dog", '"sat on the mat"']:
     rows = db.query(
         "sql",
         "SELECT key FROM Note WHERE SEARCH_INDEX('Note[body]', :q) = true "
@@ -79,13 +79,13 @@ for text in ["cat AND dog", "cat -dog", '"mat the on"']:
     print(text, [row["key"] for row in rows])
 ----
 
-The last query lists the words of note `a` in another order and still finds it: on this engine a phrase asks for all its terms and does not check their order, because the index keeps no term positions.
+The last query is a phrase in quotes, and it finds note `a`. Whether a phrase also checks the order of its terms depends on the engine version, so do not rely on the order.
 
 [source,text]
 ----
 cat AND dog ['b', 'd']
 cat -dog ['a']
-"mat the on" ['a']
+"sat on the mat" ['a']
 ----
 
 == Other ways to ask the same
@@ -216,5 +216,5 @@ Give the vector as a list next to another parameter, or by name, as here. `examp
 == What to know
 
 * A query reads the postings of every term it holds, so its time grows with the number of records that hold those terms. It is not a reason to avoid the index. When the text is large, an analyzer that drops stop words keeps the words that match nearly every record out of the index. The engine side of this is tracked in https://github.com/ArcadeData/arcadedb/issues/13912[ArcadeData/arcadedb#13912].
-* A phrase does not check the order of its terms (see above).
+* A phrase may match its terms in any order on some engine versions, because the index keeps no term positions there. Test the engine you run before you depend on the order.
 * The PostgreSQL text-search forms (`to_tsvector`, `@@`, `ts_rank`) and the Cypher 25 `SEARCH` clause have no full-text form on engine 26.11.1. Use the statements on this page.
