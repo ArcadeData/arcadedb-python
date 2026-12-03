@@ -599,7 +599,10 @@ _RULES = (
         "query_not_idempotent",
         ArcadeDBError,
         "`db.query` runs reads only: send a statement that changes data with `db.command`.",
-        java=(_E + "QueryNotIdempotentException",),
+        java=(
+            _E + "QueryNotIdempotentException",
+            "com.arcadedb.database.ReadOnlyScope$WriteRefusedException",
+        ),
     ),
     _Rule(
         "missing_parameter",
