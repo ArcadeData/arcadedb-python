@@ -285,6 +285,42 @@ def _temporal_column(chunk, pa):
     )
 
 
+def _arrow_string_column(chunk, pa):
+    """A string or large string chunk as one bridge ``StringColumn`` built from Arrow's own buffers, or None when the chunk is not that.
+
+    Arrow already holds a string column as offsets plus one UTF-8 blob, which is what ``StringColumn`` takes: the offsets are rebased to
+    start at 0 (a batch of ``to_batches`` is a slice of the table) and narrowed to int32, and the blob is the bytes between the first and
+    the last offset. No Python ``str`` is made per cell, where ``to_pylist`` made one per row and ``core._string_column`` then encoded
+    them again. None (the chunk then goes the ``to_pylist`` way) when the chunk is empty, a text offset does not fit an int32 (a blob of
+    2 GiB or more), or a null row has text (the bridge reads a flagged row as an empty range).
+    """
+    import numpy as np
+
+    n = len(chunk)
+    if not n:
+        return None
+    large = pa.types.is_large_string(chunk.type)
+    validity, offset_buffer, data_buffer = chunk.buffers()[:3]
+    offsets = np.frombuffer(offset_buffer, dtype=np.int64 if large else np.int32)[
+        chunk.offset : chunk.offset + n + 1
+    ]
+    first, last = int(offsets[0]), int(offsets[-1])
+    if last - first > _JAVA_INT_MAX:
+        return None
+    mask = None
+    if chunk.null_count:
+        is_null = chunk.is_null().to_numpy(zero_copy_only=False)
+        if (np.diff(offsets)[is_null] != 0).any():
+            return None
+        mask = jpype.JArray(jpype.JBoolean)(is_null)
+    blob = b"" if data_buffer is None else memoryview(data_buffer)[first:last].tobytes()
+    return jpype.JClass("com.arcadedb.python.StringColumn")(
+        jpype.JArray(jpype.JByte)(blob),
+        jpype.JArray(jpype.JInt)((offsets - first).astype(np.int32)),
+        mask,
+    )
+
+
 def _temporal_to_tagged(chunk, pa):
     """A timestamp or date chunk as tagged values (``T`` date-time, ``D`` date) for the native backend, with the same
     reading rules as :func:`_temporal_column`: ISO text of the integer epoch value, so a nanosecond value keeps its
@@ -431,6 +467,14 @@ def _column_values(
         matrix = _float32_matrix(pa, chunk)
         if matrix is not None:
             return matrix
+    if (
+        not native
+        and kind == "string"
+        and (types.is_string(chunk.type) or types.is_large_string(chunk.type))
+    ):
+        column = _arrow_string_column(chunk, pa)
+        if column is not None:
+            return column
     if kind in ("timestamp", "date"):
         return _temporal_to_tagged(chunk, pa) if native else _temporal_column(chunk, pa)
     if native and kind in ("decimal", "binary"):
