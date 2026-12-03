@@ -152,3 +152,26 @@ def test_a_result_with_rows_and_no_property_keeps_its_rows(temp_db_path):
         table = db.query("sql", "SELECT FROM E").to_arrow_reader().read_all()
         assert table.num_rows == 3
         assert table.num_columns == 0
+
+
+def test_a_query_that_fails_in_the_middle_of_the_frames_raises_and_closes_the_result(
+    temp_db_path,
+):
+    """The batches before the failing frame are delivered, then the engine's error comes out of the reader, and the result is closed
+    (the missing test of #331 for a failure in the middle of a frame stream)."""
+    with arcadedb.create_database(temp_db_path) as db:
+        db.command("sql", "CREATE DOCUMENT TYPE R")
+        with db.transaction():
+            for i in range(6000):
+                text = "bad" if i == 4000 else str(i)
+                db.command(
+                    "sql", "INSERT INTO R SET id = :i, s = :s", {"i": i, "s": text}
+                )
+        result = db.query("sql", "SELECT id, s.asLong() AS v FROM R")
+        reader = result.to_arrow_reader(batch_size=500)
+        delivered = 0
+        with pytest.raises(ArcadeDBError, match="NumberFormatException"):
+            for batch in reader:
+                delivered += batch.num_rows
+        assert 0 < delivered <= 4000
+        assert result._closed
