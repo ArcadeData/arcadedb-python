@@ -1003,6 +1003,10 @@ class ResultSet:
         """``(count, chunks)`` of each column frame of the rest of the result, read from the cursor as the caller asks. The result is
         finished when the frames end."""
         while True:
+            if (
+                not self._readable()
+            ):  # raises when the database was closed since the last frame
+                return
             try:
                 java_batch = column_batcher.nextColumnBatch(
                     self._java_result_set, size, spec, False

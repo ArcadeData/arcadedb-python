@@ -589,6 +589,7 @@ class NativeResultSet:
     def _frames(self, size, spec, decode, flags):
         """``(count, parts)`` of each column frame the cursor yields, read as the caller asks; ``decode(frame_bytes)`` makes the parts."""
         while self._more and self._rs:
+            self._readable()  # raises when the database was closed since the last frame
             try:
                 raw = lib.call_frame(self._rs, size, spec, flags)
             except lib.ColumnFrameError as exc:

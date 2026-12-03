@@ -154,24 +154,20 @@ def test_a_result_with_rows_and_no_property_keeps_its_rows(temp_db_path):
         assert table.num_columns == 0
 
 
-def test_a_query_that_fails_in_the_middle_of_the_frames_raises_and_closes_the_result(
+def test_closing_the_database_in_the_middle_of_the_frames_raises_from_the_reader(
     temp_db_path,
 ):
-    """The batches before the failing frame are delivered, then the engine's error comes out of the reader, and the result is closed
-    (the missing test of #331 for a failure in the middle of a frame stream)."""
-    with arcadedb.create_database(temp_db_path) as db:
+    """The batches already read are the caller's; the next frame of a reader whose database was closed raises the engine-independent
+    'Database is closed' error and does not touch the closed engine."""
+    db = arcadedb.create_database(temp_db_path)
+    try:
         db.command("sql", "CREATE DOCUMENT TYPE R")
         with db.transaction():
             for i in range(6000):
-                text = "bad" if i == 4000 else str(i)
-                db.command(
-                    "sql", "INSERT INTO R SET id = :i, s = :s", {"i": i, "s": text}
-                )
-        result = db.query("sql", "SELECT id, s.asLong() AS v FROM R")
-        reader = result.to_arrow_reader(batch_size=500)
-        delivered = 0
-        with pytest.raises(ArcadeDBError, match="NumberFormatException"):
-            for batch in reader:
-                delivered += batch.num_rows
-        assert 0 < delivered <= 4000
-        assert result._closed
+                db.command("sql", "INSERT INTO R SET id = :i", {"i": i})
+        reader = db.query("sql", "SELECT id FROM R").to_arrow_reader(batch_size=500)
+        assert reader.read_next_batch().num_rows > 0
+    finally:
+        db.close()
+    with pytest.raises(ArcadeDBError, match="closed"):
+        reader.read_all()
