@@ -1,0 +1,166 @@
+= Key-value storage with SQL
+:description: A durable key-value store in ArcadeDB through plain SQL on both builds: a document type with a unique index, upsert, get, delete and prefix scan, how to make every commit survive a power loss, and how to check with strace that it does.
+
+// Sources: ArcadeDB 26.11.1 (RedisProtocolPlugin, the "Key/Value with the Redis Wire Protocol" section of the main manual). The blocks are pinned by tests/test_docs_key_value_page.py. The sync counts come from strace runs of 26.11.1.post4 of both packages on 2026-12-04. What a crash loses is the engine's statement: no test here can lose power.
+
+You need this page if your program keeps keys and values in ArcadeDB, and a write that returned must still be there after the process is killed or the machine loses power. The recipe is one document type with a unique index on `key`, written and read with SQL. It works the same on both builds. The short version:
+
+* An upsert is `UPDATE kv SET key = ?, value = ? UPSERT WHERE key = ?` inside a transaction. A get is `db.lookup_by_key(...)` or a `SELECT` on `key`. Both use the unique index.
+* A prefix scan is a range on `key`, in index order.
+* A commit that returned survives a crash of the process with the default settings. To survive a power loss as well, set `arcadedb.txWalFlush` to `1` or `2`, and make sure the setting is active. `ALTER DATABASE` alone is not enough in a database that is already open.
+* The simple string commands of the Redis protocol plugin (`SET`, `GET`) are not for this. The main manual says they work on an in-memory namespace (see {arcadedb-docs-url}/concepts/key-value[Key/Value]).
+
+The blocks on this page run one after the other against one empty database, and a test in the repository runs them that way (`tests/test_docs_key_value_page.py`) on the JVM build and on the native build. Each block that prints something is followed by its output. Every block assumes that `db` is an open database.
+
+== The type
+
+A document type with a `key` and a `value`, and a unique index on `key`. The index is what makes the upsert and the get cost a lookup, and what stops two records from having the same key:
+
+[source,python]
+----
+db.command("sql", "CREATE DOCUMENT TYPE kv")
+db.command("sql", "CREATE PROPERTY kv.key STRING")
+db.command("sql", "CREATE PROPERTY kv.value STRING")
+db.command("sql", "CREATE INDEX ON kv (key) UNIQUE")
+----
+
+== Put, get and delete
+
+`UPSERT` updates the record with that key, or inserts one when there is none. Put the key in both the `SET` and the `WHERE`, so that an insert gets it. `lookup_by_key` takes the properties of the index, in its order, and returns the record or `None`:
+
+[source,python]
+----
+def put(key, value):
+    with db.transaction():
+        db.command("sql", "UPDATE kv SET key = ?, value = ? UPSERT WHERE key = ?", key, value, key)
+
+
+def get(key):
+    record = db.lookup_by_key("kv", ["key"], [key])
+    return None if record is None else record.get("value")
+
+
+def delete(key):
+    with db.transaction():
+        db.command("sql", "DELETE FROM kv WHERE key = ?", key)
+
+
+put("user:7", "Ada")
+put("user:7", "Ada L.")
+put("user:9", "Grace")
+put("order:1", "x")
+print(get("user:7"))
+print(get("user:8"))
+delete("user:9")
+print(get("user:9"))
+----
+
+[source,text]
+----
+Ada L.
+None
+None
+----
+
+The same get as SQL is `SELECT value FROM kv WHERE key = ?`. `EXPLAIN` of it shows `FETCH FROM INDEX kv[key]`.
+
+== Scan by prefix
+
+Keys are kept in order in the index, so a prefix is the range from the prefix up to the prefix with its last character raised by one. The query uses the index for the range:
+
+[source,python]
+----
+def scan(prefix, limit=100):
+    upper = prefix[:-1] + chr(ord(prefix[-1]) + 1)
+    rows = db.query(
+        "sql",
+        f"SELECT key, value FROM kv WHERE key >= ? AND key < ? ORDER BY key LIMIT {int(limit)}",
+        prefix,
+        upper,
+    )
+    return [(row.get("key"), row.get("value")) for row in rows]
+
+
+put("user:9", "Grace")
+print(scan("user:"))
+print(scan("order:"))
+----
+
+[source,text]
+----
+[('user:7', 'Ada L.'), ('user:9', 'Grace')]
+[('order:1', 'x')]
+----
+
+== Make a commit survive a power loss
+
+With the default `arcadedb.txWalFlush` of `0` the engine does not flush its write-ahead log at commit. The key-value store above then survives a crash of the process, and can lose the last commits in a power loss. Level `1` flushes the data of the log at every commit and `2` flushes the file metadata too (see xref:how-to/durability.adoc[Durability settings] for what each level documents).
+
+[WARNING]
+====
+`ALTER DATABASE` with `arcadedb.txWalFlush` changes what the database stores and what `schema:database` reports, at once. It does not change the commits of the open database. In a run on both builds, 300 commits after `ALTER DATABASE` on the open database made 0 or 1 `fdatasync` calls, while the setting read back as `1`. A read-back is not proof that the setting is active.
+
+Take one of these routes, and check it as shown below:
+
+* Close the database and open it again after the `ALTER DATABASE`.
+* Or set the process default before the engine starts: `ARCADEDB_JVM_ARGS="-Darcadedb.txWalFlush=1"` for `{jvm-pkg-name}`, and `ARCADEDB_NATIVE_ISOLATE_ARGS="-Darcadedb.txWalFlush=1"` for `arcadedb`.
+* Or call `db.set_wal_flush("yes_nometadata")` on the open database after every open.
+====
+
+The first route in code. The setting is stored with the database, so the database that is opened again follows it:
+
+[source,python]
+----
+import arcadedb
+
+db.command("sql", "ALTER DATABASE `arcadedb.txWalFlush` 1")
+path = db.get_database_path()
+db.close()
+db = arcadedb.open_database(path)
+row = db.query("sql", "SELECT settings FROM schema:database").first()
+print(next(s["value"] for s in row.get("settings") if s["key"] == "arcadedb.txWalFlush"))
+print(get("user:7"))
+----
+
+[source,text]
+----
+1
+Ada L.
+----
+
+[[flush-check]]
+== Check that every commit syncs
+
+Count the sync calls of the process with `strace` (Linux). With the setting active, each commit makes about one `fdatasync` call (level `1`) or `fsync` call (level `2`). Run a script that makes 300 commits like the `put` above, on a database on a real disk (a `tmpfs` accepts the calls and does nothing with them, but the counts are still right):
+
+[source,shell]
+----
+strace -f -c -e trace=fsync,fdatasync -o counts.txt python kv_check.py
+grep -E "fdatasync|fsync" counts.txt
+----
+
+Counts of 300 commits on 26.11.1.post4, the same on `arcadedb` and `arcadedb-jvm`. The other `fsync` calls (17 to 22 in these runs) come from creating the database and the index:
+
+[cols="3,1"]
+|===
+| How the setting was made | `fdatasync` calls
+
+| Default (`0`)
+| 0
+
+| `ALTER DATABASE` on the open database
+| 0 (one run: 1)
+
+| `ALTER DATABASE`, then close and open again
+| 302 (another run: 304)
+
+| `db.set_wal_flush("yes_nometadata")`
+| 300
+
+| `ARCADEDB_JVM_ARGS` or `ARCADEDB_NATIVE_ISOLATE_ARGS` set to `-Darcadedb.txWalFlush=1`
+| 305
+|===
+
+A count near the number of commits means that every commit waited for the disk. A count near zero means it did not, whatever `schema:database` says. With a synced commit a write costs a disk flush, so on a hard disk or a network volume expect each commit to take milliseconds, and measure it on your storage.
+
+What the async executor and `GraphBatch` do with these settings is on xref:how-to/durability.adoc[Durability settings].
