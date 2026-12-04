@@ -582,7 +582,14 @@ class NativeResultSet:
         self._buf.clear()
         if self._pending_error is not None:
             self._fill()  # the rows before the error are consumed: raise it
+        batches = list(self._frames(size, spec, decode, flags))
+        self._finish()
+        return head_rows, batches
+
+    def _frames(self, size, spec, decode, flags):
+        """``(count, parts)`` of each column frame the cursor yields, read as the caller asks; ``decode(frame_bytes)`` makes the parts."""
         while self._more and self._rs:
+            self._readable()  # raises when the database was closed since the last frame
             try:
                 raw = lib.call_frame(self._rs, size, spec, flags)
             except lib.ColumnFrameError as exc:
@@ -605,9 +612,58 @@ class NativeResultSet:
                     f"{size}). This is a bug in the library or in the wheel."
                 )
             if count:
-                batches.append((count, parts))
+                yield count, parts
+
+    def _arrow_batches(self, size, spec, columns):
+        """``(count, chunks)`` of the rest of the result as Arrow chunks: the rows this object holds as dicts first (one frame), then
+        each column frame of the cursor. The result is finished when the frames end."""
+        from . import colframes
+
+        head_rows = [props for props, _ in self._buf]
+        self._buf.clear()
+        if self._pending_error is not None:
+            self._fill()  # the rows before the error are consumed: raise it
+        if head_rows:
+            frame, side = colframes._head_frame(
+                head_rows, columns, self._vectors, False
+            )
+            count, chunks, _ = _columnar.decode_arrow_frame(
+                frame, side, colframes._head_json_values
+            )
+            yield count, chunks
+        yield from self._frames(size, spec, colframes.decode_arrow, 0)
         self._finish()
-        return head_rows, batches
+
+    def to_arrow_reader(self, batch_size: int = 25_000, columns=None):
+        """The rest of the result as a ``pyarrow.RecordBatchReader``, one record batch per frame (the rows of the first reply as one,
+        then at most ``batch_size`` rows each), read from the library only when the next batch is asked for. The types are those of
+        :meth:`to_arrow`, but the schema is fixed by the first batch: a later batch that lacks a column adds nulls, a lossless cast is
+        applied, and anything else (a column that first appears later) raises ``ArcadeDBError`` naming the column. Use :meth:`to_arrow`
+        for a result whose columns vary by row. The result is closed when the reader has been read to its end or closed. None when
+        pyarrow or numpy is missing."""
+        try:
+            __import__("numpy")  # availability check
+            __import__("pyarrow")
+        except ImportError:
+            return None
+        size = _columnar.frame_rows(batch_size)
+        if not self._readable():
+            return _columnar.arrow_batch_reader(iter(()), columns, self.close)
+        spec = json.dumps(list(columns)).encode("utf-8") if columns is not None else b""
+        return _columnar.arrow_batch_reader(
+            self._arrow_batches(size, spec, columns), columns, self.close
+        )
+
+    def __arrow_c_stream__(self, requested_schema=None):
+        """The Arrow C Stream interface: ``pyarrow.table(result)``, ``polars.from_arrow(result)`` and DuckDB read the rest of the
+        result through :meth:`to_arrow_reader`. Raises ``ImportError`` when pyarrow or numpy is missing.
+        """
+        reader = self.to_arrow_reader()
+        if reader is None:
+            raise ImportError(
+                "The Arrow C Stream interface needs pyarrow and numpy. Install with: uv add 'arcadedb[arrow]'"
+            )
+        return reader.__arrow_c_stream__(requested_schema)
 
     def to_dataframe(self, convert_types: bool = True):
         """The rows as a ``pandas.DataFrame``, read as column frames (no dict per row). The values are the ones ``to_list()`` returns,

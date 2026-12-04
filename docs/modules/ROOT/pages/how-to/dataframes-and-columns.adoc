@@ -337,6 +337,14 @@ datetime64[ms] timestamp[ms]
 
 A missing library does not fail the same way everywhere. `to_columns()` returns `None` when numpy is missing and `to_arrow()` returns `None` when pyarrow is missing, so that a caller can fall back to another reader. `to_polars()` and `to_dataframe()` raise `ImportError`. Check for `None` before you use the result of the first two.
 
+== Read a large result in batches
+
+`to_arrow()` builds the whole table, so its peak memory grows with the result. `result.to_arrow_reader(batch_size=25_000)` returns a `pyarrow.RecordBatchReader` instead: one record batch per frame of at most `batch_size` rows, read from the engine only when the next batch is asked for. It returns `None` when pyarrow is missing, as `to_arrow()` does. The result is closed when the reader has been read to its end or is closed.
+
+A result also implements the Arrow C Stream interface (`__arrow_c_stream__`), so `pyarrow.table(result)` and `polars.DataFrame(result)` read it through the reader. A result is a cursor, so it is read once: a second read has no rows. DuckDB asks an object for its stream more than once and so cannot read a result directly. Pass it the reader: `reader = result.to_arrow_reader()`, then `duckdb.sql("SELECT count(*) FROM reader")`.
+
+The types are those of `to_arrow()`, with one difference that a stream cannot avoid. A reader must tell its schema before the first batch, so the schema is the one of the first batch, while `to_arrow()` sees every batch before it picks a type. A later batch that lacks a column adds nulls, and a value that converts without loss is converted. A column that first appears in a later batch, or a value that does not convert, raises `ArcadeDBError` that names the column. For a result whose properties vary from row to row, use `to_arrow()`, or name the `columns`. The first batch of a native result is the rows of its first reply. Memory and speed are not measured yet.
+
 == Differences between the two builds
 
 The calls above, the types and the results are the same on `arcadedb` and `arcadedb-jvm`, and so is how `to_columns()` and `to_arrow()` get the rows: both read the result from the engine as packed columns, in requests of at most `batch_size` rows, so `batch_size` sets how many rows cross at a time. One thing differs, the message of a missing pandas: the JVM package adds the `uv add` hint to the `ImportError` of `to_dataframe()`, and the native package raises the plain `ImportError`. Another difference is how `insert_arrow` and `insert_dataframe` pass a timestamp or date column to the engine, which is described on xref:how-to/bulk-loads.adoc#columnar-loads[Bulk loads and commit size]. The stored values are the same on both packages.

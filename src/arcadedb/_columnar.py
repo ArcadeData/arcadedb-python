@@ -628,3 +628,70 @@ def merge_arrow(
             for n in names
         }
     )
+
+
+def arrow_batch_reader(frames, columns, close):
+    """A ``pyarrow.RecordBatchReader`` over ``frames``, an iterator of ``(count, chunks)`` as :func:`decode_arrow_frame` returns them
+    (empty frames left out). One record batch comes out per frame, and a frame is read from the cursor only when a batch is asked for.
+
+    A reader needs its schema before the first batch, so the schema is the first frame's columns and types (a table, :func:`merge_arrow`,
+    sees every frame first). A later frame that lacks a column adds nulls, and a chunk is cast to the column's type when the cast keeps
+    every value. A column that first appears in a later frame, or a type that does not cast, raises ``ArcadeDBError`` that names
+    the column: read such a result with ``to_arrow()``, or name ``columns``. ``close()`` is called once, when the frames end, the
+    reader is closed, or a frame fails.
+    """
+    import pyarrow as pa
+
+    from .exceptions import ArcadeDBError
+
+    it = iter(frames)
+    try:
+        first = next(it, None)
+    except BaseException:
+        close()
+        raise
+    if first is None:
+        close()
+        schema = pa.schema([(n, pa.null()) for n in (columns or ())])
+        return pa.RecordBatchReader.from_batches(schema, iter(()))
+
+    names = list(first[1])
+    schema = pa.schema([(n, first[1][n].type) for n in names])
+
+    def batch(frame):
+        count, chunks = frame
+        for n in chunks:
+            if n not in schema.names:
+                raise ArcadeDBError(
+                    f"The column {n!r} first appears after the first batch of the reader, whose schema is fixed by that batch. "
+                    "Read this result with to_arrow(), which sees every batch, or name the columns."
+                )
+        if not names:
+            return pa.RecordBatch.from_struct_array(
+                pa.array([{}] * count, pa.struct([]))
+            )
+        arrays = []
+        for field in schema:
+            arr = chunks.get(field.name)
+            if arr is None:
+                arr = pa.nulls(count, field.type)
+            elif arr.type != field.type:
+                try:
+                    arr = arr.cast(field.type)
+                except (pa.ArrowInvalid, pa.ArrowNotImplementedError):
+                    raise ArcadeDBError(
+                        f"The column {field.name!r} has type {field.type} in the first batch of the reader and {arr.type} in a later one, "
+                        "and the values do not convert. Read this result with to_arrow(), which gives the column one type."
+                    ) from None
+            arrays.append(arr)
+        return pa.RecordBatch.from_arrays(arrays, schema=schema)
+
+    def generate():
+        try:
+            yield batch(first)
+            for frame in it:
+                yield batch(frame)
+        finally:
+            close()
+
+    return pa.RecordBatchReader.from_batches(schema, generate())

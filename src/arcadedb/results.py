@@ -991,7 +991,22 @@ class ResultSet:
         size = frame_rows(batch_size)
         if not self._readable():
             return empty_arrow(columns)
+        for count, chunks in self._arrow_frames(column_batcher, size, spec):
+            for name in chunks:
+                if name not in names:
+                    names.append(name)
+            batches.append((count, chunks))
+
+        return merge_arrow(names, batches, columns)
+
+    def _arrow_frames(self, column_batcher: Any, size: int, spec: str) -> Iterator:
+        """``(count, chunks)`` of each column frame of the rest of the result, read from the cursor as the caller asks. The result is
+        finished when the frames end."""
         while True:
+            if (
+                not self._readable()
+            ):  # raises when the database was closed since the last frame
+                return
             try:
                 java_batch = column_batcher.nextColumnBatch(
                     self._java_result_set, size, spec, False
@@ -1004,13 +1019,52 @@ class ResultSet:
             )
             if count == 0:
                 self._finish()
-                break
-            for name in chunks:
-                if name not in names:
-                    names.append(name)
-            batches.append((count, chunks))
+                return
+            yield count, chunks
 
-        return merge_arrow(names, batches, columns)
+    def to_arrow_reader(
+        self, batch_size: int = 25_000, columns: Optional[Sequence[str]] = None
+    ) -> Any:
+        """
+        The rest of the result as a ``pyarrow.RecordBatchReader``, one record batch per column frame (at most ``batch_size`` rows), read from
+        the engine only when the next batch is asked for. Peak memory is one batch, not the whole result as in :meth:`to_arrow`.
+
+        The types are those of :meth:`to_arrow`, with one difference that a stream cannot avoid: the schema is fixed by the first batch.
+        A later batch that lacks a column adds nulls and a value that converts without loss is converted (an ``int64`` chunk into a
+        ``float64`` column), and anything else, such as a column that first appears in a later batch, raises ``ArcadeDBError`` naming the
+        column. Use :meth:`to_arrow` for a result whose columns vary by row, or pass ``columns``. The result is closed when the reader
+        has been read to its end or closed; close the reader, or this result, when you stop early.
+
+        Returns None when pyarrow, numpy, or the bridge jar is unavailable, as :meth:`to_arrow` does.
+        """
+        try:
+            __import__("numpy")  # availability check
+            __import__("pyarrow")  # availability check
+        except ImportError:
+            return None
+        column_batcher = _bridge_class("ColumnBatcher")
+        if column_batcher is None:
+            return None
+        from ._columnar import arrow_batch_reader
+
+        spec = json.dumps(list(columns)) if columns is not None else ""
+        size = frame_rows(batch_size)
+        if not self._readable():
+            return arrow_batch_reader(iter(()), columns, self.close)
+        return arrow_batch_reader(
+            self._arrow_frames(column_batcher, size, spec), columns, self.close
+        )
+
+    def __arrow_c_stream__(self, requested_schema: Any = None) -> Any:
+        """The Arrow C Stream interface: ``pyarrow.table(result)``, ``polars.from_arrow(result)`` and DuckDB read the rest of the result
+        through :meth:`to_arrow_reader` without a copy. Raises ``ImportError`` when pyarrow, numpy or the bridge jar is missing.
+        """
+        reader = self.to_arrow_reader()
+        if reader is None:
+            raise ImportError(
+                "The Arrow C Stream interface needs pyarrow, numpy and the bridge jar. Install with: uv add 'arcadedb-jvm[arrow]'"
+            )
+        return reader.__arrow_c_stream__(requested_schema)
 
     def iter_chunks(
         self, size: int = 1000, convert_types: bool = True
