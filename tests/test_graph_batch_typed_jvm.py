@@ -42,7 +42,9 @@ class _Counting:
             return attribute
 
         def call(*args):
-            self._log.append(name)
+            # the endpoint check (#506) is not a transport; these tests are about the transports
+            if not name.startswith("requireEndpoints"):
+                self._log.append(name)
             return attribute(*args)
 
         return call

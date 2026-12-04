@@ -11,12 +11,41 @@
  */
 package com.arcadedb.python;
 
+import com.arcadedb.database.Database;
 import com.arcadedb.database.RID;
+import com.arcadedb.exception.RecordNotFoundException;
 import com.arcadedb.graph.GraphBatch;
+import com.arcadedb.schema.VertexType;
 
 public final class EdgeBatcher {
 
   private EdgeBatcher() {
+  }
+
+  /**
+   * Refuses an endpoint that is not an existing vertex (ArcadeData/arcadedb-python#506). GraphBatch.newEdge() takes its endpoints on
+   * trust, and a flush or close that gets a bad one leaves every edge of the load unreachable.
+   */
+  private static void requireVertex(final Database database, final RID rid) {
+    if (!database.existsRecord(rid))
+      throw new RecordNotFoundException("Vertex " + rid + " does not exist", rid);
+    if (!(database.getSchema().getTypeByBucketId(rid.getBucketId()) instanceof VertexType))
+      throw new IllegalArgumentException("Record " + rid + " is not a vertex");
+  }
+
+  /** The check for the two endpoints of one edge, before it is buffered. */
+  public static void requireEndpoints(final Database database, final RID source, final RID destination) {
+    requireVertex(database, source);
+    requireVertex(database, destination);
+  }
+
+  /** The check for the endpoints of a bulk call, as the joined texts of {@link #newEdgesJoined}, before any of its edges is buffered. */
+  public static void requireEndpointsJoined(final Database database, final String joinedSourceRids,
+      final String joinedDestinationRids) {
+    for (final String rid : joinedSourceRids.split(";"))
+      requireVertex(database, new RID(rid));
+    for (final String rid : joinedDestinationRids.split(";"))
+      requireVertex(database, new RID(rid));
   }
 
   public static void newEdges(final GraphBatch batch, final String[] sourceRids, final String edgeType,

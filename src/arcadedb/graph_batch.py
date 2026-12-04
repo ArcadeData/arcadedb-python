@@ -561,11 +561,24 @@ class GraphBatch:
         destination_vertex_or_rid: Any,
         **properties: Any,
     ) -> "GraphBatch":
-        """Buffer an edge for creation during flush or close."""
+        """Buffer an edge for creation during flush or close.
+
+        Both endpoints must be vertices that exist. A RID of no record raises
+        RecordNotFoundError and a RID of another kind of record raises
+        ArcadeDBError, each naming the RID, and the edge is not buffered.
+        """
         self._check_not_closed()
+        from .results import _bridge_class
+
         try:
             source_rid = self._to_java_rid(source_vertex_or_rid)
             destination_rid = self._to_java_rid(destination_vertex_or_rid)
+            edge_batcher = _bridge_class("EdgeBatcher")
+            if edge_batcher is not None and None not in (source_rid, destination_rid):
+                # a record that was never saved has no RID: newEdge() refuses it below
+                edge_batcher.requireEndpoints(
+                    self._java_db, source_rid, destination_rid
+                )
             if properties:
                 self._java_graph_batch.newEdge(
                     source_rid,
@@ -601,6 +614,10 @@ class GraphBatch:
         crossing per edge — measured ~24x slower than Java-native for large
         edge lists). Each source and destination is a RID string ("#1:0"), a
         Java ``RID``, or a vertex or document, as for :meth:`new_edge`.
+
+        Every endpoint of the call is checked before its first edge is
+        buffered, as for :meth:`new_edge`: one that is not an existing vertex
+        raises, naming the RID, and no edge of the call is buffered.
 
         Args:
             source_rids: Sequence of source vertex RIDs.
@@ -660,6 +677,15 @@ class GraphBatch:
             return self
 
         try:
+            sources = [self._rid_text(r) for r in source_rids]
+            dests = [self._rid_text(r) for r in destination_rids]
+            # all chunks before the first edge is buffered, so a refused call leaves nothing behind
+            for start in range(0, len(sources), self._BULK_CHUNK):
+                edge_batcher.requireEndpointsJoined(
+                    self._java_db,
+                    ";".join(sources[start : start + self._BULK_CHUNK]),
+                    ";".join(dests[start : start + self._BULK_CHUNK]),
+                )
             if properties is not None and not any(properties):
                 # no edge has a property: the same call as no properties at all (a plain newEdge per edge)
                 properties = None
@@ -668,8 +694,6 @@ class GraphBatch:
                 # copy; a Python list of N strings would be converted
                 # element-by-element by JPype and eat the batching win.
                 # Chunked so huge ingests never build one giant string.
-                sources = [self._rid_text(r) for r in source_rids]
-                dests = [self._rid_text(r) for r in destination_rids]
                 for start in range(0, len(sources), self._BULK_CHUNK):
                     edge_batcher.newEdgesJoined(
                         self._java_graph_batch,
@@ -686,8 +710,6 @@ class GraphBatch:
             )
             if typed is not None:
                 # properties of exact scalars: the RIDs cross as the joined texts above, the values as typed columns, one per property
-                sources = [self._rid_text(r) for r in source_rids]
-                dests = [self._rid_text(r) for r in destination_rids]
                 step = self._BULK_CHUNK
                 for k, (names, columns, nulls) in enumerate(typed):
                     start = k * step
