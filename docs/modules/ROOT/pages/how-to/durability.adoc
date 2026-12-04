@@ -7,7 +7,7 @@ You need this page if a commit that returned must survive a power loss or an ope
 
 * By default a commit that returned survives a crash of the process, but the engine does not flush its write-ahead log (WAL) at commit, so it can lose recent commits in a power loss.
 * `db.set_wal_flush("yes_nometadata")` or `db.set_wal_flush("yes_full")` makes every commit flush the WAL. It applies to the open `Database`, to every thread, and is not saved.
-* `ALTER DATABASE` with `arcadedb.txWalFlush` stores the same choice with the database, as the level `0`, `1` or `2`.
+* `ALTER DATABASE` with `arcadedb.txWalFlush` stores the same choice with the database, as the level `0`, `1` or `2`. A database that is already open does not follow it: close and open it again (see the warning in <<engine-settings,The settings of the engine>>).
 * `GraphBatch` and the async executor do not follow either. Each has its own setting, which this page lists.
 * This page gives no timing. A flush waits for the disk, and what that costs on your storage is yours to measure. No default is recommended here.
 
@@ -111,6 +111,7 @@ Invalid WAL flush mode: fsync. Must be one of: ['no', 'yes_nometadata', 'yes_ful
 
 It applies to the transactions of every thread of that `Database`, also of a thread that never called it, and not to another database in the process. The JVM build has tests that read the flush type of a thread's next transaction from the engine: after the call, a second thread and the calling thread both use the chosen type, a second open database keeps its own, and a reopened database goes back to the configured one. The native build calls the same engine method. Python cannot read the effective flush type there, so the native tests check that the call is accepted, refused or stored as described above, and no more.
 
+[[engine-settings]]
 == The settings of the engine
 
 `ALTER DATABASE` stores a database setting in the configuration of the database, so it is still there after a reopen. It is the same statement on both builds:
@@ -127,7 +128,14 @@ db.command("sql", "ALTER DATABASE `arcadedb.txWalFlush` 0")
 1
 ----
 
-A test reopens a database after `ALTER DATABASE` and reads the level again on both builds. On the JVM build, a thread that starts after the statement commits with the stored level. The engine reads the configured level when a thread gets its first transaction context, so this page does not say what the statement does to a thread that has a transaction context already. To change the flush of the running process at once, use `set_wal_flush`.
+A test reopens a database after `ALTER DATABASE` and reads the level again on both builds. On the JVM build, a thread that starts after the statement commits with the stored level.
+
+[WARNING]
+====
+A database that is open when you run `ALTER DATABASE` `arcadedb.txWalFlush` does not follow the new level in the thread that ran it, and the setting still reads back as the new level. The engine reads the configured level when a thread gets its first transaction context, and a thread that has one keeps it. In `strace` runs of 26.11.1.post4 on both builds, 300 commits after the statement on the open database made 0 or 1 `fdatasync` calls. After closing and opening the database again they made 302 or 304, and with `-Darcadedb.txWalFlush=1` at process start 305. A read-back of `schema:database` is not proof that commits flush.
+
+Close the database and open it again after the statement, set the system property at process start, or call `set_wal_flush` on the open database (300 `fdatasync` calls in the same run). The page xref:how-to/key-value.adoc#flush-check[Key-value storage with SQL] shows the `strace` check.
+====
 
 Group commit is a database setting too:
 
