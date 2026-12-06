@@ -35,6 +35,29 @@ if mode == "fail":
 """
 
 
+# GNU `timeout -s SIGNAL SECONDS COMMAND...` for a machine that has neither timeout nor gtimeout (the macOS runners have no coreutils
+# unless a job installs them): signal the child at the deadline, wait for it, exit 124.
+TIMEOUT_SHIM = """\
+#!{python}
+import signal
+import subprocess
+import sys
+
+args = sys.argv[1:]
+sig = signal.SIGTERM
+if args[0] == "-s":
+    sig = getattr(signal, "SIG" + args[1])
+    args = args[2:]
+child = subprocess.Popen(args[1:])
+try:
+    sys.exit(child.wait(timeout=float(args[0])))
+except subprocess.TimeoutExpired:
+    child.send_signal(sig)
+    child.wait()
+    sys.exit(124)
+"""
+
+
 def run_runner(tmp_path: Path, mode: str):
     """Run the runner on a copy of its tree with one fake example; return (process, output file text, runs of the example)."""
     (tmp_path / "scripts").mkdir()
@@ -52,6 +75,12 @@ def run_runner(tmp_path: Path, mode: str):
         GITHUB_OUTPUT=str(out),
     )
     env.pop("EXAMPLES_SKIP_FILE", None)
+    if not (shutil.which("timeout") or shutil.which("gtimeout")):
+        shim = tmp_path / "bin" / "timeout"
+        shim.parent.mkdir()
+        shim.write_text(TIMEOUT_SHIM.format(python=sys.executable))
+        shim.chmod(0o755)
+        env["PATH"] = str(shim.parent) + os.pathsep + env["PATH"]
     done = subprocess.run(  # nosec B603 B607 - fixed argument list, no shell
         ["bash", str(tmp_path / "scripts" / "run_examples.sh"), "run"],
         env=env,
