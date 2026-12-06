@@ -47,6 +47,8 @@ WINDOWS_NOT_APPLICABLE = {
     "test_release_native_verify.py": "runs the bash code of a workflow step",
     # makes a drop fail with chmod 0o500 on the database directory, which does not stop a delete on Windows (#554)
     "test_drop_failure.py": "chmod cannot make a directory undeletable",
+    # runs scripts/run_examples.sh on fake examples, one of which a SIGABRT from timeout must end (#577)
+    "test_run_examples_timeout.py": "runs the examples runner under bash and SIGABRT",
 }
 if sys.platform == "win32":
     collect_ignore.extend(WINDOWS_NOT_APPLICABLE)

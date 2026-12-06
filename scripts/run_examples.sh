@@ -12,6 +12,7 @@
 #   EX_PY                 interpreter that has the package under test installed (required)
 #   EXAMPLES              space-separated globs of the examples to run, relative to examples/ (required)
 #   SKIPPED_DATASETS      set by the datasets step through GITHUB_ENV: datasets whose host was unreachable
+#   EXAMPLES_TIMEOUT      optional, seconds: replaces the per-example timeouts below (the tests of this runner use it; CI does not set it)
 #   EXAMPLES_SKIP_FILE    optional, relative to the repository root: one line per example that cannot run on this package, "<file>.py | <reason>"
 #                         (blank lines and lines that start with # are ignored). The list is printed with its reasons and each listed example is
 #                         counted as skipped and named. The JVM job sets no file and skips nothing.
@@ -148,6 +149,23 @@ run_examples() {
     else
         TIMEOUT_CMD="timeout"
     fi
+
+    # A TIMEOUT IS A HANG, AND IT GETS ONE RETRY (#577). On 2026-12-04 example 13 hung for the whole 30 minutes of its timeout on one of
+    # 86 native runs of it since 2026-12-01 (it takes 5 to 15 minutes on every platform otherwise), with no output after the
+    # model load and the same example passing a minute later on the other Python of the same run. A timeout sends SIGABRT, and
+    # PYTHONFAULTHANDLER=1 makes Python print the stack of every thread into the log, so the next hang says where it sits (Windows has no
+    # SIGABRT for a native process: the default signal ends it). The log is printed, the example runs once more, and a second timeout fails.
+    # Only a timeout is retried: a failure is never run twice. A run that passed on its retry is named in the results and in a warning.
+    timeout_signal=()
+    case "$(uname -s)" in
+        MINGW* | MSYS* | CYGWIN*) ;;
+        *) timeout_signal=(-s ABRT) ;;
+    esac
+    # One run of the current example (its arguments are the variables of the loop below); the exit code is the answer, 124 for a timeout.
+    run_example_once() { # <ARCADEDB_JVM_ARGS value>
+        ARCADEDB_JVM_ARGS="$1" JAVA_TOOL_OPTIONS="" _JAVA_OPTIONS="" PYTHONFAULTHANDLER=1 \
+            $TIMEOUT_CMD "${timeout_signal[@]}" "$timeout_duration" "$EX_PY" "$example" "${example_argv[@]}" > "$log_file" 2>&1
+    }
 
     # WHICH EXAMPLES NEED WHICH DATASET. Same grouping the download step
     # uses to decide what to fetch, kept in the same file so the two
@@ -307,7 +325,7 @@ run_examples() {
             "13_stackoverflow_hybrid_queries.py")
                 example_args="--dataset stackoverflow-tiny --batch-size 500 --encode-batch-size 64 --top-k 5 --candidate-limit 100 --min-reputation 100 --infer-sample-limit 5000 --run-label ci13"
                 example_name="$example (hybrid pipeline, tiny + minimal limits)"
-                timeout_duration=1800
+                timeout_duration=1200 # 5 to 15 minutes on every leg since 2026-12-01 (#577); it was 30 minutes
                 example_jvm_args=""
                 ;;
             "14_lifecycle_timing.py")
@@ -369,16 +387,23 @@ run_examples() {
         # The argument string of the example, split on spaces into words (no globbing)
         read -r -a example_argv <<< "$example_args"
 
+        # EXAMPLES_TIMEOUT replaces the timeout of the case above
+        timeout_duration="${EXAMPLES_TIMEOUT:-$timeout_duration}"
+        retried_after_timeout=0
+
         # Run the example with appropriate parameters
-        if [ -n "$example_jvm_args" ]; then
-            if ARCADEDB_JVM_ARGS="$example_jvm_args" JAVA_TOOL_OPTIONS="" _JAVA_OPTIONS="" $TIMEOUT_CMD $timeout_duration "$EX_PY" "$example" "${example_argv[@]}" > "$log_file" 2>&1; then
-                exit_code=0
-            else
-                exit_code=$?
-            fi
+        if run_example_once "$example_jvm_args"; then
+            exit_code=0
         else
-            if ARCADEDB_JVM_ARGS="" JAVA_TOOL_OPTIONS="" _JAVA_OPTIONS="" $TIMEOUT_CMD $timeout_duration "$EX_PY" "$example" "${example_argv[@]}" > "$log_file" 2>&1; then
+            exit_code=$?
+        fi
+        if [ $exit_code -eq 124 ]; then
+            echo "⏱️  TIMEOUT: $example_name (exceeded $timeout_duration seconds); its log, with the stack of every thread at the abort:"
+            tail -n 200 "$log_file"
+            echo "::warning title=$example hit its timeout::run once more; the log above is the first run"
+            if run_example_once "$example_jvm_args"; then
                 exit_code=0
+                retried_after_timeout=1
             else
                 exit_code=$?
             fi
@@ -392,7 +417,7 @@ run_examples() {
             ref_args="${ref_args/--run-label ci10/--run-label ci10ref}"
             read -r -a ref_argv <<< "$ref_args"
             ref_log="${example%.py}-reference.log"
-            if ! $TIMEOUT_CMD $timeout_duration "$EX_PY" "$example" "${ref_argv[@]}" > "$ref_log" 2>&1; then
+            if ! $TIMEOUT_CMD "$timeout_duration" "$EX_PY" "$example" "${ref_argv[@]}" > "$ref_log" 2>&1; then
                 echo "❌ reference run (python_memory) of $example failed; last 20 lines:"
                 tail -n 20 "$ref_log"
                 exit_code=1
@@ -403,18 +428,25 @@ run_examples() {
         fi
         if [ $exit_code -eq 0 ]; then
             echo "✅ PASSED: $example_name" | tee -a $results_file
+            if [ $retried_after_timeout -eq 1 ]; then
+                echo "⚠️  PASSED ON ITS RETRY after a timeout: $example_name" | tee -a $results_file
+            fi
             passed=$((passed + 1))
         else
             if [ $exit_code -eq 124 ]; then
-                echo "⏱️  TIMEOUT: $example_name (exceeded $((timeout_duration / 60)) minutes)" | tee -a $results_file
+                echo "⏱️  TIMEOUT: $example_name (exceeded $timeout_duration seconds twice)" | tee -a $results_file
                 failed=$((failed + 1))
             else
                 echo "❌ FAILED: $example_name (exit code: $exit_code)" | tee -a $results_file
                 failed=$((failed + 1))
             fi
-            # Show last 20 lines of error log
-            echo "Last 20 lines of output:"
-            tail -n 20 "$log_file"
+            # Show the last lines of the error log (a timeout: the stack of every thread is in them)
+            tail_lines=20
+            if [ $exit_code -eq 124 ]; then
+                tail_lines=200
+            fi
+            echo "Last $tail_lines lines of output:"
+            tail -n "$tail_lines" "$log_file"
         fi
         echo ""
     done
