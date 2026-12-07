@@ -225,6 +225,29 @@ print([row["name"] for row in rows])
 
 Bind the query vector as a parameter, as the block does, instead of writing the numbers into the statement text. A pasted vector makes every query a new statement to parse. The function takes a fourth argument, either the search beam as a number or a map of options (`efSearch`, `filter`, `where`, `maxDistance`, `groupBy`, `groupSize`); see the {arcadedb-docs-url}/reference/extended-functions/vector#vector-neighbors-ext[vectorNeighbors reference]. `vector.neighbors` is the same function under its dotted name.
 
+To read the hits as arrays, call `to_columns()` on the result: one numpy array for each numeric column and a list for each string column, with no Python object for each hit. A matrix of queries is a loop of one call for each row, with the row as the parameter.
+
+[source,python]
+----
+queries = np.asarray([[0.9, 0.1, 0.0], [0.0, 1.0, 0.0]], dtype=np.float32)
+for row in queries:
+    hits = db.query(
+        "sql",
+        "SELECT name, distance FROM "
+        "(SELECT expand(vectorNeighbors('Doc[embedding]', ?, 2))) ORDER BY distance",
+        row,
+    ).to_columns()
+    print(hits["name"], hits["distance"].shape)
+----
+
+[source,text]
+----
+['python-ish', 'python'] (2,)
+['graph', 'python-ish'] (2,)
+----
+
+`find_nearest` returns the same hits as a list of `(record, distance)` tuples, which builds one record for each hit. The statement does not. `tests/test_vector_arrays_out.py` pins that the two give the same ids and distances.
+
 === openCypher
 
 The Cypher procedure `db.index.vector.queryNodes(index, k, vector)` yields `node` and `score`. Its arguments are in that order, `k` before the vector. A higher `score` is closer. On ArcadeDB 26.11.1 and later a fourth argument, an options map, restricts the search before the top `k` is taken: `where` (a map of property to value, or a condition string) and `filter` (a list of nodes or record ids), for example `CALL db.index.vector.queryNodes('Doc[embedding]', 2, $vec, {where: {name: 'python'}})`. Without the map, and on an engine before 26.11.1, there is no filter, so a `WHERE` after `YIELD` runs on the `k` rows only.
