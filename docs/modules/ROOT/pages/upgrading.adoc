@@ -20,7 +20,7 @@ Read this page before you move a program from 26.11.1, or from one of its post r
 Before, such a write raised `ArcadeDBError` with "Transaction not begun" in the message. Now the statement runs in a transaction of its own and commits when it ends. This holds for every database that the packages hand out, the databases of an embedded server included.
 
 * Code that uses `with db.transaction():`, or `db.begin()` with `db.commit()`, behaves as before.
-* Code that relied on the error, for example to catch a write that is not in a transaction, must call `db.set_auto_transaction(False)`. The setting is not stored, so call it after every open. See xref:how-to/transactions.adoc#auto-transaction[Strict mode].
+* Code that relied on the error, for example to catch a write that is not in a transaction, must call `db.set_auto_transaction(False)`. The setting is not stored, so call it after every open. See xref:how-to/transactions.adoc#strict-mode[Strict mode].
 * A loop of single writes pays one commit for each of them. Put many writes in one transaction: see xref:how-to/transactions.adoc#commit-cost[What a commit costs].
 
 === The text of an error starts with its code and a hint

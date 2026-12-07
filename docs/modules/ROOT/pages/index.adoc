@@ -44,7 +44,7 @@ with arcadedb.create_database("./mydb") as db:
 
 [source,text]
 ----
-Alice
+Alicia
 ----
 
 This page is the map. xref:installation.adoc[Installation] and xref:quickstart.adoc[Quickstart] get you to a working database, and the xref:how-to/databases-and-queries.adoc[how-to guides] go deeper.
