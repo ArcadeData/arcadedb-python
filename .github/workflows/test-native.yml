@@ -63,6 +63,9 @@ on:
       - "scripts/ci_tier.py"
       - "scripts/shard_tests.py"
       - "scripts/smoke_wheel.py"
+      - "scripts/footprint_probe.py"
+      - "scripts/footprint_guard.py"
+      - ".github/workflows/footprint.yml"
       - "scripts/run_examples.sh"
       - "scripts/native_examples_skip.txt"
       - "examples/**"
@@ -809,6 +812,16 @@ jobs:
             ${{ runner.temp }}/parity/parity-wheel-xml/
           if-no-files-found: warn
           retention-days: 30
+
+  # The peak memory of the linux-x86_64 wheel this run built, at four small sizes, against the newest release on PyPI (footprint.yml).
+  footprint:
+    name: Memory footprint
+    needs: [plan, build]
+    if: ${{ !cancelled() && needs.plan.outputs.run == 'true' && needs.build.result == 'success' }}
+    uses: ./.github/workflows/footprint.yml
+    with:
+      backend: native
+      wheel-artifact: native-wheel-linux-x86_64
 
   # The one job that may write to an issue: after the parity legs it reads their meta files (parity-wheel.meta.json in each native-parity-*
   # artifact) and lists every FLAKY-CRASH and CRASH in the job summary; on a release (a tag push) or a dispatch it also posts ONE comment on

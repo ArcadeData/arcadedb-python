@@ -1,0 +1,31 @@
+# Throwaway: measures the run-to-run spread of the footprint guard on hosted runners (A/A: candidate and baseline are the same release).
+# Deleted before the pull request is merged.
+name: Footprint spread (throwaway)
+
+on:
+  push:
+    branches: [ci/346-footprint-guard]
+    paths: [".github/workflows/footprint-measure-tmp.yml"]
+
+permissions:
+  contents: read
+
+jobs:
+  aa:
+    name: A/A ${{ matrix.backend }} ${{ matrix.rep }}
+    strategy:
+      fail-fast: false
+      matrix:
+        backend: [jvm, native]
+        rep: [1, 2, 3, 4, 5]
+    uses: ./.github/workflows/footprint.yml
+    with:
+      backend: ${{ matrix.backend }}
+      candidate-version: 26.11.1.post4
+      baseline-version: 26.11.1.post4
+  ab:
+    name: dev2 against post4
+    uses: ./.github/workflows/footprint.yml
+    with:
+      backend: both
+      candidate-version: 26.12.1.dev2

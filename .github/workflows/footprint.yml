@@ -1,0 +1,118 @@
+# Memory footprint guard (ArcadeData/arcadedb-python#346, #370, #348): the peak resident memory of a wheel at four small sizes (an empty
+# database, 1,000 rows, 10,000 rows, an Arrow load with a 96-wide float32 vector column), against the newest release on PyPI, with
+# bare Python, SQLite and DuckDB measured beside them. It fails when the wheel is more than the limit of scripts/footprint_guard.py
+# over the release. Bytes only: nothing is timed, so a busy shared runner does not move the result.
+#
+# Two ways in:
+#   workflow_call  from test-jvm.yml and test-native.yml, once the linux wheel of the run is built (wheel-artifact names it): so a pull
+#                  request, a push to main, the nightly run and a release each check the wheel they just built
+#   dispatch       a version on PyPI as the candidate (and optionally another as the baseline), for one backend or both; the way to
+#                  measure the spread (candidate = baseline) and to check a published wheel
+#
+# By hand: uv run --no-project --python 3.12 python scripts/footprint_guard.py jvm path/to/arcadedb_jvm-*.whl
+# One leg takes about 4 to 6 minutes (the JVM leg is the longer): the wheels are installed from PyPI and from the run, no build here.
+name: Memory footprint
+
+on:
+  workflow_call:
+    inputs:
+      backend:
+        description: "jvm (arcadedb-jvm), native (arcadedb) or both"
+        required: true
+        type: string
+      wheel-artifact:
+        description: "Name of the artifact of this run that holds the linux-x86_64 wheel to measure; empty = measure candidate-version from PyPI"
+        required: false
+        default: ""
+        type: string
+      candidate-version:
+        description: "Version on PyPI to measure when there is no wheel-artifact"
+        required: false
+        default: ""
+        type: string
+      baseline-version:
+        description: "Version to compare with; empty = the newest release older than the candidate"
+        required: false
+        default: ""
+        type: string
+      reps:
+        description: "Fresh processes per engine and scenario"
+        required: false
+        default: "3"
+        type: string
+  workflow_dispatch:
+    inputs:
+      backend:
+        description: "Which wheel"
+        required: false
+        default: both
+        type: choice
+        options: [both, jvm, native]
+      candidate-version:
+        description: "Version of the package on PyPI to measure (A.B.C.devN, A.B.C or A.B.C.postN)"
+        required: true
+        type: string
+      baseline-version:
+        description: "Version to compare with; empty = the newest release older than the candidate"
+        required: false
+        default: ""
+        type: string
+      reps:
+        description: "Fresh processes per engine and scenario"
+        required: false
+        default: "3"
+        type: string
+
+permissions:
+  contents: read
+
+jobs:
+  footprint:
+    name: Memory footprint (${{ matrix.backend }})
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        backend: ${{ fromJSON(inputs.backend == 'both' && '["jvm","native"]' || format('["{0}"]', inputs.backend)) }}
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Set up uv
+        uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+        with:
+          version: "0.13.10"
+          enable-cache: false
+
+      - name: Download the wheel of this run
+        if: ${{ inputs.wheel-artifact != '' }}
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: ${{ inputs.wheel-artifact }}
+          path: ${{ runner.temp }}/wheel
+
+      - name: Measure
+        env:
+          BACKEND: ${{ matrix.backend }}
+          WHEEL_DIR: ${{ runner.temp }}/wheel
+          CANDIDATE_VERSION: ${{ inputs.candidate-version }}
+          BASELINE_VERSION: ${{ inputs.baseline-version }}
+          REPS: ${{ inputs.reps || '3' }}
+        run: |
+          set -euo pipefail
+          if [ -n "$CANDIDATE_VERSION" ]; then
+            candidate="$CANDIDATE_VERSION"
+          else
+            shopt -s nullglob
+            wheels=("$WHEEL_DIR"/*.whl)
+            [ "${#wheels[@]}" -eq 1 ] || { echo "::error::expected one wheel in $WHEEL_DIR, found ${#wheels[@]}"; exit 1; }
+            candidate="${wheels[0]}"
+          fi
+          args=("$BACKEND" "$candidate" --reps "$REPS" --summary "$GITHUB_STEP_SUMMARY")
+          if [ -n "$BASELINE_VERSION" ]; then
+            args+=(--baseline "$BASELINE_VERSION")
+          fi
+          uv run --no-project --python 3.12 python scripts/footprint_guard.py "${args[@]}"

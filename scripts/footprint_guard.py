@@ -1,0 +1,301 @@
+#!/usr/bin/env python3
+"""Memory-footprint guard: peak resident memory of a wheel at four small sizes, against the last release (ArcadeData/arcadedb-python#346).
+
+usage: footprint_guard.py BACKEND CANDIDATE [--baseline SPEC] [--reps N] [--max-over-mib X] [--json FILE] [--summary FILE]
+
+BACKEND    jvm (package arcadedb-jvm) or native (package arcadedb)
+CANDIDATE  a wheel file, or a version of the package on PyPI (26.12.1.dev2)
+--baseline the wheel to compare with: a wheel file or a version; default the newest release on PyPI that is older than the candidate
+           (a release is A.B.C or A.B.C.postN, never a .devN)
+
+For each scenario of scripts/footprint_probe.py (an empty database, 1,000 rows, 10,000 rows, an Arrow load with a 96-wide float32
+vector column) it runs a fresh process per engine, `--reps` times with the engine order rotated by the repetition: bare Python,
+SQLite, DuckDB, the baseline wheel and the candidate wheel. The figure is VmHWM (the peak resident set) at the end of the process, in
+MiB, median of the repetitions. The guard fails when the candidate's median is more than --max-over-mib above the baseline's in any
+scenario, or when a run reports a wrong row count. Bytes only: nothing is timed. The baseline runs on the same machine in the same
+job, so the machine's kernel and runner type cancel out; only the run-to-run spread of one wheel is left, which the threshold must
+exceed (docs: development/ci.adoc, "Memory footprint").
+
+Linux only. Needs `uv` on the PATH. Standard library only.
+"""
+
+from __future__ import annotations
+
+import argparse
+import json
+import os
+import re
+import statistics
+import subprocess  # nosec B404 - fixed commands (uv, this repository's probe), no untrusted input
+import sys
+import tempfile
+import urllib.request
+from pathlib import Path
+
+HERE = Path(__file__).resolve().parent
+PROBE = HERE / "footprint_probe.py"
+
+PACKAGES = {"jvm": "arcadedb-jvm", "native": "arcadedb"}
+SCENARIOS = ["empty", "rows1k", "rows10k", "arrow96"]
+# The versions of the Python-side libraries are pinned so that the figures of two runs differ by the wheel only. Raise them together.
+LIBS = ["numpy==2.5.5", "pyarrow==26.0.1"]
+REFERENCE_LIBS = ["duckdb==2.0.1"]
+PYTHON = "3.12"
+
+# How many MiB over the last release one wheel may be, per backend, at each scenario. The value is the largest run-to-run spread of
+# the difference seen in A/A runs on the hosted runner (the same release as candidate and baseline), with a margin; see the
+# development/ci.adoc section "Memory footprint" for the runs behind it.
+MAX_OVER_MIB = {"jvm": 30.0, "native": 12.0}
+
+VERSION_RE = re.compile(r"^(\d+)\.(\d+)\.(\d+)(?:\.(dev|post)(\d+))?$")
+
+
+def version_key(version: str) -> tuple[int, int, int, int, int]:
+    """Order of A.B.C.devN < A.B.C < A.B.C.postN < the next A.B.C. Raises ValueError for any other form (aN, bN, rcN, local)."""
+    m = VERSION_RE.match(version)
+    if not m:
+        raise ValueError(f"not A.B.C, A.B.C.devN or A.B.C.postN: {version!r}")
+    a, b, c, kind, n = m.groups()
+    phase = {None: 0, "dev": -1, "post": 1}[kind]
+    return int(a), int(b), int(c), phase, int(n or 0)
+
+
+def is_release(version: str) -> bool:
+    return version_key(version)[3] >= 0
+
+
+def newest_release_before(versions: list[str], candidate: str) -> str:
+    """The newest release (not a devN) among versions that is older than candidate."""
+    limit = version_key(candidate)
+    usable = []
+    for v in versions:
+        try:
+            key = version_key(v)
+        except ValueError:
+            continue
+        if key[3] >= 0 and key < limit:
+            usable.append((key, v))
+    if not usable:
+        raise ValueError(
+            f"no release older than {candidate} among {len(versions)} versions"
+        )
+    return max(usable)[1]
+
+
+def wheel_version(wheel: str) -> str:
+    """The version in a wheel file name: name-version-tags.whl."""
+    return os.path.basename(wheel).split("-")[1]
+
+
+def pypi_versions(package: str) -> list[str]:
+    url = f"https://pypi.org/pypi/{package}/json"
+    with urllib.request.urlopen(url, timeout=60) as r:  # nosec B310 - fixed https URL
+        return list(json.load(r)["releases"])
+
+
+def with_args(package: str, spec: str) -> list[str]:
+    """uv arguments that put one wheel in the environment: a file, or a version from PyPI."""
+    if spec.endswith(".whl"):
+        return ["--with", str(Path(spec).resolve())]
+    return ["--with", f"{package}=={spec}"]
+
+
+def uv_run(withs: list[str], args: list[str], **kw) -> subprocess.CompletedProcess:
+    cmd = [
+        "uv",
+        "run",
+        "--no-project",
+        "--python",
+        PYTHON,
+        *withs,
+        "python",
+        "-I",
+        *args,
+    ]
+    return subprocess.run(
+        cmd, capture_output=True, text=True, check=False, **kw
+    )  # nosec B603 B607
+
+
+def measure(withs: list[str], engine: str, scenario: str) -> dict:
+    """One fresh process: the peak resident set in MiB at its end, and whether its row count was right."""
+    with tempfile.TemporaryDirectory(prefix="footprint-") as d:
+        r = uv_run(withs, [str(PROBE), engine, scenario, d])
+    line = next(
+        (x for x in reversed(r.stdout.splitlines()) if x.startswith('{"engine"')), None
+    )
+    if r.returncode != 0 or line is None:
+        raise RuntimeError(
+            f"{engine}/{scenario} failed (exit {r.returncode}):\n{r.stdout[-1500:]}\n{r.stderr[-1500:]}"
+        )
+    d_ = json.loads(line)
+    return {
+        "peak_mib": d_["end_kb"]["VmHWM"] / 1024,
+        "rss_mib": d_["end_kb"]["VmRSS"] / 1024,
+        "anon_mib": d_["end_kb"]["RssAnon"] / 1024,
+        "valid": d_["rows"] == d_["expect_rows"],
+        "rows": d_["rows"],
+        "expect_rows": d_["expect_rows"],
+    }
+
+
+def median_range(values: list[float]) -> tuple[float, float, float]:
+    return statistics.median(values), min(values), max(values)
+
+
+def compare(runs: dict, scenarios: list[str], limit: float) -> tuple[list[dict], bool]:
+    """Per scenario: candidate median minus baseline median in MiB, and whether it is within the limit."""
+    rows, ok = [], True
+    for sc in scenarios:
+        c = statistics.median(r["peak_mib"] for r in runs[("candidate", sc)])
+        b = statistics.median(r["peak_mib"] for r in runs[("baseline", sc)])
+        over = c - b
+        passed = over <= limit
+        ok = ok and passed
+        rows.append(
+            {
+                "scenario": sc,
+                "candidate": c,
+                "baseline": b,
+                "over": over,
+                "limit": limit,
+                "passed": passed,
+            }
+        )
+    return rows, ok
+
+
+def summary_markdown(args, cand_v, base_v, runs, verdict, ok, engines, reps) -> str:
+    out = [f"## Memory footprint, {args.backend} wheel", ""]
+    out.append(
+        f"Candidate `{PACKAGES[args.backend]} {cand_v}` against the last release `{base_v}`, peak resident set (VmHWM) in MiB, "
+        f"median of {reps} fresh processes [min, max]. The guard fails above {args.max_over_mib:g} MiB over the release."
+    )
+    out += [
+        "",
+        "| engine | " + " | ".join(SCENARIOS) + " |",
+        "|---|" + "---:|" * len(SCENARIOS),
+    ]
+    for e in engines:
+        cells = []
+        for sc in SCENARIOS:
+            m, lo, hi = median_range([r["peak_mib"] for r in runs[(e, sc)]])
+            cells.append(f"{m:.1f} [{lo:.1f}, {hi:.1f}]")
+        out.append(f"| {e} | " + " | ".join(cells) + " |")
+    out += [
+        "",
+        "| scenario | candidate | release | over (MiB) | limit | |",
+        "|---|---:|---:|---:|---:|---|",
+    ]
+    for v in verdict:
+        out.append(
+            f"| {v['scenario']} | {v['candidate']:.1f} | {v['baseline']:.1f} | {v['over']:+.1f} | {v['limit']:g} | "
+            f"{'ok' if v['passed'] else 'OVER'} |"
+        )
+    out += ["", "Result: " + ("within the limit." if ok else "OVER THE LIMIT."), ""]
+    return "\n".join(out)
+
+
+def main(argv: list[str]) -> int:
+    ap = argparse.ArgumentParser(description=__doc__.split("\n\n")[0])
+    ap.add_argument("backend", choices=sorted(PACKAGES))
+    ap.add_argument("candidate")
+    ap.add_argument("--baseline", default="")
+    ap.add_argument("--reps", type=int, default=3)
+    ap.add_argument("--max-over-mib", type=float, default=None)
+    ap.add_argument("--json", default="")
+    ap.add_argument("--summary", default="")
+    args = ap.parse_args(argv)
+    if args.max_over_mib is None:
+        args.max_over_mib = MAX_OVER_MIB[args.backend]
+    package = PACKAGES[args.backend]
+
+    cand_v = (
+        wheel_version(args.candidate)
+        if args.candidate.endswith(".whl")
+        else args.candidate
+    )
+    if args.baseline:
+        base_v = (
+            wheel_version(args.baseline)
+            if args.baseline.endswith(".whl")
+            else args.baseline
+        )
+    else:
+        base_v = newest_release_before(pypi_versions(package), cand_v)
+    base_spec = args.baseline or base_v
+    print(
+        f"{package}: candidate {cand_v}, baseline {base_v}, {args.reps} repetitions",
+        flush=True,
+    )
+
+    libs = [x for lib in LIBS for x in ("--with", lib)]
+    envs = {
+        "python": [*libs],
+        "sqlite": [*libs],
+        "duckdb": [*libs, *[x for lib in REFERENCE_LIBS for x in ("--with", lib)]],
+        "baseline": [*with_args(package, base_spec), *libs],
+        "candidate": [*with_args(package, args.candidate), *libs],
+    }
+    probe_engine = {
+        "python": "python",
+        "sqlite": "sqlite",
+        "duckdb": "duckdb",
+        "baseline": "arcadedb",
+        "candidate": "arcadedb",
+    }
+    engines = list(envs)
+
+    # one run per environment first, so the environments are built before the first measured process
+    for name, w in envs.items():
+        measure(w, probe_engine[name], "empty")
+
+    runs: dict[tuple[str, str], list[dict]] = {
+        (e, sc): [] for e in engines for sc in SCENARIOS
+    }
+    bad = []
+    for rep in range(args.reps):
+        order = engines[rep % len(engines) :] + engines[: rep % len(engines)]
+        for sc in SCENARIOS:
+            for e in order:
+                r = measure(envs[e], probe_engine[e], sc)
+                runs[(e, sc)].append(r)
+                if not r["valid"]:
+                    bad.append(
+                        f"{e}/{sc}: {r['rows']} rows, expected {r['expect_rows']}"
+                    )
+            print(f"rep {rep + 1}/{args.reps} {sc} done", flush=True)
+
+    verdict, ok = compare(runs, SCENARIOS, args.max_over_mib)
+    text = summary_markdown(args, cand_v, base_v, runs, verdict, ok, engines, args.reps)
+    print(text)
+    if args.summary:
+        with open(args.summary, "a", encoding="utf-8") as f:
+            f.write(text + "\n")
+    data = {
+        "backend": args.backend,
+        "candidate": cand_v,
+        "baseline": base_v,
+        "reps": args.reps,
+        "limit_mib": args.max_over_mib,
+        "verdict": verdict,
+        "peak_mib": {
+            f"{e}/{sc}": [round(r["peak_mib"], 2) for r in v]
+            for (e, sc), v in runs.items()
+        },
+    }
+    # every figure, in the log of the job: the medians above hide the spread of the repetitions
+    print("::group::all peak figures (MiB), one per fresh process")
+    print("FOOTPRINT-JSON " + json.dumps(data, sort_keys=True))
+    print("::endgroup::")
+    if args.json:
+        with open(args.json, "w", encoding="utf-8") as f:
+            json.dump(data, f, indent=1)
+    if bad:
+        print("INVALID RUNS:\n" + "\n".join(bad), file=sys.stderr)
+        return 1
+    return 0 if ok else 1
+
+
+if __name__ == "__main__":
+    sys.exit(main(sys.argv[1:]))

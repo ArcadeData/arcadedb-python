@@ -781,6 +781,19 @@ jobs:
   # (its build failed) makes the result something else, and this job red.
   # A pull request of the fast tier skips it: it would wait for a runner of its own after the last leg (up to 8 minutes on a busy
   # day), and every leg of that run is a check of the pull request already. It still runs when the first job failed (no output).
+  # The peak memory of the wheel this run built, at four small sizes, against the newest release on PyPI (footprint.yml). Linux x86-64 only:
+  # the figure is bytes, so one platform is enough, and the wheel is the file the tests install.
+  footprint:
+    name: Memory footprint
+    needs: [download-jars, build]
+    if: >-
+      ${{ !cancelled() && needs.build.result == 'success'
+      && (github.event_name != 'pull_request' || github.event.pull_request.draft == false) }}
+    uses: ./.github/workflows/footprint.yml
+    with:
+      backend: jvm
+      wheel-artifact: wheel-linux-amd64
+
   test-summary:
     name: Test Summary
     needs: [download-jars, build, test]
