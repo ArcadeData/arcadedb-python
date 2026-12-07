@@ -141,7 +141,7 @@ Each row gives one hint, and a code that has more than one cause has a row for e
 
 | `syntax_error`
 | `QuerySyntaxError`
-| `CommandSQLParsingException`, `CommandParsingException`
+| `CommandSQLParsingException`, `CommandParsingException`, `UnconfirmedSubqueryCallException`
 | The statement does not parse: fix the token that the message points at (line and column), and check the keywords against the ArcadeDB SQL or openCypher syntax.
 
 | `syntax_error`

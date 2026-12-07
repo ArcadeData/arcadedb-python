@@ -475,7 +475,11 @@ _RULES = (
         QuerySyntaxError,
         "The statement does not parse: fix the token that the message points at (line and column), and "
         "check the keywords against the ArcadeDB SQL or openCypher syntax.",
-        java=(_E + "CommandSQLParsingException", _E + "CommandParsingException"),
+        java=(
+            _E + "CommandSQLParsingException",
+            _E + "CommandParsingException",
+            _CYPHER + "UnconfirmedSubqueryCallException",
+        ),
     ),
     _Rule(
         "syntax_error",
