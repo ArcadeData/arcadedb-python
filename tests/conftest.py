@@ -153,6 +153,7 @@ if not os.path.isfile(
 NATIVE_NOT_APPLICABLE = {
     "test_jvm.py": "JVM start-up and settings",
     "test_jvm_args.py": "JVM arguments",
+    "test_external_waits_workarounds_off.py": "switches off the JPype workarounds of the JVM wheel (src/arcadedb/jvm.py)",
     "test_jvm_windows_avx512.py": "JVM arguments of Windows hosts with AVX-512",
     "test_jar_provenance.py": "jar fingerprint of the JVM wheel",
     "test_jar_closure.py": "jar closure of the JVM wheel",

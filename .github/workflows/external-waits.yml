@@ -1,0 +1,278 @@
+# Daily probes for two waits on other projects (ArcadeData/arcadedb-python#535 and #562). scripts/external_waits.py does the checking with
+# the PyPI JSON API and the GitHub API: no model and no secret. The docs page development/ci.adoc, "Waits on other projects", says how
+# the issues are handled.
+#
+#   #535  inflate64, pybcj and pyppmd each publish a CPython 3.15 wheel on the four example platforms
+#         -> the examples run once on Python 3.15 (linux/amd64), and the result is a comment on the issue
+#   #562  a JPype release contains jpype-project/jpype#1499
+#         -> tests/test_sigint.py and tests/test_python_function_interrupt.py run on that release with the two workarounds of the
+#            bindings off (and once with them on as the control), and the result is a comment on the issue
+#
+# The probe takes about one minute. A condition that holds is reported once: the comment carries a hidden marker with the state that
+# fired it, a later run finds the marker and starts no test job. A closed issue is never written to. The test jobs are red-free by
+# design (`continue-on-error`): a failing example or test is a result in the comment, not a red run on `main`.
+#
+# By hand: gh workflow run external-waits.yml -R ArcadeData/arcadedb-python -f simulate=jpype    (pretend the condition holds; writes
+# nothing to GitHub; `jpype-version` picks the JPype release that is tested, 1.8.1 by default, which has no fix: the off run fails)
+#
+# The test jobs use the linux wheel of the newest successful run of test-jvm.yml on main (its artifact is kept 7 days), so they test the
+# code of main.
+#
+# REMOVE WHEN: both issues are closed (this file, scripts/external_waits.py, .github/external-waits/, tests/test_external_waits.py).
+name: Waits on other projects
+
+on:
+  schedule:
+    - cron: "41 6 * * *" # daily
+  workflow_dispatch:
+    inputs:
+      simulate:
+        description: "Pretend a condition holds, to test the jobs: writes nothing to GitHub"
+        type: choice
+        options: [none, py315, jpype, both]
+        default: none
+      jpype-version:
+        description: "Simulated jpype only: the JPype release to test"
+        type: string
+        default: "1.8.1"
+
+permissions: {}
+
+concurrency:
+  group: external-waits
+  cancel-in-progress: false
+
+jobs:
+  probe:
+    name: Probe PyPI and JPype
+    if: github.repository == 'ArcadeData/arcadedb-python'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: read
+      issues: write # one comment on #535 or #562 when its condition holds
+    outputs:
+      py315: ${{ steps.probe.outputs.py315 }}
+      py315-key: ${{ steps.probe.outputs.py315-key }}
+      jpype: ${{ steps.probe.outputs.jpype }}
+      jpype-key: ${{ steps.probe.outputs.jpype-key }}
+      jpype-version: ${{ steps.probe.outputs.jpype-version }}
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Set up uv
+        uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+        with:
+          version: "0.13.10"
+          enable-cache: false
+
+      - name: Check both conditions
+        id: probe
+        env:
+          GH_TOKEN: ${{ github.token }}
+          SIMULATE: ${{ inputs.simulate }}
+          JPYPE_VERSION: ${{ inputs.jpype-version }}
+        run: |
+          set -euo pipefail
+          args=(--github-output "$GITHUB_OUTPUT")
+          if [ -n "$SIMULATE" ] && [ "$SIMULATE" != none ]; then
+            args+=(--simulate "$SIMULATE" --jpype-version "$JPYPE_VERSION")
+          else
+            args+=(--publish)
+          fi
+          uv run --no-project --python 3.12 python -I scripts/external_waits.py probe "${args[@]}" | tee -a "$GITHUB_STEP_SUMMARY"
+
+  examples-py315:
+    name: Examples on Python 3.15
+    needs: probe
+    if: needs.probe.outputs.py315 == 'true'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 90
+    permissions:
+      contents: read
+      actions: read # find and download the wheel of a run
+      issues: write
+    env:
+      GH_TOKEN: ${{ github.token }}
+      HF_HOME: ${{ github.workspace }}/.hf-cache
+      EXAMPLES: "0[1-9]_*.py 1[0-9]_*.py 2[0-9]_*.py 3[0-9]_*.py"
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Set up uv
+        uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+        with:
+          version: "0.13.10"
+          enable-cache: false
+
+      - name: Download the wheel of the newest run on main
+        run: |
+          set -euo pipefail
+          for id in $(gh run list -R "$GITHUB_REPOSITORY" --workflow test-jvm.yml --branch main --status success --limit 20 --json databaseId,event --jq '.[] | select(.event == "push" or .event == "schedule") | .databaseId'); do
+            if gh api "repos/$GITHUB_REPOSITORY/actions/runs/$id/artifacts" --jq '.artifacts[] | select(.name == "wheel-linux-amd64" and (.expired | not)) | .name' | grep -q .; then
+              gh run download "$id" -R "$GITHUB_REPOSITORY" -n wheel-linux-amd64 -D test-install
+              echo "wheel of run $id" | tee -a "$GITHUB_STEP_SUMMARY"
+              exit 0
+            fi
+          done
+          echo "::error::no successful run of test-jvm.yml on main holds an unexpired wheel-linux-amd64 artifact"
+          exit 1
+
+      # The same environment as the examples job of test-python-examples.yml: a uv project of its own that holds the wheel and the
+      # dependencies of the examples (torch from the CPU-only PyTorch index). Python 3.15 is the only difference.
+      - name: Install the wheel and the example dependencies
+        id: env
+        continue-on-error: true
+        run: |
+          set -euo pipefail
+          wheels=(test-install/arcadedb_jvm-*.whl)
+          [ "${#wheels[@]}" -eq 1 ] || { echo "expected one wheel in test-install, found ${#wheels[@]}" >&2; exit 1; }
+          mkdir -p examples-env
+          cat > examples-env/pyproject.toml <<TOML
+          [project]
+          name = "examples-env"
+          version = "0"
+          requires-python = ">=3.11"
+          dependencies = [
+              "arcadedb-jvm",
+              "torch",
+              "numpy",
+              "requests",
+              "sentence-transformers",
+              "pandas",
+              "polars",
+              "pyarrow",
+              "tqdm",
+              "py7zr",
+              "lxml!=6.2.1",
+          ]
+
+          [tool.uv.sources]
+          arcadedb-jvm = { path = "../${wheels[0]}" }
+          torch = { index = "pytorch-cpu" }
+
+          [[tool.uv.index]]
+          name = "pytorch-cpu"
+          url = "https://download.pytorch.org/whl/cpu"
+          explicit = true
+          TOML
+          uv sync --project examples-env --python 3.15
+          ex_py="$(uv run --project examples-env --no-sync python -c 'import sys; print(sys.executable)')"
+          echo "EX_PY=$ex_py" >> "$GITHUB_ENV"
+          "$ex_py" -c "import sys, arcadedb; print(sys.version); print('arcadedb', arcadedb.__version__)"
+
+      - name: Download datasets
+        id: data
+        if: steps.env.outcome == 'success'
+        continue-on-error: true
+        run: bash scripts/run_examples.sh datasets
+
+      - name: Run all examples
+        id: run
+        if: steps.env.outcome == 'success' && steps.data.outcome == 'success'
+        continue-on-error: true
+        run: bash scripts/run_examples.sh run
+
+      - name: Report the result on the issue
+        if: always()
+        env:
+          STEPS: ${{ toJSON(steps) }}
+          KEY: ${{ needs.probe.outputs.py315-key }}
+          SIMULATE: ${{ inputs.simulate }}
+        run: |
+          set -euo pipefail
+          args=(--key "$KEY" --steps "$STEPS" --summary "$GITHUB_STEP_SUMMARY")
+          if [ -z "$SIMULATE" ] || [ "$SIMULATE" = none ]; then args+=(--publish); fi
+          uv run --no-project --python 3.12 python -I scripts/external_waits.py report py315 "${args[@]}"
+
+      - name: Keep the example logs
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: example-logs-py315
+          path: |
+            examples/example-results.txt
+            examples/examples-ran.txt
+            examples/*.log
+          if-no-files-found: ignore
+          retention-days: 7
+
+  jpype-fix:
+    name: SIGINT and SIGTERM tests on the JPype with the fix
+    needs: probe
+    if: needs.probe.outputs.jpype == 'true'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    permissions:
+      contents: read
+      actions: read
+      issues: write
+    env:
+      GH_TOKEN: ${{ github.token }}
+      JPYPE_VERSION: ${{ needs.probe.outputs.jpype-version }}
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Set up uv
+        uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+        with:
+          version: "0.13.10"
+          enable-cache: false
+
+      - name: Download the wheel of the newest run on main
+        run: |
+          set -euo pipefail
+          for id in $(gh run list -R "$GITHUB_REPOSITORY" --workflow test-jvm.yml --branch main --status success --limit 20 --json databaseId,event --jq '.[] | select(.event == "push" or .event == "schedule") | .databaseId'); do
+            if gh api "repos/$GITHUB_REPOSITORY/actions/runs/$id/artifacts" --jq '.artifacts[] | select(.name == "wheel-linux-amd64" and (.expired | not)) | .name' | grep -q .; then
+              gh run download "$id" -R "$GITHUB_REPOSITORY" -n wheel-linux-amd64 -D test-install
+              echo "wheel of run $id, JPype $JPYPE_VERSION" | tee -a "$GITHUB_STEP_SUMMARY"
+              exit 0
+            fi
+          done
+          echo "::error::no successful run of test-jvm.yml on main holds an unexpired wheel-linux-amd64 artifact"
+          exit 1
+
+      # The control: the tests as they run in test-jvm.yml, on the JPype that has the fix.
+      - name: Tests with the workarounds on
+        id: wk_on
+        continue-on-error: true
+        run: |
+          set -euo pipefail
+          wheels=(test-install/*.whl)
+          [ "${#wheels[@]}" -eq 1 ] || { echo "expected one wheel in test-install, found ${#wheels[@]}" >&2; exit 1; }
+          uv run --no-project --python 3.14 --with "${wheels[0]}[test]" --with "jpype1==$JPYPE_VERSION" \
+            python -m pytest tests/test_sigint.py tests/test_python_function_interrupt.py -v --tb=short -p no:cacheprovider
+
+      # The directory .github/external-waits/workarounds-off is first on PYTHONPATH, so every process of the run, the child processes of
+      # the tests too, replaces the two workarounds by no-ops (its sitecustomize.py says which). The test that feeds the workaround a
+      # fake JPype error has nothing left to test and is left out.
+      - name: Tests with the workarounds off
+        id: wk_off
+        continue-on-error: true
+        run: |
+          set -euo pipefail
+          wheels=(test-install/*.whl)
+          PYTHONPATH="$GITHUB_WORKSPACE/.github/external-waits/workarounds-off" \
+            uv run --no-project --python 3.14 --with "${wheels[0]}[test]" --with "jpype1==$JPYPE_VERSION" \
+            python -m pytest tests/test_sigint.py tests/test_python_function_interrupt.py -v --tb=short -p no:cacheprovider \
+            --deselect tests/test_python_function_interrupt.py::test_jpypes_fatal_error_during_a_statement_is_a_keyboard_interrupt
+
+      - name: Report the result on the issue
+        if: always()
+        env:
+          STEPS: ${{ toJSON(steps) }}
+          SIMULATE: ${{ inputs.simulate }}
+        run: |
+          set -euo pipefail
+          args=(--key "$JPYPE_VERSION" --steps "$STEPS" --summary "$GITHUB_STEP_SUMMARY")
+          if [ -z "$SIMULATE" ] || [ "$SIMULATE" = none ]; then args+=(--publish); fi
+          uv run --no-project --python 3.12 python -I scripts/external_waits.py report jpype "${args[@]}"
