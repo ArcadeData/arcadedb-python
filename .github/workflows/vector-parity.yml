@@ -79,7 +79,7 @@ jobs:
               tail -n 40 "$log"
               exit 1
             }
-            grep -v ' INFO ' "$log" | tail -n 5 || true
+            grep -E '^(jvm|native) |^FAIL' "$log" || true
           done
 
       - name: Compare the two wheels

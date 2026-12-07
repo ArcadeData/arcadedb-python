@@ -182,8 +182,9 @@ def main(argv: list[str]) -> int:
     if args.command == "run":
         result = run(args.out)
         problems = check_run(result)
+        # a JVM log line may end without a newline: start on a line of our own
         print(
-            f"{result['backend']} {result['version']}: recall@{K} {result['recall']:.3f}, after reopen {result['recall_after_reopen']:.3f}"
+            f"\n{result['backend']} {result['version']}: recall@{K} {result['recall']:.3f}, after reopen {result['recall_after_reopen']:.3f}"
         )
     else:
         a = json.loads(Path(args.a).read_text(encoding="utf-8"))
