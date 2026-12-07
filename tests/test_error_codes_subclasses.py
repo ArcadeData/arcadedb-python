@@ -56,6 +56,7 @@ STAYS_UNKNOWN = {
     + "ProcedureCallFailedException": _ILLEGAL_ARGUMENT
     + " (the caller's own guard fired)",
     "com.arcadedb.mcp.MCPToolArgumentException": _WIRE,
+    "com.arcadedb.query.opencypher.parser.UnconfirmedSubqueryCallException": "private to the engine: the parser catches it and throws a plain CommandParsingException, or an unknown-name error, in its place",
     "com.arcadedb.database.UserCodeNesting$UserCodeNestingException": "a refusal of nested user code, not a mistake in the statement text, so syntax_error would send the caller to the wrong place",
     "com.arcadedb.server.BackupRefusedException": _ILLEGAL_ARGUMENT,
     "com.arcadedb.server.ServerSettingRefusedException": _ILLEGAL_ARGUMENT,
