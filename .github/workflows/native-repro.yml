@@ -1,0 +1,172 @@
+# Is a native wheel a reproducible build? (ArcadeData/arcadedb-python#404)
+#
+# Issue 404 found two wheels of one commit (the published 26.11.1.post3 and a CI build) whose single-record UPDATE ran 32 percent apart, and
+# libraries that differ in 147 million byte positions. This workflow builds `libarcadedb.so` twice from ONE commit, on two runners, with the
+# command of test-native.yml (native/scripts/build-image.sh in the manylinux_2_28 container, the same GraalVM CE archive pinned by sha256,
+# -O3, -march=compatibility, -J-Xmx12g), and compares the two: the sha256 of the library, its size, every section size (readelf -S) and the
+# code area and image heap that native-image states. scripts/native_repro.py does the reading and the table. Nothing is timed.
+#
+# The result is data, not a verdict on the job: the job is green when both builds ran, and the table says whether the two libraries are
+# the same (reproducible) or differ (a published wheel is one draw, as 404 argues). It is by hand and weekly only, never on a pull request:
+# two builds take two runners of the pool that the organisation shares with ArcadeData/arcadedb, about 10 minutes each in parallel.
+#
+# By hand: gh workflow run native-repro.yml -R ArcadeData/arcadedb-python [--ref <branch>] [-f engine=26.11.1]
+# The table is in the job summary and in the artifact `native-repro-table` (with the two fingerprints); the two libraries are kept for a day
+# (`native-repro-build-a`, `native-repro-build-b`) for a closer look with a binary diff.
+name: Native build reproducibility
+
+on:
+  schedule:
+    - cron: "20 4 * * 0" # Sunday, after the nightly runs, one hour before the runners fill up
+  workflow_dispatch:
+    inputs:
+      engine:
+        description: "Engine release the image links (Maven Central); empty = DEV_ENGINE of test-native.yml"
+        required: false
+        default: ""
+        type: string
+
+permissions:
+  contents: read
+
+concurrency:
+  group: native-repro
+  cancel-in-progress: false
+
+env:
+  GRAALVM_VERSION: "25.4.4.1.1"
+  GRAALVM_BASE: https://github.com/graalvm/graalvm-ce-builds/releases/download/graal-25.4.4.1.1
+
+jobs:
+  build:
+    name: Build ${{ matrix.which }} of one commit
+    if: github.repository == 'ArcadeData/arcadedb-python'
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    strategy:
+      fail-fast: false # a build that fails says something too: the other one still runs
+      matrix:
+        which: [a, b]
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Paths
+        run: echo "T=$RUNNER_TEMP" >> "$GITHUB_ENV"
+
+      - name: Parameters of the leg and the engine
+        id: leg
+        env:
+          INPUT_ENGINE: ${{ inputs.engine }}
+        run: |
+          set -euo pipefail
+          python3 -I scripts/native_repro.py leg | tee -a "$GITHUB_ENV"
+          engine="${INPUT_ENGINE:-$(sed -n 's/^  DEV_ENGINE: "\([^"]*\)".*/\1/p' .github/workflows/test-native.yml)}"
+          [[ "$engine" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]] || { echo "::error::engine '$engine' is not a release A.B.C"; exit 1; }
+          echo "ENGINE=$engine" >> "$GITHUB_ENV"
+          echo "commit ${GITHUB_SHA}, engine $engine, build ${{ matrix.which }}" | tee -a "$GITHUB_STEP_SUMMARY"
+
+      # The builder heap is 12g: swap keeps a 16 GB runner from being killed (as in test-native.yml).
+      - name: Add swap
+        run: |
+          set -euo pipefail
+          sudo fallocate -l 8G /swapfile.native
+          sudo chmod 600 /swapfile.native
+          sudo mkswap /swapfile.native
+          sudo swapon /swapfile.native
+          free -m
+
+      - name: Download GraalVM CE and verify its sha256
+        run: |
+          set -euo pipefail
+          curl -fsSL --retry 5 --retry-all-errors --retry-delay 5 -o "$T/graalvm.archive" "$GRAALVM_BASE/$GRAALVM_ASSET"
+          echo "$GRAALVM_SHA256  $T/graalvm.archive" | sha256sum -c -
+          mkdir -p "$T/graalvm"
+          tar -xzf "$T/graalvm.archive" -C "$T/graalvm" --strip-components=1
+          rm -f "$T/graalvm.archive"
+          grep -F "GRAALVM_VERSION=\"$GRAALVM_VERSION\"" "$T/graalvm/release"
+          echo "GRAALVM_HOME_P5=$T/graalvm" >> "$GITHUB_ENV"
+          "$T/graalvm/bin/native-image" --version
+
+      - name: Build the native image in manylinux_2_28
+        run: |
+          set -euo pipefail
+          mkdir -p "$T/lib" "$T/m2"
+          docker pull -q "$MANYLINUX_IMAGE"
+          digest="$(docker image inspect --format '{{index .RepoDigests 0}}' "$MANYLINUX_IMAGE")"
+          echo "container $digest, runner image ${ImageVersion:-unknown}, $(nproc) cores, $(free -g | awk '/Mem:/ {print $2}') GB" | tee -a "$GITHUB_STEP_SUMMARY" "$T/lib/runner.txt"
+          docker run --rm \
+            -v "$GITHUB_WORKSPACE:/work" -v "$GRAALVM_HOME_P5:/graalvm:ro" -v "$T/lib:/out" -v "$T/m2:/root/.m2" \
+            -e GRAALVM_HOME_P5=/graalvm -e ARCADEDB_ENGINE_VERSION="$ENGINE" -e MARCH=compatibility -e XMX="$XMX" -e NI_EXTRA="$NI_EXTRA" \
+            "$MANYLINUX_IMAGE" bash -euo pipefail -c '
+              if ! rpm -q zlib-devel unzip which >/dev/null; then
+                for i in 1 2 3 4 5; do
+                  dnf install -y --disablerepo="epel*" --setopt=install_weak_deps=False zlib-devel unzip which >/dev/null && break
+                  [ "$i" -lt 5 ] && { echo "dnf failed, retry $i in $((i * 20))s" >&2; sleep $((i * 20)); } || exit 1
+                done
+              fi
+              cd /work
+              bash native/scripts/build-image.sh /out
+            ' || { tail -n 80 "$T/lib/build.log" || true; exit 1; }
+          # the container ran as root: give the files back to the runner user
+          sudo chown -R "$(id -u):$(id -g)" "$T/lib" "$T/m2" "$GITHUB_WORKSPACE"
+          cat "$T/lib/build.done"
+          cat "$T/lib/sha256.txt"
+
+      - name: Read the figures of this build
+        run: |
+          set -euo pipefail
+          python3 -I scripts/native_repro.py fingerprint "$T/lib" "$T/lib/fingerprint.json" | tee -a "$GITHUB_STEP_SUMMARY"
+
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: native-repro-build-${{ matrix.which }}
+          path: ${{ runner.temp }}/lib/
+          retention-days: 1
+          if-no-files-found: error
+
+  compare:
+    name: Compare the two builds
+    needs: build
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          pattern: native-repro-build-*
+          path: ${{ runner.temp }}/builds
+
+      - name: Compare
+        run: |
+          set -euo pipefail
+          b="$RUNNER_TEMP/builds"
+          mkdir -p "$RUNNER_TEMP/table"
+          {
+            echo "## Two builds of commit \`${GITHUB_SHA:0:12}\`"
+            echo
+            sed 's/^/- build A: /' "$b/native-repro-build-a/runner.txt"
+            sed 's/^/- build B: /' "$b/native-repro-build-b/runner.txt"
+            echo
+            python3 -I scripts/native_repro.py compare \
+              "$b/native-repro-build-a/fingerprint.json" "$b/native-repro-build-b/fingerprint.json" \
+              --lib-a "$b/native-repro-build-a/libarcadedb.so" --lib-b "$b/native-repro-build-b/libarcadedb.so" \
+              --table "$RUNNER_TEMP/table/table.md" > "$RUNNER_TEMP/table/compare.log"
+            grep '^::' "$RUNNER_TEMP/table/compare.log" >&2 || true
+            cat "$RUNNER_TEMP/table/table.md"
+          } | tee -a "$GITHUB_STEP_SUMMARY" "$RUNNER_TEMP/table/summary.md"
+          cp "$b/native-repro-build-a/fingerprint.json" "$RUNNER_TEMP/table/fingerprint-a.json"
+          cp "$b/native-repro-build-b/fingerprint.json" "$RUNNER_TEMP/table/fingerprint-b.json"
+
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: native-repro-table
+          path: ${{ runner.temp }}/table/
+          retention-days: 90
+          if-no-files-found: error
