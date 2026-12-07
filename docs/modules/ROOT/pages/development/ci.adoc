@@ -102,6 +102,15 @@ The limit is per package: 3 MiB for `arcadedb` and 8 MiB for `arcadedb-jvm`, ove
 
 By hand, against a wheel you built or downloaded: `uv run --no-project --python 3.12 python scripts/footprint_guard.py jvm dist/arcadedb_jvm-*.whl` (`native` for the other package). A manual run of `footprint.yml` measures a version on PyPI instead (`candidate-version`, and `baseline-version` when the release before it is not the one to compare with). The figures of every process are in the log of the job, in the group `all peak figures`.
 
+[[native-repro]]
+== Is the native build reproducible?
+
+`native-repro.yml` builds `libarcadedb.so` twice from one commit, on two runners, with the command of `test-native.yml` (`native/scripts/build-image.sh` in the `manylinux_2_28` container, the pinned GraalVM CE archive, `-O3`, `-march=compatibility`, `-J-Xmx12g`) and compares the two builds (issue 404: two wheels of one commit ran the single-record `UPDATE` 32 percent apart). It runs by hand and every Sunday at 04:20 UTC, never on a pull request, because two builds take two runners of the pool that the organisation shares with ArcadeData/arcadedb. The two builds run side by side and take about 10 to 12 minutes, and the comparison takes seconds (run 47791411838). Nothing is timed.
+
+`scripts/native_repro.py` reads what each build leaves: the sha256 and size of the library, every section size (`readelf -S`), and what `native-image` states about the build (reachable types, fields and methods, compilation units, the code area and the image heap with its object count). The table is in the job summary and in the artifact `native-repro-table`, and the two libraries are kept for a day (`native-repro-build-a` and `native-repro-build-b`) for a byte diff. A build is reproducible when the two sha256 agree. The job is green when both builds ran: the answer is the data, and the table marks every figure that differs. `native_repro.py compare --strict` exits 1 on a difference, for the day that GraalVM CE has an option that makes the build reproducible (oracle/graal#291 is still open).
+
+By hand: `gh workflow run native-repro.yml -R ArcadeData/arcadedb-python [--ref <branch>] [-f engine=26.11.1]`. The engine is `DEV_ENGINE` of `test-native.yml` unless the input names a release.
+
 == One wheel for each platform
 
 The wheel of `arcadedb-jvm` is tagged `py3-none-<platform>` (`setup.py`), like the native wheel: it carries a JRE for its platform, but nothing in it is compiled against CPython. So a Python version is a test, not a build. `test-jvm.yml` has two jobs:
