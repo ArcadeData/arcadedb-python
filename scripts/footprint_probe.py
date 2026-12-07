@@ -88,7 +88,7 @@ def run_duckdb(scenario: str, path: str) -> int:
     n = ROWS[scenario]
     con = duckdb.connect(path + "/t.duckdb")
     if scenario == "arrow96":
-        tbl = arrow_table(n)  # noqa: F841  (DuckDB's replacement scan reads it by name)
+        con.register("tbl", arrow_table(n))
         con.execute(f"create table t(id bigint primary key, vec float[{DIM}])")
         con.execute("insert into t select id, vec from tbl")
     else:

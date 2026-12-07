@@ -42,10 +42,16 @@ LIBS = ["numpy==2.5.5", "pyarrow==26.0.1"]
 REFERENCE_LIBS = ["duckdb==2.0.1"]
 PYTHON = "3.12"
 
-# How many MiB over the last release one wheel may be, per backend, at each scenario. The value is the largest run-to-run spread of
-# the difference seen in A/A runs on the hosted runner (the same release as candidate and baseline), with a margin; see the
-# development/ci.adoc section "Memory footprint" for the runs behind it.
-MAX_OVER_MIB = {"jvm": 30.0, "native": 12.0}
+# How many MiB over the newest release a wheel may be before the guard fails, per backend. Measured on hosted ubuntu-24.04 runners
+# (2026-12-07, five A/A legs per backend: the same release as candidate and baseline, three fresh processes per cell, four scenarios):
+# the difference of the two medians was at most 0.2 MiB for native and at most 4.2 MiB (standard deviation 1.7) for jvm. The limit is
+# about twice the largest difference seen. development/ci.adoc, "Memory footprint", has the table.
+THRESHOLD_MIB = {"jvm": 8.0, "native": 3.0}
+
+# MiB over the newest release that the current wheel is known to hold, per (backend, scenario), each with the issue that tracks it. The
+# limit of such a cell is the figure here plus THRESHOLD_MIB. The table may only shrink: a fix lowers a figure, and the line goes when
+# it reaches 0. A cell that is not here has 0.
+ACCEPTED_OVER_MIB: dict[tuple[str, str], float] = {}
 
 VERSION_RE = re.compile(r"^(\d+)\.(\d+)\.(\d+)(?:\.(dev|post)(\d+))?$")
 
@@ -143,13 +149,20 @@ def median_range(values: list[float]) -> tuple[float, float, float]:
     return statistics.median(values), min(values), max(values)
 
 
-def compare(runs: dict, scenarios: list[str], limit: float) -> tuple[list[dict], bool]:
-    """Per scenario: candidate median minus baseline median in MiB, and whether it is within the limit."""
+def compare(
+    runs: dict,
+    scenarios: list[str],
+    threshold: float,
+    accepted: dict[str, float] | None = None,
+) -> tuple[list[dict], bool]:
+    """Per scenario: candidate median minus baseline median in MiB, and whether it is within the limit (accepted + threshold)."""
     rows, ok = [], True
     for sc in scenarios:
         c = statistics.median(r["peak_mib"] for r in runs[("candidate", sc)])
         b = statistics.median(r["peak_mib"] for r in runs[("baseline", sc)])
         over = c - b
+        known = (accepted or {}).get(sc, 0.0)
+        limit = known + threshold
         passed = over <= limit
         ok = ok and passed
         rows.append(
@@ -158,6 +171,7 @@ def compare(runs: dict, scenarios: list[str], limit: float) -> tuple[list[dict],
                 "candidate": c,
                 "baseline": b,
                 "over": over,
+                "accepted": known,
                 "limit": limit,
                 "passed": passed,
             }
@@ -169,7 +183,7 @@ def summary_markdown(args, cand_v, base_v, runs, verdict, ok, engines, reps) -> 
     out = [f"## Memory footprint, {args.backend} wheel", ""]
     out.append(
         f"Candidate `{PACKAGES[args.backend]} {cand_v}` against the last release `{base_v}`, peak resident set (VmHWM) in MiB, "
-        f"median of {reps} fresh processes [min, max]. The guard fails above {args.max_over_mib:g} MiB over the release."
+        f"median of {reps} fresh processes [min, max]. A cell fails when it is more than {args.max_over_mib:g} MiB over the release, beyond the figure accepted for it."
     )
     out += [
         "",
@@ -184,12 +198,12 @@ def summary_markdown(args, cand_v, base_v, runs, verdict, ok, engines, reps) -> 
         out.append(f"| {e} | " + " | ".join(cells) + " |")
     out += [
         "",
-        "| scenario | candidate | release | over (MiB) | limit | |",
-        "|---|---:|---:|---:|---:|---|",
+        "| scenario | candidate | release | over (MiB) | accepted | limit | |",
+        "|---|---:|---:|---:|---:|---:|---|",
     ]
     for v in verdict:
         out.append(
-            f"| {v['scenario']} | {v['candidate']:.1f} | {v['baseline']:.1f} | {v['over']:+.1f} | {v['limit']:g} | "
+            f"| {v['scenario']} | {v['candidate']:.1f} | {v['baseline']:.1f} | {v['over']:+.1f} | {v['accepted']:g} | {v['limit']:g} | "
             f"{'ok' if v['passed'] else 'OVER'} |"
         )
     out += ["", "Result: " + ("within the limit." if ok else "OVER THE LIMIT."), ""]
@@ -207,7 +221,7 @@ def main(argv: list[str]) -> int:
     ap.add_argument("--summary", default="")
     args = ap.parse_args(argv)
     if args.max_over_mib is None:
-        args.max_over_mib = MAX_OVER_MIB[args.backend]
+        args.max_over_mib = THRESHOLD_MIB[args.backend]
     package = PACKAGES[args.backend]
 
     cand_v = (
@@ -266,7 +280,8 @@ def main(argv: list[str]) -> int:
                     )
             print(f"rep {rep + 1}/{args.reps} {sc} done", flush=True)
 
-    verdict, ok = compare(runs, SCENARIOS, args.max_over_mib)
+    accepted = {sc: v for (b, sc), v in ACCEPTED_OVER_MIB.items() if b == args.backend}
+    verdict, ok = compare(runs, SCENARIOS, args.max_over_mib, accepted)
     text = summary_markdown(args, cand_v, base_v, runs, verdict, ok, engines, args.reps)
     print(text)
     if args.summary:
