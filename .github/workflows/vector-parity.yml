@@ -1,0 +1,88 @@
+# Vector search correctness on both wheels (ArcadeData/arcadedb-python#306, #355, #359): the same fixed corpus of 20,000 vectors of 96
+# dimensions goes through the native wheel and the JVM wheel, and the answers are compared with brute force and with each other. Nothing
+# is timed. scripts/vector_parity.py holds the corpus and the checks; tests/test_vector_correctness.py runs the same checks on one wheel
+# in every test run (the per-wheel part: recall@10, the same top 10 after close and reopen, read-your-writes under asyncio at 1,000
+# inserts), and this workflow adds the part that needs both wheels at once: native equal to JVM.
+#
+# The wheels are the linux x86-64 wheels of the newest successful run of test-jvm.yml (artifact `wheel-linux-amd64`) and of test-native.yml
+# (artifact `native-wheel-linux-x86_64`) on main, so the nightly run checks what main builds. Both runs execute in a throwaway uv
+# environment of their own. When both wheels carry the same engine build the answers must be equal id for id; when the engines differ
+# (the native wheel is pinned to a release of the engine, the JVM wheel takes the newest image) the mean overlap must be at least 0.98 and
+# no answer may share fewer than 8 of its 10 ids.
+#
+# A red nightly run opens the issue "Full CI is red on main: Vector parity" (report-red-main.yml).
+#
+# By hand: gh workflow run vector-parity.yml -R ArcadeData/arcadedb-python
+# The job takes about two minutes once the wheels are downloaded.
+name: Vector parity
+
+on:
+  schedule:
+    - cron: "10 6 * * *" # after the nightly runs of test-jvm.yml (03:00) and test-native.yml (03:40)
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  actions: read # find and download the wheels of other runs
+
+concurrency:
+  group: vector-parity
+  cancel-in-progress: false
+
+jobs:
+  parity:
+    name: Vector parity (native against JVM)
+    if: github.repository == 'ArcadeData/arcadedb-python'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Set up uv
+        uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+        with:
+          version: "0.13.10"
+          enable-cache: false
+
+      - name: Download the two wheels of the newest runs on main
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          # fetch <workflow file> <artifact name> <directory>: the newest successful push or schedule run that still holds the artifact
+          fetch() {
+            local id
+            for id in $(gh run list -R "$GITHUB_REPOSITORY" --workflow "$1" --branch main --status success --limit 30 --json databaseId,event --jq '.[] | select(.event == "push" or .event == "schedule") | .databaseId'); do
+              if gh api "repos/$GITHUB_REPOSITORY/actions/runs/$id/artifacts" --jq ".artifacts[] | select(.name == \"$2\" and (.expired | not)) | .name" | grep -q .; then
+                gh run download "$id" -R "$GITHUB_REPOSITORY" -n "$2" -D "$3"
+                echo "$2 from run $id of $1" | tee -a "$GITHUB_STEP_SUMMARY"
+                return 0
+              fi
+            done
+            echo "::error::no successful run of $1 on main holds an unexpired $2 artifact"
+            return 1
+          }
+          fetch test-jvm.yml wheel-linux-amd64 "$RUNNER_TEMP/jvm"
+          fetch test-native.yml native-wheel-linux-x86_64 "$RUNNER_TEMP/native"
+
+      - name: Run the corpus on each wheel
+        run: |
+          set -euo pipefail
+          for backend in jvm native; do
+            wheels=("$RUNNER_TEMP/$backend"/*.whl)
+            [ "${#wheels[@]}" -eq 1 ] || { echo "::error::expected one wheel in $RUNNER_TEMP/$backend, found ${#wheels[@]}" >&2; exit 1; }
+            log="$RUNNER_TEMP/$backend.log"
+            uv run --no-project --python 3.12 --with "${wheels[0]}" --with numpy python scripts/vector_parity.py run "$RUNNER_TEMP/$backend.json" > "$log" 2>&1 || {
+              tail -n 40 "$log"
+              exit 1
+            }
+            grep -v ' INFO ' "$log" | tail -n 5 || true
+          done
+
+      - name: Compare the two wheels
+        run: |
+          set -euo pipefail
+          uv run --no-project --python 3.12 python scripts/vector_parity.py compare "$RUNNER_TEMP/jvm.json" "$RUNNER_TEMP/native.json" | tee -a "$GITHUB_STEP_SUMMARY"
