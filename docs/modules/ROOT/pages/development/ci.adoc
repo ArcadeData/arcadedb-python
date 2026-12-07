@@ -58,6 +58,11 @@ Most pull requests change no file that the native image is built from, so a new 
 * A wheel built from a restored library records the commit of its checkout as `SOURCE_COMMIT`. The Java glue in the library is the same, because the key covers it.
 * A new build input outside the files above must be added to the key. `tests/test_select_native_matrix.py` fails when a new file or directory appears under `native/`.
 
+[[flake-loop]]
+== Flake loop on Windows
+
+`flake-loop-windows.yml` runs by hand only (`gh workflow run flake-loop-windows.yml -R ArcadeData/arcadedb-python -f iterations=200`). It takes the `native-wheel-windows-x64` artifact of the newest successful full run of `test-native.yml` on `main` (or of the run in `run-id`) and calls `native/wheel/parity_wheel.py` on the files `test_vector_read_your_writes.py` and `test_vector.py` again and again, on Python 3.14, in four legs of a Windows runner that each take a quarter of the iterations (about an hour each). It is the loop that issues 409 and 295 ask for: one fresh process per file and iteration, no crash retry, and the rerun of the known engine race stays on, so a test that met the race and passed on its rerun counts as a miss and is not hidden. `scripts/flake_loop.py` counts, and the last job writes the table of all legs to the job summary: iterations, tests that failed, died or timed out, and tests that met the race. The job is red when a test failed, died or timed out in any iteration; a race that a rerun hid is a count and not a failure. The logs of an iteration that found something are in the artifact `flake-loop-leg-<n>`.
+
 [[memory-footprint]]
 == Memory footprint
 
