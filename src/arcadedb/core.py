@@ -328,7 +328,13 @@ def _column_to_java(name, values):
         # a string, bytes, or object array: its elements are Python objects (str, None, ...), converted one by one below
         values = list(values.astype(object, copy=False))
     elif not isinstance(values, (list, tuple)):
-        if isinstance(values, _java_class("com.arcadedb.python.TemporalColumn")):
+        if isinstance(
+            values,
+            (
+                _java_class("com.arcadedb.python.TemporalColumn"),
+                _java_class("com.arcadedb.python.StringColumn"),
+            ),
+        ):
             return values, int(values.rows())
         values = list(values)
     column = _string_column(values)
