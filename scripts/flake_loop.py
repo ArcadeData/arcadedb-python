@@ -54,13 +54,13 @@ def read_total(tsv: str) -> dict[str, int]:
 
 
 def read_failing(tsv: str) -> list[str]:
-    """`file: failing tests` for each row of a file that has a status."""
+    """`file [status] failing tests` for each row of a file that has a status (timeout, crash) or a failing test."""
     rows = []
     with open(tsv, encoding="utf-8") as fh:
         next(fh, None)
         for line in fh:
             cols = line.rstrip("\n").split("\t")
-            if cols[0] != "TOTAL" and len(cols) > 8 and cols[7]:
+            if cols[0] != "TOTAL" and len(cols) > 8 and (cols[7] or cols[8]):
                 rows.append(f"{cols[0]} [{cols[7]}] {cols[8]}")
     return rows
 
@@ -109,7 +109,14 @@ def run(args: argparse.Namespace) -> int:
         else:
             rec["no_result"] = (r.stdout[-1500:] + r.stderr[-1500:]).strip()
         iterations.append(rec)
-        bad = rec.get("failing") or rec.get("no_result") or rec.get("race_events")
+        t = rec.get("total", {})
+        counts = sum(t.get(k, 0) for k in ("failed", "error", "timeouts", "crash"))
+        bad = (
+            rec.get("failing")
+            or rec.get("no_result")
+            or rec.get("race_events")
+            or counts
+        )
         print(
             f"iteration {i}/{args.count} exit {r.returncode} {'HIT ' + json.dumps(bad)[:300] if bad else 'clean'}",
             flush=True,

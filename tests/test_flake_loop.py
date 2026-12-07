@@ -103,3 +103,15 @@ def test_a_failed_test_or_a_missing_result_exits_one(tmp_path, capsys):
     _leg(tmp_path, "1", [_it(1, failed=1), _it(2, no_result=True)])
     assert fl.main(["merge", str(tmp_path)]) == 1
     assert "iterations with no result at all | 1" in capsys.readouterr().out
+
+
+def test_a_failing_test_is_listed_even_without_a_status(tmp_path):
+    tsv = tmp_path / "p.tsv"
+    tsv.write_text(
+        "file\tpassed\tfailed\terror\tnotyet\tna_jvm\tskipped\tstatus\tfailing_tests\tattempts\texit\n"
+        "test_a.py\t5\t1\t0\t0\t0\t0\t\ttest_x\t1\t1\n"
+        "test_b.py\t6\t0\t0\t0\t0\t0\t\t\t1\t0\n"
+        "TOTAL\t11\t1\t0\t0\t0\t0\ttimeouts=0 flaky_crash=0 crash=0 flaky_race=0\t\t\t\n",
+        encoding="utf-8",
+    )
+    assert fl.read_failing(str(tsv)) == ["test_a.py [] test_x"]
