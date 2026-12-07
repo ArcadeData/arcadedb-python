@@ -216,7 +216,8 @@ def test_the_number_of_reruns_is_two_and_no_environment_variable_raises_it():
         assert "environ" not in source and "getenv" not in source, fn.__name__
 
 
-def test_only_the_vector_read_your_writes_file_uses_the_rerun():
+def test_only_the_two_vector_read_your_writes_files_use_the_rerun():
+    """tests/test_vector_correctness.py runs the same read-your-writes check at 1,000 inserts (#306), so it uses the rerun too."""
     users = sorted(
         p.name
         for p in (ROOT / "tests").glob("*.py")
@@ -225,6 +226,7 @@ def test_only_the_vector_read_your_writes_file_uses_the_rerun():
     assert users == [
         "conftest.py",
         "test_known_engine_race_rerun.py",
+        "test_vector_correctness.py",
         "test_vector_read_your_writes.py",
     ]
 
