@@ -43,7 +43,7 @@ REFERENCE_LIBS = ["duckdb==2.0.1"]
 PYTHON = "3.12"
 
 # How many MiB over the newest release a wheel may be before the guard fails, per backend. Measured on hosted ubuntu-24.04 runners
-# (2026-12-07, five A/A legs per backend: the same release as candidate and baseline, three fresh processes per cell, four scenarios):
+# (2026-12-07, five A/A legs per backend: the same release as candidate and baseline, medians of three fresh processes per cell, four scenarios):
 # the difference of the two medians was at most 0.2 MiB for native and at most 4.2 MiB (standard deviation 1.7) for jvm. The limit is
 # about twice the largest difference seen. development/ci.adoc, "Memory footprint", has the table.
 THRESHOLD_MIB = {"jvm": 8.0, "native": 3.0}
@@ -187,11 +187,11 @@ def compare(
     return rows, ok
 
 
-def summary_markdown(args, cand_v, base_v, runs, verdict, ok, engines, reps) -> str:
+def summary_markdown(args, cand_v, base_v, runs, verdict, ok, engines) -> str:
     out = [f"## Memory footprint, {args.backend} wheel", ""]
     out.append(
         f"Candidate `{PACKAGES[args.backend]} {cand_v}` against the last release `{base_v}`, peak resident set (VmHWM) in MiB, "
-        f"median of {reps} fresh processes [min, max]. A cell fails when it is more than {args.max_over_mib:g} MiB over the release, beyond the figure accepted for it."
+        f"median of the fresh processes of the cell [min, max] ({args.reps} each, more for a cell that was over and measured again). A cell fails when it is more than {args.max_over_mib:g} MiB over the release, beyond the figure accepted for it."
     )
     out += [
         "",
@@ -223,7 +223,13 @@ def main(argv: list[str]) -> int:
     ap.add_argument("backend", choices=sorted(PACKAGES))
     ap.add_argument("candidate")
     ap.add_argument("--baseline", default="")
-    ap.add_argument("--reps", type=int, default=3)
+    ap.add_argument("--reps", type=int, default=5)
+    ap.add_argument(
+        "--confirm-reps",
+        type=int,
+        default=7,
+        help="extra repetitions of a scenario that is over its limit, pooled with the first ones; 0 = report at once",
+    )
     ap.add_argument("--max-over-mib", type=float, default=None)
     ap.add_argument("--json", default="")
     ap.add_argument("--summary", default="")
@@ -290,7 +296,29 @@ def main(argv: list[str]) -> int:
 
     accepted = {sc: v for (b, sc), v in ACCEPTED_OVER_MIB.items() if b == args.backend}
     verdict, ok = compare(runs, SCENARIOS, args.max_over_mib, accepted)
-    text = summary_markdown(args, cand_v, base_v, runs, verdict, ok, engines, args.reps)
+    # A JVM process holds more or less memory depending on when its garbage collector ran, so a cell over its limit is measured again,
+    # more times, the two wheels alternating, and judged on all of its figures together. Only a cell that stays over fails the guard.
+    for v in verdict:
+        if v["passed"] or args.confirm_reps <= 0:
+            continue
+        sc = v["scenario"]
+        print(
+            f"{sc} is {v['over']:+.1f} MiB over: {args.confirm_reps} more repetitions",
+            flush=True,
+        )
+        for rep in range(args.confirm_reps):
+            for e in (
+                ("baseline", "candidate") if rep % 2 == 0 else ("candidate", "baseline")
+            ):
+                r = measure(envs[e], probe_engine[e], sc)
+                runs[(e, sc)].append(r)
+                if not r["valid"]:
+                    bad.append(
+                        f"{e}/{sc}: {r['rows']} rows, expected {r['expect_rows']}"
+                    )
+    if any(not v["passed"] for v in verdict) and args.confirm_reps > 0:
+        verdict, ok = compare(runs, SCENARIOS, args.max_over_mib, accepted)
+    text = summary_markdown(args, cand_v, base_v, runs, verdict, ok, engines)
     print(text)
     if args.summary:
         with open(args.summary, "a", encoding="utf-8") as f:

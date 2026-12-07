@@ -38,7 +38,7 @@ on:
       reps:
         description: "Fresh processes per engine and scenario"
         required: false
-        default: "3"
+        default: "5"
         type: string
   workflow_dispatch:
     inputs:
@@ -60,7 +60,7 @@ on:
       reps:
         description: "Fresh processes per engine and scenario"
         required: false
-        default: "3"
+        default: "5"
         type: string
 
 permissions:
@@ -100,7 +100,7 @@ jobs:
           WHEEL_DIR: ${{ runner.temp }}/wheel
           CANDIDATE_VERSION: ${{ inputs.candidate-version }}
           BASELINE_VERSION: ${{ inputs.baseline-version }}
-          REPS: ${{ inputs.reps || '3' }}
+          REPS: ${{ inputs.reps || '5' }}
         run: |
           set -euo pipefail
           if [ -n "$CANDIDATE_VERSION" ]; then
