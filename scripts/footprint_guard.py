@@ -51,7 +51,15 @@ THRESHOLD_MIB = {"jvm": 8.0, "native": 3.0}
 # MiB over the newest release that the current wheel is known to hold, per (backend, scenario), each with the issue that tracks it. The
 # limit of such a cell is the figure here plus THRESHOLD_MIB. The table may only shrink: a fix lowers a figure, and the line goes when
 # it reaches 0. A cell that is not here has 0.
-ACCEPTED_OVER_MIB: dict[tuple[str, str], float] = {}
+# Measured on 2026-12-07 on the pull request that added the guard (runs 47767863972 and 47767864024 of ArcadeData/arcadedb-python, wheels
+# 26.12.1.dev0 of that commit against 26.11.1.post4): each figure is the excess of that run rounded up. Tracked in #346.
+ACCEPTED_OVER_MIB: dict[tuple[str, str], float] = {
+    ("jvm", "empty"): 8.0,
+    ("jvm", "rows1k"): 11.0,
+    ("jvm", "rows10k"): 4.0,
+    ("jvm", "arrow96"): 8.0,
+    ("native", "arrow96"): 6.0,
+}
 
 VERSION_RE = re.compile(r"^(\d+)\.(\d+)\.(\d+)(?:\.(dev|post)(\d+))?$")
 

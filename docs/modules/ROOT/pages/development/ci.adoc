@@ -82,7 +82,7 @@ The limit is per package: 3 MiB for `arcadedb` and 8 MiB for `arcadedb-jvm`, ove
 | 8
 |===
 
-`ACCEPTED_OVER_MIB` in the script lists the cells where the current wheel is already above the release, each with its issue. The limit of such a cell is the accepted figure plus the threshold, so a further rise still fails. The table may only shrink: when a fix lowers a cell, lower its figure.
+`ACCEPTED_OVER_MIB` in the script lists the cells where the current wheel is already above the release (issue 346 tracks them). The limit of such a cell is the accepted figure plus the threshold, so a further rise still fails. The table may only shrink: when a fix lowers a cell, lower its figure.
 
 By hand, against a wheel you built or downloaded: `uv run --no-project --python 3.12 python scripts/footprint_guard.py jvm dist/arcadedb_jvm-*.whl` (`native` for the other package). A manual run of `footprint.yml` measures a version on PyPI instead (`candidate-version`, and `baseline-version` when the release before it is not the one to compare with). The figures of every process are in the log of the job, in the group `all peak figures`.
 
