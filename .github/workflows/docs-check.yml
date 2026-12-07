@@ -1,0 +1,203 @@
+# Docs check (ArcadeData/arcadedb-python#555, #568, #289): three checks of the docs/ Antora component that the test workflows do not make,
+# because they ignore docs/** and *.adoc, so a docs-only pull request had no check but the Antora build of docs.yml.
+#
+#   prerelease  scripts/check_docs_prerelease.py: no page may send a reader to a pre-release (`uv add "arcadedb-jvm==26.12.1.dev2"`,
+#               "Until 26.12.1 is released") once the final release of that version is on PyPI for both packages. PyPI is read when the job
+#               runs, so no date is in this file: the nightly run turns red by itself on the first night after the release (#555).
+#   links       scripts/check_docs_links.py on the built site: every internal link and every #anchor must resolve (the Antora build checks
+#               xrefs between pages, not anchors). The nightly and manual runs also request every external URL once.
+#   blocks      the page tests (tests/test_docs_*_page*.py) against the linux-x86_64 wheel of each package: every Python block of a how-to
+#               page runs and prints what the page shows, and tests/test_docs_basics_pages.py fails when a page with Python blocks has no
+#               test (#568). The wheels are the ones of the newest successful run of test-jvm.yml and test-native.yml on main (as in
+#               vector-parity.yml), so a docs-only pull request is checked against what main builds. A pull request that also changes
+#               the bindings (src/, native/, scripts/build*) builds its own wheel in the test workflows, which run the same tests, so this
+#               leg stands aside there.
+#
+# A pull request that changes docs/ or one of these files runs all three in about 3 to 5 minutes (no wheel is built). The nightly run
+# (03:50 UTC, after the nightly builds of the test workflows) is the one that notices a release on PyPI; a red nightly run opens
+# the issue "Full CI is red on main: Docs check" (report-red-main.yml).
+#
+# By hand: gh workflow run docs-check.yml -R ArcadeData/arcadedb-python
+#   `assume-published` (A.B.C) runs the pre-release check as if that final version were on PyPI for both packages: a preview of the day
+#   the release is out, and the way to see the check fail.
+name: Docs check
+
+on:
+  pull_request:
+    paths:
+      - "docs/**"
+      - "scripts/check_docs_*.py"
+      - "tests/test_docs_*.py"
+      - "tests/test_check_docs_scripts.py"
+      - ".github/workflows/docs-check.yml"
+  push:
+    branches: [main]
+    paths:
+      - "docs/**"
+      - "scripts/check_docs_*.py"
+      - "tests/test_docs_*.py"
+      - "tests/test_check_docs_scripts.py"
+      - ".github/workflows/docs-check.yml"
+  schedule:
+    - cron: "50 3 * * *" # after the nightly runs of test-jvm.yml (03:00) and test-native.yml (03:40) have built their wheels
+  workflow_dispatch:
+    inputs:
+      assume-published:
+        description: "Preview: treat this final version (A.B.C) as published on PyPI for both packages"
+        required: false
+        default: ""
+        type: string
+
+permissions:
+  contents: read
+  actions: read # find and download the wheels of other runs
+  pull-requests: read # the files of a pull request
+
+concurrency:
+  group: docs-check-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+env:
+  UV_VERSION: "0.13.10"
+
+jobs:
+  prerelease:
+    name: Pre-release install lines
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Set up uv
+        uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+        with:
+          version: ${{ env.UV_VERSION }}
+          enable-cache: false
+
+      - name: No page sends a reader to a pre-release of a released version
+        env:
+          ASSUME_PUBLISHED: ${{ inputs.assume-published }}
+        run: |
+          set -euo pipefail
+          args=()
+          if [ -n "$ASSUME_PUBLISHED" ]; then
+            [[ "$ASSUME_PUBLISHED" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]] || { echo "::error::assume-published must be A.B.C"; exit 1; }
+            args+=(--assume-published "$ASSUME_PUBLISHED")
+          fi
+          uv run --no-project --python 3.12 python scripts/check_docs_prerelease.py ${args[@]+"${args[@]}"}
+
+  links:
+    name: Link check (built site)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: "24"
+
+      - name: Set up uv
+        uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+        with:
+          version: ${{ env.UV_VERSION }}
+          enable-cache: false
+
+      - name: Build with Antora
+        # The command of docs.yml: same version as docs.arcadedb.com, and a warning fails the build.
+        run: npx --yes -p @antora/cli@3.2.1 -p @antora/site-generator@3.2.1 antora docs/antora-playbook.yml
+
+      - name: Check the links of the site
+        env:
+          EVENT: ${{ github.event_name }}
+        run: |
+          set -euo pipefail
+          # External URLs are requested on the nightly and manual runs only: a pull request must not depend on the answer of another site.
+          args=()
+          if [ "$EVENT" = schedule ] || [ "$EVENT" = workflow_dispatch ]; then args+=(--external); fi
+          uv run --no-project --python 3.12 python scripts/check_docs_links.py docs/build/site ${args[@]+"${args[@]}"} | tee -a "$GITHUB_STEP_SUMMARY"
+
+  blocks:
+    name: Run the code blocks (${{ matrix.backend }})
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - backend: jvm
+            workflow: test-jvm.yml
+            artifact: wheel-linux-amd64
+            extras: "[test]"
+          - backend: native
+            workflow: test-native.yml
+            artifact: native-wheel-linux-x86_64
+            extras: ""
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Does this pull request build its own wheel?
+        id: own
+        if: ${{ github.event_name == 'pull_request' }}
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PR: ${{ github.event.pull_request.number }}
+        run: |
+          set -euo pipefail
+          files="$(gh api --paginate "repos/$GITHUB_REPOSITORY/pulls/$PR/files?per_page=100" --jq '.[].filename')"
+          if grep -E '^(src/|native/|scripts/(build|stage_jars|setup_jars|jar_exclusions|jre_module_exclusions)|setup\.py$|pyproject\.toml$)' <<< "$files" > "$RUNNER_TEMP/bindings-files.txt"; then
+            echo "own-wheel=true" >> "$GITHUB_OUTPUT"
+            echo "This pull request changes the bindings, so test-jvm.yml and test-native.yml build its wheel and run these page tests on it. Not run here:" | tee -a "$GITHUB_STEP_SUMMARY"
+            sed 's/^/- /' "$RUNNER_TEMP/bindings-files.txt" | head -n 10 | tee -a "$GITHUB_STEP_SUMMARY"
+          fi
+
+      - name: Set up uv
+        if: ${{ steps.own.outputs.own-wheel != 'true' }}
+        uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+        with:
+          version: ${{ env.UV_VERSION }}
+          enable-cache: false
+
+      - name: Download the wheel of the newest run on main
+        if: ${{ steps.own.outputs.own-wheel != 'true' }}
+        env:
+          GH_TOKEN: ${{ github.token }}
+          WORKFLOW: ${{ matrix.workflow }}
+          ARTIFACT: ${{ matrix.artifact }}
+        run: |
+          set -euo pipefail
+          for id in $(gh run list -R "$GITHUB_REPOSITORY" --workflow "$WORKFLOW" --branch main --status success --limit 30 --json databaseId,event --jq '.[] | select(.event == "push" or .event == "schedule") | .databaseId'); do
+            if gh api "repos/$GITHUB_REPOSITORY/actions/runs/$id/artifacts" --jq ".artifacts[] | select(.name == \"$ARTIFACT\" and (.expired | not)) | .name" | grep -q .; then
+              gh run download "$id" -R "$GITHUB_REPOSITORY" -n "$ARTIFACT" -D "$RUNNER_TEMP/wheel"
+              echo "$ARTIFACT from run $id of $WORKFLOW" | tee -a "$GITHUB_STEP_SUMMARY"
+              exit 0
+            fi
+          done
+          echo "::error::no successful run of $WORKFLOW on main holds an unexpired $ARTIFACT artifact"
+          exit 1
+
+      - name: Run the page tests against the wheel
+        if: ${{ steps.own.outputs.own-wheel != 'true' }}
+        env:
+          EXTRAS: ${{ matrix.extras }}
+        run: |
+          set -euo pipefail
+          wheels=("$RUNNER_TEMP"/wheel/*.whl)
+          [ "${#wheels[@]}" -eq 1 ] || { echo "::error::expected one wheel, found ${#wheels[@]}"; exit 1; }
+          shopt -s nullglob
+          files=(tests/test_docs_*_page*.py tests/test_check_docs_scripts.py)
+          [ "${#files[@]}" -ge 10 ] || { echo "::error::found only ${#files[@]} page test files"; exit 1; }
+          # The native wheel has no [test] extra: the packages the page tests import are named here (as test-native.yml does).
+          native_deps=()
+          if [ -z "$EXTRAS" ]; then native_deps=(--with pytest --with numpy --with requests --with pyarrow --with pandas --with polars); fi
+          uv run --no-project --python 3.12 --with "${wheels[0]}${EXTRAS}" ${native_deps[@]+"${native_deps[@]}"} \
+            python -m pytest "${files[@]}" -q -p no:cacheprovider

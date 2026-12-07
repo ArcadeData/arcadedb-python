@@ -138,7 +138,6 @@ Four things follow from the fact that every statement commits alone:
 
 Schema statements such as `CREATE TYPE` apply at once and need no transaction, as on xref:quickstart.adoc[Quickstart].
 
-[[strict-mode]]
 [[auto-transaction]]
 == Strict mode
 
