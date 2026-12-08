@@ -14,7 +14,8 @@ holds on both IS the parity check, and a new difference between the wheels fails
 ``known`` lists the cells where the wheels differ today, each with its issue and the description of each wheel. A listed cell is pinned to its
 wheel's description (a change of either side fails) and must still differ between the wheels (a fixed cell must be removed). The list may only
 shrink: ``MAX_KNOWN`` is its length today, and a new difference gets an issue and a fix, not a new line. At the time of writing every known cell
-is in ``Result.to_json()``: #453 (a DATE and a DATETIME of a projection row), #592 (infinite floats) and #593 (float32 vectors as shortest text).
+is in ``Result.to_json()``: #453 (a DATE and a DATETIME of a projection row). #592 (infinite floats) and #593 (float32 vectors) are fixed:
+the native wheel writes the engine's text, and ``tests/test_to_json_engine_form.py`` pins that text byte for byte.
 
 A write through ``insert_many``, ``insert_columns`` and ``insert_arrow`` must read back, through ``to_list``, the same descriptions as the same row
 written by an SQL ``INSERT`` with parameters. An ``EXPORT DATABASE`` followed by an ``IMPORT DATABASE`` must give back the same rows and the same
@@ -42,7 +43,7 @@ EXPECTED = json.loads(
     )
 )
 BACKEND = arcadedb.__backend__
-MAX_KNOWN = 7
+MAX_KNOWN = 2
 
 
 def _load():
