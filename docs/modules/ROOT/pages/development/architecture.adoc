@@ -1,0 +1,27 @@
+= Architecture
+:description: How the two packages are built from one repository: the Python modules, the JVM build, the native build, and where each public call goes.
+
+// Sources: CLAUDE.md of the repository, src/arcadedb/*, native/src/main/java/org/humemai/nativelib/*, native/wheel/README.md.
+
+This repository builds two distributions that both import as `arcadedb`: `arcadedb` (the native build) and `arcadedb-jvm` (the JVM build). They have the same public API. `arcadedb.__backend__` says which one is installed, and the tests branch on it only where the builds differ.
+
+== The JVM build
+
+The wheel bundles the ArcadeDB jars and a jlink'd Java 25 runtime, so a user needs no Java install. The engine runs in your process through JPype.
+
+* `jvm.py` locates the jars and the runtime and starts the one JVM of the process (`start_jvm`). The JVM can start once per process, so a later call with another configuration raises.
+* `core.py` holds `Database` and `DatabaseFactory`, `create_database` and `open_database`, queries and commands, and the bulk inserts.
+* `results.py` holds `ResultSet` and `Result`, with the columnar readers.
+* `type_conversion.py` converts Python values to Java values and back.
+* `transactions.py`, `schema.py`, `graph.py`, `graph_batch.py`, `vector.py`, `importer.py`, `exporter.py` and `async_executor.py` wrap the matching engine APIs.
+* `server.py` is the optional in-process HTTP server and Studio.
+
+Calls that run often go through bridge classes written in Java, so that one Python call makes one crossing into the JVM. See xref:development/bridge.adoc[The Java bridge].
+
+== The native build
+
+The engine is compiled ahead of time into a shared library with GraalVM native image. Python loads it with `ctypes` (`arcadedb/_native/lib.py`), so there is no JVM and no JPype in the process. The Java side of the library is in `native/src/main/java/org/humemai/nativelib/`. Its codec writes a result as JSON in which each value that JSON cannot carry (a `Decimal`, a date, a set, a record id) is a tagged object, and the Python side restores it (`arcadedb/_native/codec.py`). The modules of `arcadedb/_native/` implement the same classes as the JVM build, on that library.
+
+== One test suite for both
+
+Both builds run the same tests from `tests/`. See xref:development/testing.adoc[Testing]. The pages of the docs say where the two builds write a different text or value, and a test pins each such difference.

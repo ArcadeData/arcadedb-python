@@ -1,0 +1,62 @@
+= Time series
+:description: Create a TIMESERIES type with a timestamp, tags and fields, insert points, query a range and a tag, and group by time bucket, with plain SQL on both builds.
+
+// Sources: tests/test_timeseries_sql.py and examples/17_timeseries_end_to_end.py. The blocks are pinned by tests/test_docs_howto_pages.py. The engine's time-series features belong to the main manual.
+
+You need this page if your program stores measurements that arrive with a timestamp (sensor readings, metrics, events) and asks for a time range or an average per hour. A `TIMESERIES` type is an engine type with a timestamp column, tags that you filter on, and numeric fields. You write and read it with SQL, so it works the same on both builds. The short version:
+
+* `CREATE TIMESERIES TYPE name TIMESTAMP column TAGS (...) FIELDS (...)` makes the type.
+* `INSERT INTO name SET ...` adds a point. The timestamp is a number of milliseconds since the epoch.
+* A range is `WHERE ts BETWEEN a AND b`, a tag is an ordinary condition, and `ts.timeBucket('1h', ts)` groups points by hour.
+* A read gives the timestamp back as a `datetime` without a time zone.
+
+The blocks on this page run one after the other against one empty database. Every block assumes that `db` is an open database.
+
+== The type and the points
+
+The timestamp column, the tags (`sensor`) and the fields (`value`) are named in the statement. Insert the points inside a transaction:
+
+[source,python]
+----
+db.command("sql", "CREATE TIMESERIES TYPE Temp TIMESTAMP ts TAGS (sensor STRING) FIELDS (value DOUBLE)")
+points = [(3600000, "A", 10.0), (3601000, "A", 20.0), (3602000, "B", 30.0), (7200000, "A", 40.0), (7201000, "B", 50.0)]
+with db.transaction():
+    for ts, sensor, value in points:
+        db.command("sql", "INSERT INTO Temp SET ts = ?, sensor = ?, value = ?", ts, sensor, value)
+----
+
+== A range and a tag
+
+`BETWEEN` includes both ends. A tag is filtered like any column:
+
+[source,python]
+----
+rows = db.query("sql", "SELECT FROM Temp WHERE ts BETWEEN 3600000 AND 3602000 ORDER BY ts")
+print([row.get("value") for row in rows])
+print(db.query("sql", "SELECT count(*) AS n FROM Temp WHERE sensor = 'A'").first().get("n"))
+----
+
+[source,text]
+----
+[10.0, 20.0, 30.0]
+3
+----
+
+== Group by a time bucket
+
+`ts.timeBucket('1h', ts)` gives the start of the hour of each point. Group by it to aggregate:
+
+[source,python]
+----
+sql = "SELECT ts.timeBucket('1h', ts) AS hour, avg(value) AS avg_value FROM Temp GROUP BY hour ORDER BY hour"
+for row in db.query("sql", sql):
+    print(row.get("hour"), row.get("avg_value"))
+----
+
+[source,text]
+----
+1970-01-01 01:00:00 20.0
+1970-01-01 02:00:00 45.0
+----
+
+For large loads, see xref:how-to/bulk-loads.adoc[Bulk loads and commit size]. A longer program that writes and reads time series over HTTP is `examples/17_timeseries_end_to_end.py` and `examples/24_server_http_transactions_timeseries.py` in the repository.

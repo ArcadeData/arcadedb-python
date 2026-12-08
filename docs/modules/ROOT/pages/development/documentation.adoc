@@ -1,0 +1,25 @@
+= How the documentation is built
+:description: How the Antora component in docs/ is built and checked, how a page with code gets its test, and the rules every page follows.
+
+// Sources: CLAUDE.md of the repository, .github/workflows/docs.yml and docs-check.yml, tests/test_docs_basics_pages.py, scripts/gen_api_reference.py.
+
+The user guide is an Antora component in `docs/`. It is the source of the pages that move to the main ArcadeDB manual. The playbook is `docs/antora-playbook.yml`, and the pages are AsciiDoc files under `docs/modules/ROOT/pages/`.
+
+== The checks
+
+* `docs.yml` builds the component as a site of its own with Antora 3.2.1 and attaches it as the `docs-site` artifact. A warning fails the build. For a pull request that changes only docs, this is the main check.
+* `docs-check.yml` runs on a pull request that changes `docs/`. It checks that no page tells a reader to install a pre-release that is already final, that the links of the built site resolve, and that the Python blocks of the pages run on the wheels of both packages. The nightly run also requests every external URL once.
+* The pages of the API reference under `reference/` are generated from the docstrings by `scripts/gen_api_reference.py`. Run it after a change to a docstring or a signature. `docs.yml` runs it with `--check`, and a page that is out of date fails the build. Do not edit those pages by hand.
+
+== A page with code
+
+Every Python block of a how-to page runs in a test, so the page cannot show output that the code does not give. A block that is followed by a `[source,text]` block must print exactly that text. A test file for a page names the page (`tests/test_docs_<name>_page.py`), or the page is covered by a table in `tests/test_docs_basics_pages.py` or `tests/test_docs_howto_pages.py`. `test_every_page_with_python_blocks_has_a_test` fails for a page with Python blocks that no test names.
+
+The tests use no Java object, so each page runs on both builds. A page that needs a feature of a newer engine marks the block and tests the refusal on an older one, because the repository accepts no skipped test.
+
+== Rules for a page
+
+* Link into the main manual with `{arcadedb-docs-url}/<page>`. An `arcadedb::` cross reference does not resolve in the component on its own.
+* Write `uv add` for an install step, never `pip install`.
+* Use no em dash.
+* State each fact once, on the page that owns it, and link to it from the others.

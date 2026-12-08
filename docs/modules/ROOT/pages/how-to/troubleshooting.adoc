@@ -1,0 +1,74 @@
+= Troubleshooting
+:description: Symptoms that people meet with the Python package, what causes each, and the fix, with the error codes that tell them apart.
+
+// Sources: how-to/errors.adoc (the codes), installation.adoc, how-to/logs.adoc and how-to/concurrency.adoc. The blocks are pinned by tests/test_docs_howto_pages.py.
+
+Every error of the package is an `ArcadeDBError` with a `code` and a `hint` that names the next step. Start with `error.code` and `error.hint`. The full table of codes is on xref:how-to/errors.adoc[Errors: codes, hints and classes]. This page lists the problems that are not a code.
+
+[cols="2,3,3"]
+|===
+| Symptom | Cause | What to do
+
+| `DistributionConflictError` on `import arcadedb`
+| `arcadedb` and `arcadedb-jvm` are both installed. They provide the same Python package.
+| Keep one: `uv remove arcadedb arcadedb-jvm`, then `uv add arcadedb` or `uv add arcadedb-jvm`. See xref:which-package.adoc[Which package?].
+
+| The database does not open, or says that it is locked
+| Another process, or another handle in this process, has it open for writing.
+| Open it from one process at a time. See xref:how-to/concurrency.adoc[Concurrency, processes and crashes].
+
+| A write seems lost after the program was killed
+| The write was in a transaction that did not commit.
+| Commit inside `with db.transaction():`. A commit that returned survives a crash of the process. See xref:how-to/durability.adoc[Durability settings] for a power loss.
+
+| `db.query` raises `query_not_idempotent`
+| The statement changes data.
+| Run it with `db.command`.
+
+| An error with code `unknown`
+| The engine raised a class that the table has no row for.
+| Read `error.cause`, the Java class, and the message. Report it with both.
+
+| Where is the log?
+| The engine logs to the console and to files.
+| See xref:how-to/logs.adoc[Where the logs go].
+|===
+
+The blocks on this page run one after the other against one empty database. Every block assumes that `db` is an open database.
+
+== Read the code, not the message
+
+The code and the class of the error say what kind of problem it is, and stay the same when the engine changes the wording of its message:
+
+[source,python]
+----
+import arcadedb
+
+db.command("sql", "CREATE DOCUMENT TYPE Item")
+db.command("sql", "CREATE PROPERTY Item.sku STRING")
+db.command("sql", "CREATE INDEX ON Item (sku) UNIQUE")
+
+
+def attempt(statement):
+    try:
+        db.command("sql", statement)
+    except arcadedb.ArcadeDBError as error:
+        print(type(error).__name__, error.code)
+
+
+attempt("SELEC FROM Item")
+attempt("SELECT FROM Nope")
+with db.transaction():
+    db.command("sql", "INSERT INTO Item SET sku = 'a'")
+    try:
+        db.command("sql", "INSERT INTO Item SET sku = 'a'")
+    except arcadedb.ArcadeDBError as error:
+        print(type(error).__name__, error.code)
+----
+
+[source,text]
+----
+QuerySyntaxError syntax_error
+SchemaError type_not_found
+DuplicateKeyError duplicate_key
+----

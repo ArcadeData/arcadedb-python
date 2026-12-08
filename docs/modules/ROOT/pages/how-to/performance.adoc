@@ -1,0 +1,54 @@
+= Performance: what to do first
+:description: The few changes that make most programs faster, in the order to try them: commit in batches, bind parameters, index what you filter on and check it with EXPLAIN, use the bulk calls, and pick the package for the job.
+
+// Sources: how-to/bulk-loads.adoc, how-to/transactions.adoc, how-to/key-value.adoc and which-package.adoc, which hold the measurements. The blocks are pinned by tests/test_docs_howto_pages.py. This page states no figure of its own.
+
+You need this page if a program is slower than you expect and you want to know what to try before you measure in detail. The order matters: the first items cost nothing and change the most.
+
+. *Commit in batches, not per record.* A commit is the expensive step of a write. Put a loop of inserts in one transaction instead of one transaction per insert. See xref:how-to/bulk-loads.adoc[Bulk loads and commit size] for the size to use.
+. *Use the bulk calls for a load.* `insert_many`, `insert_dataframe` and `graph_batch` load rows in batches, with a commit per batch. See xref:how-to/dataframes-and-columns.adoc[DataFrames, Arrow and columns].
+. *Bind parameters.* A statement with `?` keeps the value out of the text, so one statement text serves every value, and a value cannot change the meaning of the statement.
+. *Index what you filter on, and check the plan.* Without an index a filter reads every record of the type. `EXPLAIN` shows whether the index is used.
+. *Read what you need.* A projection (`SELECT a, b`) is cheaper than a record, and `LIMIT` stops the engine early.
+. *Pick the package for the job.* `arcadedb` (native) is the default and `arcadedb-jvm` is for heavy, long-running loads. See xref:which-package.adoc[Which package?] for the measured differences.
+
+The blocks on this page run one after the other against one empty database. Every block assumes that `db` is an open database.
+
+== Parameters and a batch in one transaction
+
+[source,python]
+----
+db.command("sql", "CREATE DOCUMENT TYPE Reading")
+db.command("sql", "CREATE PROPERTY Reading.sensor STRING")
+with db.transaction():
+    for number in range(1000):
+        db.command("sql", "INSERT INTO Reading SET sensor = ?, value = ?", f"s{number % 10}", number)
+print(db.count_type("Reading"))
+----
+
+[source,text]
+----
+1000
+----
+
+== An index, and the plan that proves it
+
+Before the index the plan reads the whole type and filters it. After it, the plan starts from the index:
+
+[source,python]
+----
+def plan():
+    row = db.query("sql", "EXPLAIN SELECT FROM Reading WHERE sensor = ?", "s3").first()
+    return row.get("executionPlanAsString")
+
+
+print("FETCH FROM INDEX" in plan())
+db.command("sql", "CREATE INDEX ON Reading (sensor) NOTUNIQUE")
+print("FETCH FROM INDEX" in plan())
+----
+
+[source,text]
+----
+False
+True
+----
