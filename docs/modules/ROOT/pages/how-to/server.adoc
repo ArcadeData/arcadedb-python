@@ -1,0 +1,94 @@
+= The HTTP server and Studio
+:description: Start the ArcadeDB server from Python, create a database on it, read and write the same database over the HTTP API and in the process, open Studio, and stop the server, on both builds.
+
+// Sources: src/arcadedb/server.py (ArcadeDBServer, create_server), _native/server.py (the native build). The blocks are pinned by tests/test_docs_server_page.py. The HTTP API and Studio belong to the main manual.
+
+You need this page if other processes, tools or machines must reach a database that your Python program also uses. The server runs inside your Python process: your code keeps embedded access to the databases, and everything else uses the HTTP API or Studio. The short version:
+
+* `arcadedb.create_server(root_path, root_password, config)` makes the server, and `start()` and `stop()` run it. The class is also a context manager.
+* `server.create_database(name)` and `server.get_database(name)` give a `Database` that the server knows about, so Studio and the HTTP API see it at once.
+* The server listens on `localhost` only. To reach it from another machine, set `config={"host": "0.0.0.0"}`, and set a root password first.
+* `config` takes `http_port` (default 2480) and `host`. Any other key is forwarded to the engine as `arcadedb.<key with _ replaced by .>`. The Postgres, Redis and Bolt plugins are in the wheel and start only when you name them. See the docstring of xref:reference/server.adoc[`arcadedb.server`].
+* The wheel is single-node. Replication and the gRPC and Mongo protocols are not in it.
+
+The blocks on this page run one after the other, and a test in the repository runs them that way (`tests/test_docs_server_page.py`) on the JVM build and on the native build. The test picks a free port and passes it in `port`, which is the first line of the first block. Each block that prints something is followed by its output.
+
+== Start the server and create a database
+
+`root_password` is the password of the user `root`. Always pass it, so that your program knows the password of `root`. A database created through the server is open in your process and registered with the server:
+
+[source,python]
+----
+import arcadedb
+
+port = 2480  # the default; the test of this page replaces it with a free port
+server = arcadedb.create_server(root_path, root_password="a-long-secret", config={"http_port": port})
+server.start()
+print(server.is_started(), server.get_studio_url())
+
+db = server.create_database("shop")
+db.command("sql", "CREATE DOCUMENT TYPE Item")
+with db.transaction():
+    db.command("sql", "INSERT INTO Item SET name = 'pen', stock = 4")
+----
+
+[source,text]
+----
+True http://localhost:2480/
+----
+
+Open the address in a browser and sign in as `root` to use Studio on the same database.
+
+== Read and write over HTTP
+
+The HTTP API takes a JSON body with the language, the statement and its parameters, and answers with the rows in `result`. `/api/v1/query/<database>` runs a read, and `/api/v1/command/<database>` runs a statement that changes data. The user is `root` with Basic authentication. Python's own `urllib` is enough:
+
+[source,python]
+----
+import base64
+import json
+from urllib.request import Request, urlopen
+
+basic = "Basic " + base64.b64encode(b"root:a-long-secret").decode("ascii")
+
+
+def post(path, body):
+    request = Request(
+        f"http://localhost:{port}{path}",
+        data=json.dumps(body).encode("utf-8"),
+        headers={"Authorization": basic, "Content-Type": "application/json"},
+        method="POST",
+    )
+    with urlopen(request) as response:
+        return json.load(response)["result"]
+
+
+print(post("/api/v1/query/shop", {"language": "sql", "command": "SELECT name, stock FROM Item"}))
+print(post("/api/v1/command/shop", {"language": "sql", "command": "UPDATE Item SET stock = 3 WHERE name = :name", "params": {"name": "pen"}}))
+print(db.query("sql", "SELECT stock FROM Item").first().get("stock"))
+----
+
+[source,text]
+----
+[{'name': 'pen', 'stock': 4}]
+[{'count': 1}]
+3
+----
+
+The last line reads in the process what the HTTP call wrote, because both use the one database that the server holds.
+
+== Stop the server
+
+Close the databases that you got from the server, then stop it. `stop()` does nothing when the server is not running, so it is safe in a `finally`:
+
+[source,python]
+----
+db.close()
+server.stop()
+print(server.is_started())
+----
+
+[source,text]
+----
+False
+----
