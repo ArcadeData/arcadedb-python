@@ -1,0 +1,21 @@
+= API reference
+:description: The public classes and functions of the arcadedb package, generated from the docstrings.
+
+These pages are generated from the docstrings in `src/arcadedb` by `scripts/gen_api_reference.py`, so they match the code of the release. Both packages (`arcadedb` and `arcadedb-jvm`) import as `arcadedb` and share this interface; the how-to pages say where they differ.
+
+* xref:reference/core.adoc[arcadedb.core]: Databases: Database, DatabaseFactory and the open and create functions
+* xref:reference/results.adoc[arcadedb.results]: Query results: ResultSet and Result
+* xref:reference/transactions.adoc[arcadedb.transactions]: Transactions
+* xref:reference/schema.adoc[arcadedb.schema]: Schema
+* xref:reference/graph.adoc[arcadedb.graph]: Vertices, edges and documents
+* xref:reference/graph_batch.adoc[arcadedb.graph_batch]: GraphBatch
+* xref:reference/vector.adoc[arcadedb.vector]: Vector indexes
+* xref:reference/async_executor.adoc[arcadedb.async_executor]: AsyncExecutor
+* xref:reference/aio.adoc[arcadedb.aio]: asyncio: AsyncDatabase
+* xref:reference/dataframe.adoc[arcadedb.dataframe]: DataFrames and Arrow
+* xref:reference/importer.adoc[arcadedb.importer]: Importer
+* xref:reference/exporter.adoc[arcadedb.exporter]: Exporter
+* xref:reference/server.adoc[arcadedb.server]: Server
+* xref:reference/jvm.adoc[arcadedb.jvm]: JVM start-up
+* xref:reference/type_conversion.adoc[arcadedb.type_conversion]: Type conversion
+* xref:reference/exceptions.adoc[arcadedb.exceptions]: Exceptions
