@@ -277,7 +277,7 @@ def _element_of(database, row):
 class NativeResult:
     """One row. Values are already Python types (datetime, Decimal, lists, dicts, RID text)."""
 
-    __slots__ = ("_props", "_meta", "_database", "_vectors")
+    __slots__ = ("_props", "_meta", "_database", "_vectors", "_f32")
 
     def __init__(self, props: Dict[str, Any], meta, database=None, vectors=None):
         self._props = props
@@ -285,6 +285,11 @@ class NativeResult:
         self._database = database
         # the properties that were float[] ("f") in the rows of this row's result: only to_json() needs it, to write them as float32
         self._vectors = vectors
+        # the paths of the float32 values the reply named (``_HintedRow``), kept apart so that the row is a plain dict
+        self._f32 = None
+        if type(props) is _HintedRow:
+            self._f32 = props.f32
+            self._props = dict(props)
 
     def _check_open(self) -> None:
         database = self._database
@@ -360,7 +365,7 @@ class NativeResult:
             {}
         )  # a placeholder in the dumped text -> the number list of a float[] property
         engine = {}
-        f32 = getattr(self._props, "f32", None)
+        f32 = self._f32
         for key, value in out.items():
             if f32:
                 value = _f32_tokens(value, (key,), f32, raw)
