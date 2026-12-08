@@ -16,12 +16,19 @@ read as ``LocalDate``; ``n`` a decimal, the string layout holding ``str(Decimal)
 layout, read as ``byte[]``. A time-zone-aware ``datetime`` or Arrow timestamp is its UTC wall clock and a naive one is taken as it is,
 the rule of ``_tag_datetime``; nothing here decides a time zone.
 
+Ragged lists of numbers (``insert_many`` only, see :func:`pack`): ``I`` int32, ``Q`` int64, ``E`` float32 and ``R`` float64 elements lay
+out like a string column: ``int32 offsets[n+1]`` counted in elements as the data buffer and the elements they index as the aux buffer; a
+null or empty row has equal neighbouring offsets. The image stores ``I`` as ``int[]`` (a property declared ``ARRAY_OF_INTEGERS``),
+``E`` as ``float[]`` (declared ``ARRAY_OF_FLOATS``), ``Q`` and ``R`` as a list of Long (an Integer where it fits, for ``insert_many``)
+or of Double (undeclared or declared ``LIST``): what the JSON text stores for the same rows. (``D`` is the date kind, hence ``R``.)
+
 ``i`` and ``e`` and the float matrix from a list of lists are chosen only for a property declared ``INTEGER``, ``FLOAT`` and
 ``ARRAY_OF_FLOATS``: the engine would convert to those types anyway, so the stored value is the one the JSON path stores. For an
 undeclared property an ``int32`` column crosses as ``q`` (a Long) and a ``float32`` column as ``d`` (a Double), as the JSON path stores
 them.
 """
 
+import itertools
 from datetime import date, datetime, timezone
 from decimal import Decimal
 
@@ -38,9 +45,10 @@ _INT32_MAX = 2**31 - 1
 _NoneType = type(None)
 _EPOCH_ORDINAL = date(1970, 1, 1).toordinal()
 _UTC = timezone.utc
-_BLOB_KINDS = (
-    "snx"  # the kinds laid out as int32 offsets[n + 1] plus the bytes they index
-)
+_BLOB_KINDS = "snxIQER"  # the kinds laid out as int32 offsets[n + 1] plus the bytes (or elements) they index
+_INT32_MIN = -(2**31)
+_DOUBLE_MIN_NORMAL = 2.2250738585072014e-308
+_EMPTY = ()  # stands in for a null row of a list column (the null bitmap says it is absent)
 _TICKS = {"s": 1, "ms": 1_000, "us": 1_000_000, "ns": 1_000_000_000}
 # the seconds that java.time.LocalDateTime.ofEpochSecond takes (years -999999999 to 999999999): beyond them it throws in the image, in the
 # middle of a batch. Only a timestamp[s] can pass them: an int64 of milliseconds is at most 9.2e15 seconds
@@ -59,7 +67,7 @@ class Packed:
         self.dim = dim
         self.n = int(array.shape[0]) - (
             1 if kind in _BLOB_KINDS else 0
-        )  # a string, decimal or bytes column's array is its n + 1 offsets
+        )  # a string, decimal, bytes or list column's array is its n + 1 offsets
         self.data = (array.ctypes.data, array.nbytes)
         self.aux = aux or (0, 0)
         self.nulls = (nulls.ctypes.data, nulls.nbytes) if nulls is not None else (0, 0)
@@ -238,7 +246,7 @@ def _epoch_micros(value):
     return seconds * 1_000_000 + value.microsecond
 
 
-def _list_column(name, values, declared, exact_nanos=False):
+def _list_column(name, values, declared, exact_nanos=False, lists=False):
     """A list or tuple of Python values as a column: one type (None allowed) or a list of equal-length float arrays; else None."""
     n = len(values)
     types = set(map(type, values))
@@ -312,10 +320,11 @@ def _list_column(name, values, declared, exact_nanos=False):
         try:
             arr = _np.array(values, dtype=_np.float32)
         except (ValueError, TypeError):
-            return None  # ragged, or not numbers
-        if arr.ndim != 2 or arr.shape[1] == 0:
-            return None
-        return Packed(name, "f", int(arr.shape[1]), arr)
+            arr = None  # ragged, or not numbers
+        if arr is not None and arr.ndim == 2 and arr.shape[1] > 0:
+            return Packed(name, "f", int(arr.shape[1]), arr)
+    if only is list and lists:
+        return _ragged_column(name, values, declared, present, nulls)
     if (
         only is _np.ndarray
         and present is None
@@ -332,6 +341,80 @@ def _list_column(name, values, declared, exact_nanos=False):
             _np.ascontiguousarray(_np.stack(values), dtype=_np.float32),
         )
     return None
+
+
+def _ragged_column(name, values, declared, present, nulls):
+    """A list of lists of ints or of floats (ragged, empty rows and None rows allowed) as an offsets-plus-elements column, or None.
+
+    The kind follows the declared property type so that the engine stores what the JSON text stores: ``ARRAY_OF_INTEGERS`` takes ints
+    in int32 range as ``I``, ``ARRAY_OF_FLOATS`` takes Python floats as ``E`` (float32, as the engine converts a list of doubles), an
+    undeclared or ``LIST`` property takes ``Q`` (ints) or ``R`` (floats). Anything else (another declared type, bools, strings, nested
+    lists, mixed ints and floats, an int past 64 bits, a NaN, an infinity or a subnormal float, which the JSON text cannot carry, more than
+    2**31 - 1 elements) returns None and the chunk goes the JSON way.
+    """
+    rows = (
+        values if present is None else [v if v is not None else _EMPTY for v in values]
+    )
+    n = len(rows)
+    decl = declared.get(name)
+    if decl not in (None, "LIST", "ARRAY_OF_INTEGERS", "ARRAY_OF_FLOATS"):
+        return None
+    counts = _np.fromiter(map(len, rows), dtype=_np.int64, count=n)
+    total = int(counts.sum())
+    if total > _INT32_MAX:
+        return None
+    if (
+        total == 0
+    ):  # only empty rows: the engine stores an empty list or array whatever the element type
+        kind = {"ARRAY_OF_INTEGERS": "I", "ARRAY_OF_FLOATS": "E"}.get(decl, "Q")
+        elements = None
+    else:
+        flat = list(itertools.chain.from_iterable(rows))
+        element_types = set(map(type, flat))
+        if len(element_types) != 1:
+            return None
+        (element,) = element_types
+        if element is int and decl in (None, "LIST", "ARRAY_OF_INTEGERS"):
+            try:
+                elements = _np.array(flat, dtype=_np.int64)
+            except OverflowError:
+                return None  # an integer beyond 64 bits
+            if decl == "ARRAY_OF_INTEGERS":
+                if int(elements.min()) < _INT32_MIN or int(elements.max()) > _INT32_MAX:
+                    return None  # the engine refuses such a value for the property: leave the error to the JSON path
+                kind, elements = "I", elements.astype(_np.int32)
+            else:
+                kind = "Q"
+        elif element is float and decl in (None, "LIST", "ARRAY_OF_FLOATS"):
+            elements = _np.array(flat, dtype=_np.float64)
+            if not _np.isfinite(elements).all():
+                return None
+            magnitude = _np.abs(elements)
+            if ((magnitude != 0) & (magnitude < _DOUBLE_MIN_NORMAL)).any():
+                return None  # a subnormal: the JSON text cannot carry it
+            if decl == "ARRAY_OF_FLOATS":
+                with _np.errstate(
+                    all="ignore"
+                ):  # a double beyond float32 becomes Infinity, as in the engine
+                    kind, elements = "E", elements.astype(_np.float32)
+            else:
+                kind = "R"
+        else:
+            return None
+    offsets = _np.zeros(n + 1, dtype=_np.int32)
+    _np.cumsum(counts, out=offsets[1:], dtype=_np.int32)
+    if elements is None:
+        return Packed(name, kind, 0, offsets, nulls=nulls)
+    elements = _np.ascontiguousarray(elements)
+    return Packed(
+        name,
+        kind,
+        0,
+        offsets,
+        aux=(elements.ctypes.data, elements.nbytes),
+        nulls=nulls,
+        keep=(elements,),
+    )
 
 
 def _arrow_column(name, arr, declared):
@@ -436,11 +519,12 @@ def _arrow_column(name, arr, declared):
     return None
 
 
-def pack(columns, declared, exact_nanos=False):
+def pack(columns, declared, exact_nanos=False, lists=False):
     """``(rows, [Packed])`` for a dict of name -> column, or None when any column cannot be laid out or the columns differ in length.
 
     A column is a numpy array (1-D ints, floats and bools, or a 2-D float32 matrix), a list or tuple of Python values of one type (None
-    allowed), a list of equal-length 1-D float32 arrays, or a ``pyarrow`` array.
+    allowed), a list of equal-length 1-D float32 arrays, or a ``pyarrow`` array. ``lists``: a list column whose values are lists of ints or
+    of floats (ragged or not) is carried too, as ``I Q E R`` (the ``insert_many`` route, where the image decodes them as the JSON text does).
     """
     items = list(
         columns.items()
@@ -454,14 +538,14 @@ def pack(columns, declared, exact_nanos=False):
         elif isinstance(values, _np.ndarray):
             if values.dtype.kind in "OUS":
                 col = (
-                    _list_column(name, values.tolist(), declared, exact_nanos)
+                    _list_column(name, values.tolist(), declared, exact_nanos, lists)
                     if values.ndim == 1
                     else None
                 )
             else:
                 col = _numpy_column(name, values, declared)
         elif isinstance(values, (list, tuple)) and values:
-            col = _list_column(name, values, declared, exact_nanos)
+            col = _list_column(name, values, declared, exact_nanos, lists)
         else:
             col = None  # a pandas Series, a generator, an empty list: the row path handles them
         if col is None:

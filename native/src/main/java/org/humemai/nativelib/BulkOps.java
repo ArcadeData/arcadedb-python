@@ -26,6 +26,7 @@ import java.nio.charset.StandardCharsets;
 import java.time.LocalDate;
 import java.time.LocalDateTime;
 import java.time.ZoneOffset;
+import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.HashSet;
 import java.util.List;
@@ -104,7 +105,11 @@ final class BulkOps {
    * f (float32 matrix, dim floats per row), s (UTF-8 string: int32 offsets[n+1] in the data slot, the bytes they index in the aux slot, as
    * an Arrow string array; offsets[0] need not be 0). The kinds that the JSON rows carry as tagged values (Json.decodeTag), read as the same
    * objects: T (int64 ticks since 1970-01-01T00:00:00 of the UTC wall clock, dim = ticks per second: 1, 1000, 10^6 or 10^9, read as a
-   * LocalDateTime), D (int32 days since the epoch, a LocalDate), n (a decimal as text in the string layout, a BigDecimal) and x (bytes in
+   * LocalDateTime), the ragged list kinds I Q E R (the data slot holds int32 offsets[n+1] counted in ELEMENTS, offsets[0] need not be 0, a
+   * null or empty row has offsets[i] == offsets[i+1]; the aux slot the elements they index, native-endian: I int32 stored as int[] (a property
+   * declared ARRAY_OF_INTEGERS), Q int64 stored as a List of Long, an Integer where it fits when "narrow" (what the JSON text of a list of
+   * integers parses to), E float32 stored as float[] (ARRAY_OF_FLOATS), R float64 stored as a List of Double; Python chooses the kind from the
+   * declared property type so that the engine stores what the JSON path stores), D (int32 days since the epoch, a LocalDate), n (a decimal as text in the string layout, a BigDecimal) and x (bytes in
    * the string layout, a byte[]), so a column of these is stored as the row path stores it. spec: per column six longs, [data address, data bytes, aux address, aux bytes, null
    * bitmap address, null bitmap bytes]; the bitmap is Arrow's (bit i of byte i/8, least significant first; 1 = present), an address of 0
    * means no nulls. A header with "narrow":true (insert_many) stores a whole number of a q column that fits an int as an Integer.
@@ -229,7 +234,7 @@ final class BulkOps {
     final boolean narrow = narrowIntegers && columnsCarriedByText(t, i);
     for (int c = 0; c < t.k; c++) {
       final Object v = t.cell(c, i);
-      doc.set(t.names[c], narrow && t.kinds[c] == 'q' ? narrowed(v) : v);
+      doc.set(t.names[c], narrow && t.kinds[c] == 'q' ? narrowed(v) : narrow && t.kinds[c] == 'Q' && v != null ? narrowedDeep(v) : v);
     }
   }
 
@@ -368,6 +373,7 @@ final class BulkOps {
     final long[] data; // addresses: a Word value cannot live in an array or be compared with null
     final long[] nulls; // 0 = no nulls
     final ByteBuffer[] blobs;
+    final long[] elems; // aux address of a ragged list column (kinds I Q E R)
     final byte[] scratch;
 
     @SuppressWarnings("unchecked")
@@ -391,6 +397,7 @@ final class BulkOps {
       data = new long[k];
       nulls = new long[k];
       blobs = new ByteBuffer[k];
+      elems = new long[k];
       int longest = 0;
       for (int c = 0; c < k; c++) {
         final List<Object> col = (List<Object>) cols.get(c);
@@ -414,7 +421,7 @@ final class BulkOps {
               throw new IllegalArgumentException("column '" + names[c] + "': a vector column needs a dimension above 0");
             yield 4L * n * dims[c];
           }
-          case 's', 'n', 'x' -> 4L * (n + 1L);
+          case 's', 'n', 'x', 'I', 'Q', 'E', 'R' -> 4L * (n + 1L);
           default -> throw new IllegalArgumentException("unknown column kind " + kinds[c]);
         };
         if (dataBytes < need || (need > 0 && dataAddr == 0))
@@ -424,6 +431,22 @@ final class BulkOps {
           if (nullBytes < (n + 7L) / 8)
             throw new IllegalArgumentException("column '" + names[c] + "' has a null bitmap of " + nullBytes + " bytes, " + (n + 7L) / 8 + " needed");
           nulls[c] = nullAddr;
+        }
+        if (isList(kinds[c])) {
+          final long width = kinds[c] == 'Q' || kinds[c] == 'R' ? 8L : 4L;
+          final Pointer offsets = WordFactory.pointer(data[c]);
+          int prev = offsets.readInt(WordFactory.signed(0));
+          if (prev < 0)
+            throw new IllegalArgumentException("column '" + names[c] + "': negative list offset");
+          for (int i = 1; i <= n; i++) {
+            final int off = offsets.readInt(WordFactory.signed(4L * i));
+            if (off < prev || width * off > auxBytes)
+              throw new IllegalArgumentException("column '" + names[c] + "': list offsets are not increasing within the " + auxBytes + " bytes of elements (row " + (i - 1) + ")");
+            prev = off;
+          }
+          if (auxBytes > 0 && auxAddr == 0)
+            throw new IllegalArgumentException("column '" + names[c] + "': the list elements are missing");
+          elems[c] = auxAddr;
         }
         if (kinds[c] == 's' || kinds[c] == 'n' || kinds[c] == 'x') {
           if (auxBytes < 0 || auxBytes > Integer.MAX_VALUE || (auxBytes > 0 && auxAddr == 0))
@@ -481,6 +504,8 @@ final class BulkOps {
           blobs[c].get(from, bytes, 0, bytes.length);
           return bytes;
         }
+        case 'I', 'Q', 'E', 'R':
+          return listValue(kinds[c], base, WordFactory.pointer(elems[c]), i);
         case 's': {
           final int from = base.readInt(WordFactory.signed(4L * i));
           final int len = base.readInt(WordFactory.signed(4L * (i + 1L))) - from;
@@ -498,6 +523,42 @@ final class BulkOps {
           return v;
         }
       }
+    }
+  }
+
+  private static boolean isList(final char kind) {
+    return kind == 'I' || kind == 'Q' || kind == 'E' || kind == 'R';
+  }
+
+  /** Row i of a ragged list column: offsets (int32, counted in elements) at {@code offsets}, the elements they index at {@code elems}. */
+  private static Object listValue(final char kind, final Pointer offsets, final Pointer elems, final int i) {
+    final int from = offsets.readInt(WordFactory.signed(4L * i));
+    final int len = offsets.readInt(WordFactory.signed(4L * (i + 1L))) - from;
+    switch (kind) {
+    case 'I': {
+      final int[] v = new int[len];
+      for (int j = 0; j < len; j++)
+        v[j] = elems.readInt(WordFactory.signed(4L * (from + (long) j)));
+      return v;
+    }
+    case 'E': {
+      final float[] v = new float[len];
+      for (int j = 0; j < len; j++)
+        v[j] = elems.readFloat(WordFactory.signed(4L * (from + (long) j)));
+      return v;
+    }
+    case 'Q': {
+      final List<Object> v = new ArrayList<>(len);
+      for (int j = 0; j < len; j++)
+        v.add(Long.valueOf(elems.readLong(WordFactory.signed(8L * (from + (long) j)))));
+      return v;
+    }
+    default: {
+      final List<Object> v = new ArrayList<>(len);
+      for (int j = 0; j < len; j++)
+        v.add(Double.valueOf(elems.readDouble(WordFactory.signed(8L * (from + (long) j)))));
+      return v;
+    }
     }
   }
 

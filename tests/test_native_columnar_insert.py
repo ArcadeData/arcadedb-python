@@ -656,14 +656,16 @@ def test_two_calls_each_read_the_schema_and_see_a_change_made_between_them(
     first = [{"id": i, "v": x[i].tolist()} for i in range(750)]
     second = [{"id": i, "w": x[i].tolist()} for i in range(750, 1_500)]
     temp_db.insert_many("Twice", first, commit_every=1_000)
-    assert len(schema_reads) == 1  # v is not declared: the chunk goes as JSON
-    assert spy.count(COLP) == 0 and spy.count(ROWS) == 1
+    assert (
+        len(schema_reads) == 1
+    )  # v is not declared: its lists cross as float64 lists (kind R)
+    assert spy.count(COLP) == 1 and spy.count(ROWS) == 0
     temp_db.command("sql", "CREATE PROPERTY Twice.w ARRAY_OF_FLOATS")
     temp_db.insert_many("Twice", second, commit_every=1_000)
     assert (
         len(schema_reads) == 2
     )  # a new call reads the schema again, and w is declared
-    assert spy.count(COLP) == 1 and spy.count(ROWS) == 1
+    assert spy.count(COLP) == 2 and spy.count(ROWS) == 0
     stored = {
         r["id"]: r for r in temp_db.query("sql", "SELECT id, v, w FROM Twice").to_list()
     }

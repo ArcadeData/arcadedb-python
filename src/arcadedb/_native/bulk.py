@@ -3,7 +3,9 @@ ints, floats and bools, lists of one value type (None is a null), strings (UTF-8
 vector columns, date-times, dates, decimals, bytes and Arrow arrays are laid out by :mod:`.columnar`; anything else (nested values,
 mixed-type columns, integers past 64 bits) returns None and the caller uses the per-row JSON path. The documents are built image-side as
 ``DocumentBatcher.insertColumns`` builds them on JPype; with ``parallel`` they are handed to the async writers instead of a transaction
-(``DocumentBatcher.insertColumnsParallel``). ``ARCADEDB_NATIVE_BULK=0`` turns the columnar path off.
+(``DocumentBatcher.insertColumnsParallel``). ``insert_many`` also sends lists of ints and floats (ragged or not, None allowed: the
+sparse-vector token and weight columns) as int32 offsets plus a buffer of their elements when the library has the decoder
+(``lib.COLP_LISTS``). ``ARCADEDB_NATIVE_BULK=0`` turns the columnar path off.
 """
 
 import os
@@ -93,7 +95,11 @@ def insert_rows_columnar(db, type_name, chunk, declared=None, narrow=False):
     columns = columnar.rows_to_columns(chunk)
     if columns is None:
         return False
-    packed = columnar.pack(columns, columnar.declared_for(db, type_name, declared))
+    packed = columnar.pack(
+        columns,
+        columnar.declared_for(db, type_name, declared),
+        lists=narrow and lib.COLP_LISTS,
+    )
     if packed is None:
         return False
     rows, cols = packed

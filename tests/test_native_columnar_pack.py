@@ -462,3 +462,112 @@ def test_declared_asks_again_while_the_schema_cannot_be_read():
 
 def test_declared_without_a_handle_or_types_answers_none():
     assert columnar.Declared().get("v") is None
+
+
+def _lists(col, dtype):
+    """The rows of a list column read back from its addresses: offsets (in elements) in the data buffer, the elements in the aux buffer."""
+    offsets = np.frombuffer(_bytes(col.data), dtype=np.int32)
+    elements = np.frombuffer(_bytes(col.aux), dtype=dtype)
+    return [elements[offsets[i] : offsets[i + 1]].tolist() for i in range(col.n)]
+
+
+def _pack_lists(columns, declared=None):
+    got = columnar.pack(columns, columnar.Declared(known=declared or {}), lists=True)
+    assert got is not None
+    rows, cols = got
+    return rows, {c.name: c for c in cols}
+
+
+def test_ragged_int_and_float_lists_cross_as_offsets_and_elements():
+    tokens = [[3, 1, 4], [], [1, 5], [9]]
+    weights = [[0.5, 1.5, 2.5], [], [3.5, 4.5], [5.5]]
+    rows, cols = _pack_lists({"tok": tokens, "w": weights})
+    assert rows == 4
+    assert (cols["tok"].kind, cols["w"].kind) == ("Q", "R")  # undeclared: Long, Double
+    assert _lists(cols["tok"], np.int64) == tokens
+    assert _lists(cols["w"], np.float64) == weights
+    assert np.frombuffer(_bytes(cols["tok"].data), dtype=np.int32).tolist() == [
+        0,
+        3,
+        3,
+        5,
+        6,
+    ]
+
+
+def test_declared_list_types_pick_the_narrow_kinds():
+    tokens = [[3, 1], [4]]
+    weights = [[0.25, 0.5], [0.75]]
+    _, cols = _pack_lists(
+        {"tok": tokens, "w": weights},
+        {"tok": "ARRAY_OF_INTEGERS", "w": "ARRAY_OF_FLOATS"},
+    )
+    assert (cols["tok"].kind, cols["w"].kind) == ("I", "E")
+    assert _lists(cols["tok"], np.int32) == tokens
+    assert _lists(cols["w"], np.float32) == weights
+    _, cols = _pack_lists({"tok": tokens, "w": weights}, {"tok": "LIST", "w": "LIST"})
+    assert (cols["tok"].kind, cols["w"].kind) == ("Q", "R")
+
+
+def test_none_rows_of_a_list_column_are_empty_with_a_null_bitmap():
+    _, cols = _pack_lists({"tok": [[1, 2], None, [], [3]]})
+    assert cols["tok"].kind == "Q"
+    assert _lists(cols["tok"], np.int64) == [[1, 2], [], [], [3]]
+    assert _present(cols["tok"]) == [True, False, True, True]
+
+
+def test_only_empty_lists_still_form_a_column_of_the_declared_kind():
+    _, cols = _pack_lists({"a": [[], []], "b": [[], None]}, {"a": "ARRAY_OF_FLOATS"})
+    assert (cols["a"].kind, cols["b"].kind) == ("E", "Q")
+    assert cols["a"].aux == (0, 0) and cols["a"].data[1] == 12
+    assert _present(cols["b"]) == [True, False]
+
+
+@pytest.mark.parametrize(
+    "values,declared",
+    [
+        ([[1, 2.5]], None),  # mixed ints and floats inside a row
+        ([[1], [2.5]], None),  # ints in one row, floats in another
+        ([[True]], None),  # bools
+        ([["a"]], None),  # strings
+        ([[[1]]], None),  # nested lists
+        ([[2**63]], None),  # beyond 64 bits
+        ([[2**31]], {"c": "ARRAY_OF_INTEGERS"}),  # beyond int32 for an int[] property
+        ([[1.5]], {"c": "ARRAY_OF_INTEGERS"}),  # floats for an int[] property
+        ([[1], [2, 3]], {"c": "ARRAY_OF_FLOATS"}),  # ragged ints for a float[] property
+        ([[1]], {"c": "STRING"}),  # another declared type
+        ([[float("nan")]], None),
+        ([[float("inf")]], None),
+        ([[5e-324]], None),  # subnormal: the JSON text cannot carry it
+        ([[np.int64(1)]], None),  # a numpy scalar
+        ([[1], (2,)], None),  # a tuple next to a list
+    ],
+)
+def test_lists_the_json_text_would_treat_differently_stay_on_the_json_path(
+    values, declared
+):
+    assert (
+        columnar.pack(
+            {"c": values}, columnar.Declared(known=declared or {}), lists=True
+        )
+        is None
+    )
+
+
+def test_lists_are_off_unless_the_caller_asks_for_them():
+    assert columnar.pack({"c": [[1, 2], [3]]}, NO_TYPES) is None
+    assert columnar.pack({"c": [[1, 2], [3]]}, NO_TYPES, lists=False) is None
+
+
+def test_equal_length_float_lists_for_a_float_array_still_form_a_vector_matrix():
+    _, cols = _pack_lists({"v": [[0.5, 1.5], [2.5, 3.5]]}, {"v": "ARRAY_OF_FLOATS"})
+    assert (cols["v"].kind, cols["v"].dim) == ("f", 2)
+    _, cols = _pack_lists({"v": [[0.5, 1.5], [2.5]]}, {"v": "ARRAY_OF_FLOATS"})
+    assert cols["v"].kind == "E"  # ragged: the list kind
+
+
+def test_the_date_kind_keeps_its_letter():
+    import datetime
+
+    _, cols = _pack_lists({"d": [datetime.date(2026, 1, 2)]})
+    assert cols["d"].kind == "D"

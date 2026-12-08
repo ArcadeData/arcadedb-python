@@ -78,6 +78,8 @@ if BACKEND != "native":
     collect_ignore.append("test_native_vertex_columnar.py")
     # a document or vertex load keeps its transient Python memory to one batch and a vector column is never turned into Python floats
     collect_ignore.append("test_native_columnar_memory.py")
+    # insert_many sends ragged lists of ints and floats as columns (kinds I Q E R, ARCADEDB_NATIVE_COLP_LISTS), observed on the native library
+    collect_ignore.append("test_native_columnar_lists.py")
     # the rows of an insert_many chunk with date-times, Decimals, bytes and numpy scalars are told apart by the entry points they cross
     collect_ignore.append("test_native_mixed_chunk.py")
     # the native build's ingest defaults (insert_many and graph_batch commit size), observed on the native library
