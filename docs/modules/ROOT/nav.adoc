@@ -14,6 +14,7 @@
 ** xref:how-to/durability.adoc[Durability settings]
 ** xref:how-to/key-value.adoc[Key-value storage with SQL]
 ** xref:how-to/graphs.adoc[Graphs: vertices, edges and traversal]
+** xref:how-to/server.adoc[The HTTP server and Studio]
 ** xref:how-to/async-executor.adoc[The async executor]
 ** xref:how-to/logs.adoc[Where the logs go]
 ** xref:how-to/bulk-loads.adoc[Bulk loads and commit size]
