@@ -1,0 +1,18 @@
+= The Java bridge
+:description: The Java classes of the JVM build that the Python code calls on its hot paths, the rules for writing them, and what a change to them needs.
+
+// Sources: CLAUDE.md of the repository, src/java/com/arcadedb/python/.
+
+JPype makes each call from Python into Java cost time. A Python loop that makes ten calls per record would spend most of its time at the boundary. The bridge is a set of Java classes in `src/java/com/arcadedb/python/` that do the loop in Java, so the Python code makes one call for a batch or for a read.
+
+The classes are named for what they do: `DbCalls` (a statement with named parameters in one crossing), `GraphCalls` (graph traversal and vector search results), `ReaderCalls` (the readers of records and rows), the batchers (`DocumentBatcher`, `RowBatcher`, `VertexBatcher`, `EdgeBatcher`, `ColumnBatcher`, `TimeSeriesBatcher`), the value helpers (`TypedRows`, `FloatVectors`, `StringColumn`, `TemporalColumn`, `RowAccess`), and the two that call back into Python (`PythonFunctions`, `PythonRecordEvents`). Python reaches them with `jpype.JClass("com.arcadedb.python.<Name>")`. A Python function falls back to plain JPype calls when the bridge jar is absent, so the package still works with a jar that was built without it.
+
+== Rules for the Java code
+
+* Follow the style of upstream ArcadeDB: performance and low GC pressure first (primitive arrays over lists of objects), imported class names instead of fully qualified ones, `final` where possible, and no braces around a single-statement `if`.
+* Use `com.arcadedb.serializer.json.JSONObject` and `JSONArray` for JSON.
+* Never submit work to `ForkJoinPool.commonPool()`.
+
+== Changing it
+
+The build compiles `src/java/com/arcadedb/python/*.java` into `arcadedb-python-bridge.jar`, so a change to a Java file needs a rebuild of the wheel. See xref:development/build.adoc[Building the wheels]. The native build has its own Java side and does not use this jar.

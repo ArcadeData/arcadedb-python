@@ -1,0 +1,86 @@
+= Graph algorithms and analytical views
+:description: Find the shortest and the cheapest path between two vertices with SQL, and build a Graph Analytical View (GAV) of a graph, read its status, and rebuild it, on both builds.
+
+// Sources: examples/20_graph_algorithms_route_planning.py and examples/21_graph_analytical_view_sql.py. The blocks are pinned by tests/test_docs_howto_pages.py. The algorithms and the view belong to the engine; see the main manual for the full list.
+
+You need this page if you ask path questions of a graph (the fewest hops, the cheapest route) or you want the engine to keep a compact in-memory copy of a graph for fast traversals. Both are SQL on both builds. The page uses the graph of xref:how-to/graphs.adoc[Graphs: vertices, edges and traversal], with a weight on each edge. The short version:
+
+* `shortestPath(from, to, direction, edgeType)` minimises the number of edges and ignores weights.
+* `dijkstra(from, to, weightProperty)` minimises the sum of an edge property and answers the record ids on the path.
+* `CREATE GRAPH ANALYTICAL VIEW` builds the view in the background. Poll `schema:graphAnalyticalViews` until its `status` is `READY`, and run `REBUILD GRAPH ANALYTICAL VIEW` after the graph changed under `UPDATE MODE OFF`.
+
+The blocks on this page run one after the other against one empty database. Every block assumes that `db` is an open database.
+
+== A weighted graph
+
+Four cities, two routes from `A` to `D`: through `B` (two edges of 5) and through `C` (two edges of 1):
+
+[source,python]
+----
+db.command("sql", "CREATE VERTEX TYPE City")
+db.command("sql", "CREATE PROPERTY City.code STRING")
+db.command("sql", "CREATE EDGE TYPE ROAD")
+db.command("sql", "CREATE PROPERTY ROAD.distance INTEGER")
+with db.transaction():
+    city = {code: db.new_vertex("City").set("code", code).save() for code in "ABCD"}
+    for source, target, distance in [("A", "B", 5), ("B", "D", 5), ("A", "C", 1), ("C", "D", 1)]:
+        city[source].new_edge("ROAD", city[target], distance=distance)
+----
+
+== The fewest hops and the cheapest path
+
+Both routes have two edges, so the fewest-hops answer does not say which is cheaper. `dijkstra()` answers record ids. Read the codes with `lookup_by_rid()`:
+
+[source,python]
+----
+start = "(SELECT FROM City WHERE code = 'A')"
+end = "(SELECT FROM City WHERE code = 'D')"
+hops = db.query("sql", f"SELECT shortestPath({start}, {end}, 'OUT', 'ROAD').code AS path").first().get("path")
+cheapest = db.query("sql", f"SELECT dijkstra({start}, {end}, 'distance') AS path").first().get("path")
+print(len(hops))
+print([db.lookup_by_rid(str(rid)).get("code") for rid in cheapest])
+----
+
+[source,text]
+----
+3
+['A', 'C', 'D']
+----
+
+== A Graph Analytical View
+
+A view keeps the named vertex and edge types, and the properties that you list, in memory in a compact form. `UPDATE MODE OFF` means that a change of the graph does not update it: the status turns `STALE`, and you rebuild it by hand. The first build runs in the background:
+
+[source,python]
+----
+import time
+
+db.command(
+    "sql",
+    "CREATE GRAPH ANALYTICAL VIEW roadNet VERTEX TYPES (City) EDGE TYPES (ROAD) "
+    "PROPERTIES (code) EDGE PROPERTIES (distance) UPDATE MODE OFF",
+)
+for _ in range(120):
+    view = db.query("sql", "SELECT FROM schema:graphAnalyticalViews WHERE name = ?", "roadNet").first()
+    if view.get("status") == "READY":
+        break
+    time.sleep(0.5)
+print(view.get("status"), view.get("nodeCount"), view.get("edgeCount"), view.get("updateMode"))
+----
+
+[source,text]
+----
+READY 4 4 OFF
+----
+
+`REBUILD GRAPH ANALYTICAL VIEW name` builds it again from the current graph:
+
+[source,python]
+----
+print(db.command("sql", "REBUILD GRAPH ANALYTICAL VIEW roadNet").to_list()[0]["status"])
+----
+
+[source,text]
+----
+READY
+----

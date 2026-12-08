@@ -1,0 +1,81 @@
+= Access methods: which call for which job
+:description: The ways to read and write a database from Python, and which one to pick: statements, record lookups by id and by key, record objects, the Schema API, and bulk calls.
+
+// Sources: src/arcadedb/core.py, results.py, graph.py and schema.py. The blocks are pinned by tests/test_docs_howto_pages.py.
+
+You need this page if you know that the package has more than one way to do a thing and you want to know which to use. The short version: use a statement for everything that a statement can say, and a record call when you hold an id or a key and want one record.
+
+[cols="2,3,3"]
+|===
+| Job | Call | Notes
+
+| Read rows
+| `db.query(language, statement, *parameters)`
+| `language` is `"sql"` or `"opencypher"`. A read only: a statement that changes data is refused (code `query_not_idempotent`).
+
+| Write, or run a schema statement
+| `db.command(language, statement, *parameters)`
+| A write outside a transaction commits on its own. Inside `with db.transaction():` it joins the transaction.
+
+| One record by its id
+| `db.lookup_by_rid("#1:0")`
+| Returns the record, a copy that you read.
+
+| One record by a unique key
+| `db.lookup_by_key(type, [properties], [values])`
+| Uses the unique index. See xref:how-to/key-value.adoc[Key-value storage with SQL].
+
+| One new record from Python
+| `db.new_document(type)` or `db.new_vertex(type)`, then `set()` and `save()`
+| See xref:how-to/values-and-records.adoc[Values and records].
+
+| Many records
+| `insert_many`, `insert_dataframe`, `graph_batch`
+| See xref:how-to/bulk-loads.adoc[Bulk loads and commit size] and xref:how-to/dataframes-and-columns.adoc[DataFrames, Arrow and columns].
+
+| Types, properties and indexes
+| `CREATE ...` statements, or `db.schema`
+| See xref:how-to/values-and-records.adoc[Values and records].
+|===
+
+The blocks on this page run one after the other against one empty database. Every block assumes that `db` is an open database.
+
+== Statements
+
+Parameters are positional (`?`) or named (`:name`, passed as a dict). Never build a statement from a string that a user typed; pass it as a parameter:
+
+[source,python]
+----
+db.command("sql", "CREATE DOCUMENT TYPE Item")
+db.command("sql", "CREATE PROPERTY Item.sku STRING")
+db.command("sql", "CREATE INDEX ON Item (sku) UNIQUE")
+with db.transaction():
+    db.command("sql", "INSERT INTO Item SET sku = ?, stock = ?", "pen", 4)
+    db.command("sql", "INSERT INTO Item SET sku = :sku, stock = :stock", {"sku": "ink", "stock": 9})
+print(db.query("sql", "SELECT sku, stock FROM Item WHERE stock > ? ORDER BY sku", 3).to_list())
+----
+
+[source,text]
+----
+[{'sku': 'ink', 'stock': 9}, {'sku': 'pen', 'stock': 4}]
+----
+
+== One record by key or by id
+
+A lookup returns the record or `None`. A record that you read is a copy. To change it, call `modify()`, `set()` and `save()` inside a transaction:
+
+[source,python]
+----
+record = db.lookup_by_key("Item", ["sku"], ["pen"])
+rid = record.get_rid()
+print(db.lookup_by_rid(rid).get("stock"))
+with db.transaction():
+    record.modify().set("stock", 3).save()
+print(db.lookup_by_key("Item", ["sku"], ["pen"]).get("stock"), db.lookup_by_key("Item", ["sku"], ["none"]))
+----
+
+[source,text]
+----
+4
+3 None
+----

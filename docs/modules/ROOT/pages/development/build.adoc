@@ -1,0 +1,29 @@
+= Building the wheels
+:description: How to build the JVM wheel and the native wheel from a checkout, where the jars and the version come from, and what the build writes.
+
+// Sources: CLAUDE.md of the repository, scripts/build.sh, scripts/Dockerfile.build, scripts/build-native.sh, native/wheel/README.md.
+
+Most contributors do not build a wheel: a pull request builds one in CI and runs the tests on it. Build one yourself when you change the Java bridge or the build.
+
+== The JVM wheel
+
+[source,bash]
+----
+./scripts/build.sh                                  # current platform, auto-detected
+./scripts/build.sh linux/amd64 3.12                 # Linux builds run in Docker (manylinux)
+./scripts/build.sh linux/amd64 3.12 /path/to/lib    # embed local ArcadeDB jars instead of the image's
+ARCADEDB_TAG=26.12.1-SNAPSHOT ./scripts/build.sh    # pin the arcadedata/arcadedb image (default: latest)
+----
+
+* Linux builds run `scripts/Dockerfile.build`. macOS and Windows run `scripts/build-native.sh` with a local JDK 25 or later (it needs `jlink`).
+* The jars come from the `arcadedata/arcadedb` Docker image, filtered by `scripts/jar_exclusions.txt` and staged by `scripts/stage_jars.sh`. The script pulls the image each time and removes jars of an earlier build.
+* The third argument may be a symlink, and so may any jar in it: the build follows both and stages real files.
+* The version of the wheel comes from `arcadedb-engine-<version>.jar` (`scripts/extract_version.py`): `26.11.1-SNAPSHOT` becomes `26.11.1.devN`. The `version = "0.0.0"` in `pyproject.toml` is a placeholder that the build overwrites.
+* `src/java/com/arcadedb/python/*.java` is compiled into `arcadedb-python-bridge.jar` during the build.
+* The output is `dist/*.whl`. `setup.py` exists only to give the wheel a platform tag.
+
+== The native wheel
+
+The native image is built from `native/` with GraalVM, and `native/wheel/build_wheel.py` packs the library and the Python files into the wheel. The workflow `test-native.yml` does this in CI, and it takes 5 to 30 minutes for each platform, so do not trigger it without need. The notes of the wheel are in `native/wheel/README.md`.
+
+To run the tests on a wheel, see xref:development/testing.adoc[Testing].
