@@ -10,7 +10,8 @@
 # the same (reproducible) or differ (a published wheel is one draw, as 404 argues). It is by hand and weekly only, never on a pull request:
 # two builds take two runners of the pool that the organisation shares with ArcadeData/arcadedb, about 10 minutes each in parallel.
 #
-# By hand: gh workflow run native-repro.yml -R ArcadeData/arcadedb-python [--ref <branch>] [-f engine=26.11.1]
+# By hand: gh workflow run native-repro.yml -R ArcadeData/arcadedb-python [--ref <branch>] [-f engine=26.11.1] [-f ni-extra=-H:NumberOfThreads=1]
+# (`ni-extra` adds native-image options to both builds: the way to ask which option, if any, makes the two libraries equal.)
 # The table is in the job summary and in the artifact `native-repro-table` (with the two fingerprints); the two libraries are kept for a day
 # (`native-repro-build-a`, `native-repro-build-b`) for a closer look with a binary diff.
 name: Native build reproducibility
@@ -22,6 +23,11 @@ on:
     inputs:
       engine:
         description: "Engine release the image links (Maven Central); empty = DEV_ENGINE of test-native.yml"
+        required: false
+        default: ""
+        type: string
+      ni-extra:
+        description: "Extra native-image options for both builds, appended to the leg's own (e.g. -H:NumberOfThreads=1 to ask whether one thread makes the build reproducible); empty = none"
         required: false
         default: ""
         type: string
@@ -60,9 +66,15 @@ jobs:
         id: leg
         env:
           INPUT_ENGINE: ${{ inputs.engine }}
+          INPUT_NI_EXTRA: ${{ inputs.ni-extra }}
         run: |
           set -euo pipefail
           python3 -I scripts/native_repro.py leg | tee -a "$GITHUB_ENV"
+          if [ -n "$INPUT_NI_EXTRA" ]; then
+            [[ "$INPUT_NI_EXTRA" =~ ^[-A-Za-z0-9_:=+.\ ]+$ ]] || { echo "::error::ni-extra has a character that is not allowed"; exit 1; }
+            leg_extra="$(sed -n 's/^NI_EXTRA=//p' "$GITHUB_ENV" | tail -n 1)"
+            echo "NI_EXTRA=${leg_extra:+$leg_extra }$INPUT_NI_EXTRA" | tee -a "$GITHUB_ENV" "$GITHUB_STEP_SUMMARY"
+          fi
           engine="${INPUT_ENGINE:-$(sed -n 's/^  DEV_ENGINE: "\([^"]*\)".*/\1/p' .github/workflows/test-native.yml)}"
           [[ "$engine" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]] || { echo "::error::engine '$engine' is not a release A.B.C"; exit 1; }
           echo "ENGINE=$engine" >> "$GITHUB_ENV"
