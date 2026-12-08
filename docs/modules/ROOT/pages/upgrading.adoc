@@ -41,6 +41,13 @@ See xref:how-to/errors.adoc[Errors: codes, hints and classes].
 
 Before, `{native-pkg-name}` wrote every character outside ASCII as a `\u` escape. Now it writes the character itself, as `{jvm-pkg-name}` does, and keeps an escape only for control characters, U+2028 and U+2029. The parsed values are the same. Only the text, and so its length, its bytes and a hash of it, differs from what `{native-pkg-name}` returned before.
 
+=== `{native-pkg-name}` writes an infinity and a `float32` array in `Result.to_json()` as the engine does
+
+Before, `{native-pkg-name}` wrote an infinite or NaN `DOUBLE` as the bare words `Infinity`, `-Infinity` and `NaN`, which are not valid JSON, and a `float32` array (`ARRAY_OF_FLOATS`) as the exact `float64` of each element (`0.10000000149011612`). Now it writes the engine's text, as `{jvm-pkg-name}` does: `null` for an infinity or a NaN in a projection row and inside a list or a map, no property at all in a record row, and the shortest `float32` text for each element of an array (`0.1`).
+
+* `json.loads` of the old text of an infinity worked only because Python accepts `Infinity`; the new text is valid JSON for every parser. A program that read the infinity back from `to_json()` must read it from `to_list()` or `to_json_list()`, which keep the value on both packages.
+* A program that compared the text of an array with `to_json_list()` must compare the numbers after `json.loads`, as `float32` values.
+
 === `{native-pkg-name}` stores a whole number from `insert_many` as `{jvm-pkg-name}` does
 
 Before, `{native-pkg-name}` stored every whole number that `insert_many` wrote as a `Long`. Now it stores an `Integer` when the number fits 32 bits, also inside a list or a dict, and a `Long` beyond that, as `{jvm-pkg-name}` does. A property that the type declares keeps its declared type, the values that Python reads back are the same, and records that are already stored do not change. Code that asks for the stored type, for example with the SQL method `type()`, can see `INTEGER` where it saw `LONG`. See xref:how-to/bulk-loads.adoc[Bulk loads and commit size].

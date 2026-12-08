@@ -1477,6 +1477,12 @@ class Result:
         JSON is not one encoding across row shapes, which is why
         ``to_json_list()`` does not delegate to it.
 
+        An infinity or a NaN is ``null`` in a projection row and inside a list or
+        a map, and the property is left out of a record row; a ``float[]``
+        property is written as the shortest text of each float32. The native
+        build writes the same text. ``to_list()`` and ``to_json_list()`` keep the
+        float value.
+
         Returns:
             JSON string representation
 

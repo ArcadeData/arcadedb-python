@@ -2,9 +2,11 @@
 
 import itertools
 import json
+import math
 import os
 import re
 import time as _time
+import uuid
 from collections import deque
 from datetime import date, datetime
 from typing import Any, Dict, Iterator, List, Optional
@@ -55,6 +57,55 @@ _KIND = {"v": "v", "e": "e", "d": "d"}
 
 def _json_u_escape(match) -> str:
     return "\\u%04x" % ord(match.group())
+
+
+def _float32_text(value: float) -> str:
+    """The text the engine's JSON writer gives a float32 (Java ``Float.toString``): the shortest digits that read back as the same float32,
+    plain decimal from 1e-3 up to 1e7 and ``d.dddE-n`` outside it; null for an infinity or a NaN, as the engine writes them. ``value`` is
+    the double that the float32 widens to."""
+    if value != value or value in (math.inf, -math.inf):
+        return "null"
+    if value == 0.0:
+        return "-0.0" if math.copysign(1.0, value) < 0 else "0.0"
+    size = abs(value)
+    # the float32 rounding interval around size: half an ulp each way, a quarter below a power of two
+    mantissa, exponent = math.frexp(size)
+    ulp = 2.0 ** (max(exponent, -125) - 24)
+    below = ulp / 4 if mantissa == 0.5 and exponent > -125 else ulp / 2
+    low, high = size - below, size + ulp / 2
+    tie = (
+        int(size / ulp) % 2 == 0
+    )  # a text exactly between two float32 reads as the one with the even significand
+    for digits in range(9):
+        text = "%.*e" % (digits, size)
+        parsed = float(text)
+        if low < parsed < high or (tie and parsed in (low, high)):
+            break
+    mantissa, exponent = text.split("e")
+    exponent = int(exponent)
+    digits = mantissa.replace(".", "")
+    if 1e-3 <= size < 1e7:
+        if exponent >= 0:
+            whole = digits[: exponent + 1].ljust(exponent + 1, "0")
+            fraction = digits[exponent + 1 :] or "0"
+        else:
+            whole = "0"
+            fraction = "0" * (-exponent - 1) + digits
+        body = whole + "." + fraction
+    else:
+        body = digits[0] + "." + (digits[1:] or "0") + "E" + str(exponent)
+    return "-" + body if value < 0 else body
+
+
+def _null_nonfinite(value):
+    """``value`` with every infinity and NaN inside a list or a map as None, which is how the engine's JSON writer writes one there."""
+    if type(value) is float:
+        return value if math.isfinite(value) else None
+    if type(value) is list:
+        return [_null_nonfinite(v) for v in value]
+    if type(value) is dict:
+        return {k: _null_nonfinite(v) for k, v in value.items()}
+    return value
 
 
 def _error(prefix: str, reply: dict) -> ArcadeDBError:
@@ -118,7 +169,8 @@ def _first_row(database, reply: dict):
     """
     rows = reply["rows"]
     if rows and reply["drained"] and not reply.get("rerr") and not database._closed:
-        return NativeResult(rows[0], reply["meta"][0], database)
+        vectors = {name: "f" for name in reply.get("fv", ())}
+        return NativeResult(rows[0], reply["meta"][0], database, vectors)
     return NativeResultSet(database, reply).first()
 
 
@@ -138,12 +190,14 @@ def _element_of(database, row):
 class NativeResult:
     """One row. Values are already Python types (datetime, Decimal, lists, dicts, RID text)."""
 
-    __slots__ = ("_props", "_meta", "_database")
+    __slots__ = ("_props", "_meta", "_database", "_vectors")
 
-    def __init__(self, props: Dict[str, Any], meta, database=None):
+    def __init__(self, props: Dict[str, Any], meta, database=None, vectors=None):
         self._props = props
         self._meta = meta or None
         self._database = database
+        # the properties that were float[] ("f") in the rows of this row's result: only to_json() needs it, to write them as float32
+        self._vectors = vectors
 
     def _check_open(self) -> None:
         database = self._database
@@ -203,6 +257,9 @@ class NativeResult:
         return dict(self._props)
 
     def to_json(self) -> str:
+        """The engine's JSON of the row, as ``arcadedb-jvm`` returns it: an infinity or a NaN is null in a projection row and in a list or a
+        map, and the property is left out of a record row; a ``float[]`` property is written as float32 text (``0.1``). ``to_list()`` and
+        ``to_json_list()`` keep the float value."""
         self._check_open()
         out = json_native(self._props)
         for key, value in self._props.items():
@@ -210,13 +267,39 @@ class NativeResult:
                 out[key] = (
                     value.toordinal() - _EPOCH_DAY_ORDINAL
                 )  # as the engine writes a DATE property: days since the epoch
-        if self._meta:
+        record = bool(self._meta)
+        vectors = self._vectors
+        raw = (
+            {}
+        )  # a placeholder in the dumped text -> the number list of a float[] property
+        engine = {}
+        for key, value in out.items():
+            if type(value) is float:
+                if not math.isfinite(value):
+                    if record:
+                        continue  # the engine leaves a non-finite property out of a record's JSON
+                    value = None
+            elif type(value) is list:
+                if vectors and vectors.get(key) == "f":
+                    token = "\u0000" + uuid.uuid4().hex + str(len(raw))
+                    raw[json.dumps(token)] = (
+                        "[" + ",".join(_float32_text(v) for v in value) + "]"
+                    )
+                    value = token
+                else:
+                    value = _null_nonfinite(value)
+            elif type(value) is dict:
+                value = _null_nonfinite(value)
+            engine[key] = value
+        out = engine
+        if record:
             rid, type_name, kind = self._meta
-            out = dict(out)
             out["@cat"] = kind
             out["@type"] = type_name
             out["@rid"] = rid
         text = json.dumps(out, default=str, separators=(",", ":"), ensure_ascii=False)
+        for placeholder, numbers in raw.items():
+            text = text.replace(placeholder, numbers)
         if text.isascii():
             return text
         return _JSON_TEXT_ESCAPED.sub(_json_u_escape, text)
@@ -464,7 +547,7 @@ class NativeResultSet:
             while True:
                 if self._buf:
                     props, meta = self._buf.popleft()
-                    return NativeResult(props, meta, self._database)
+                    return NativeResult(props, meta, self._database, self._vectors)
                 if not self._fill():
                     break
         if not self._closed:
@@ -796,7 +879,7 @@ class NativeResultSet:
         if buf and not self._closed and (database is None or not database._closed):
             # the usual point read: the first row is already here and the result is readable (what __next__ checks): take it and close
             props, meta = buf.popleft()
-            row = NativeResult(props, meta, database)
+            row = NativeResult(props, meta, database, self._vectors)
             self.close()
             return row
         try:

@@ -142,8 +142,8 @@ The API is the same. The runtime is not. These are the differences you can plan 
 | Available. See xref:installation.adoc#jvm-options[JVM options].
 
 | The text of `Result.to_json()`
-| In an SQL projection a `DATE` is a number of days and a `DATETIME` a number of epoch milliseconds, and a `DATETIME_MICROS` loses its microseconds in either SQL row. A `FLOAT` is the exact `float64` that it widens to.
-| In an SQL projection a `DATE` is a number of epoch milliseconds and a `DATETIME` is text in the date-time format of the schema, and a `DATETIME_MICROS` is text. A `FLOAT` is the shortest `float32` text.
+| In an SQL projection a `DATE` is a number of days and a `DATETIME` a number of epoch milliseconds, and a `DATETIME_MICROS` loses its microseconds in either SQL row. A scalar `FLOAT` is the exact `float64` that it widens to. A `float32` array and an infinity are written as on `{jvm-pkg-name}`.
+| In an SQL projection a `DATE` is a number of epoch milliseconds and a `DATETIME` is text in the date-time format of the schema, and a `DATETIME_MICROS` is text. A scalar `FLOAT` is the shortest `float32` text, and so is each element of a `float32` array.
 
 | A few API calls
 | None, except the Java-object calls above, which raise `NotOnNativeYet` (a `NotImplementedError`).
