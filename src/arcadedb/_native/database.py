@@ -9,6 +9,7 @@ import time as _time
 import uuid
 from collections import deque
 from datetime import date, datetime
+from decimal import Decimal
 from typing import Any, Dict, Iterator, List, Optional
 
 from .. import _columnar
@@ -95,6 +96,50 @@ def _float32_text(value: float) -> str:
     else:
         body = digits[0] + "." + (digits[1:] or "0") + "E" + str(exponent)
     return "-" + body if value < 0 else body
+
+
+def _double_text(value: float) -> str:
+    """The text the engine's JSON writer gives a finite double (Java ``Double.toString``): the shortest digits that read back as the same
+    double, plain decimal from 1e-3 up to 1e7 and ``d.dddE-n`` outside it. Python's ``repr`` has the same digits but switches to an
+    exponent at other sizes and writes ``1e-05``."""
+    if value == 0.0:
+        return "-0.0" if math.copysign(1.0, value) < 0 else "0.0"
+    if abs(value) == 5e-324:
+        return (
+            "-4.9E-324" if value < 0 else "4.9E-324"
+        )  # Double.MIN_VALUE: Java keeps two digits where repr has one
+    _, digit_tuple, exponent = Decimal(repr(abs(value))).as_tuple()
+    digits = "".join(map(str, digit_tuple)).rstrip("0") or "0"
+    point = len(digit_tuple) + exponent - 1  # the decimal exponent of the first digit
+    if 1e-3 <= abs(value) < 1e7:
+        if point >= 0:
+            whole = digits[: point + 1].ljust(point + 1, "0")
+            fraction = digits[point + 1 :] or "0"
+        else:
+            whole = "0"
+            fraction = "0" * (-point - 1) + digits
+        body = whole + "." + fraction
+    else:
+        body = digits[0] + "." + (digits[1:] or "0") + "E" + str(point)
+    return "-" + body if value < 0 else body
+
+
+def _tokenize_doubles(value, raw: dict):
+    """``value`` with each finite double whose Java text differs from the text ``json.dumps`` writes replaced by a placeholder string;
+    ``raw`` maps the dumped placeholder to the Java text."""
+    if type(value) is float:
+        if math.isfinite(value):
+            text = _double_text(value)
+            if text != repr(value):
+                token = "\u0000" + uuid.uuid4().hex + str(len(raw))
+                raw[json.dumps(token)] = text
+                return token
+        return value
+    if type(value) is list:
+        return [_tokenize_doubles(v, raw) for v in value]
+    if type(value) is dict:
+        return {k: _tokenize_doubles(v, raw) for k, v in value.items()}
+    return value
 
 
 def _null_nonfinite(value):
@@ -290,7 +335,7 @@ class NativeResult:
                     value = _null_nonfinite(value)
             elif type(value) is dict:
                 value = _null_nonfinite(value)
-            engine[key] = value
+            engine[key] = _tokenize_doubles(value, raw)
         out = engine
         if record:
             rid, type_name, kind = self._meta
