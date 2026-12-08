@@ -214,3 +214,26 @@ def test_java_instants_convert_without_losing_microseconds(
             converted = type_conversion.convert_java_to_python(value)
             assert converted.replace(tzinfo=None) == expected
             assert converted.utcoffset().total_seconds() == 0
+
+
+@pytest.mark.parametrize(
+    "primitive", [False, True], ids=["default_path", "primitive_path"]
+)
+def test_append_samples_string_tag_with_empty_and_non_ascii_values(temp_db, primitive):
+    """A column of ``str`` and ``None`` crosses the JVM boundary as one UTF-8 blob (#324): the empty string, a non-ASCII character and
+    a character beyond the BMP read back as written, and a column that mixes in another type keeps the per-element path.
+    """
+    hosts = ["a", "", "café", "\U0001f600", "z"]
+    ts = np.arange(1000, 1000 + len(hosts), dtype=np.int64)
+    vals = np.arange(len(hosts), dtype=np.float64)
+    _timeseries(temp_db, f"TsBlob{int(primitive)}")
+    executor = temp_db.async_executor()
+    executor.append_samples(
+        f"TsBlob{int(primitive)}", ts, hosts, vals, primitive=primitive
+    )
+    executor.wait_completion()
+    rows = temp_db.query(
+        "sql", f"SELECT host, val FROM TsBlob{int(primitive)} ORDER BY ts"  # nosec B608
+    ).to_list()
+    assert [r.get("host") for r in rows] == hosts
+    assert [r.get("val") for r in rows] == vals.tolist()

@@ -53,6 +53,20 @@ public final class TimeSeriesBatcher {
       batch.setString(row, columnIndex, values[row]);
   }
 
+  /** A string column that crossed as one UTF-8 blob (see StringColumn): the Strings are decoded here, one per row, null for a null row. */
+  public static void setStringColumn(final TimeSeriesBatch batch, final int columnIndex, final StringColumn values) {
+    for (int row = 0; row < values.rows(); row++)
+      batch.setString(row, columnIndex, values.get(row));
+  }
+
+  /** The same column as an Object[] for the engine's boxed appendSamples path. */
+  public static Object[] objects(final StringColumn values) {
+    final Object[] out = new Object[values.rows()];
+    for (int row = 0; row < out.length; row++)
+      out[row] = values.get(row);
+    return out;
+  }
+
   /**
    * Fallback for a column whose Python values are not a single primitive kind (mixed types, or a
    * declared type the batch stores as text). Values arrive already converted to Java objects.
