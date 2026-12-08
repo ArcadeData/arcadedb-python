@@ -636,6 +636,8 @@ class AsyncExecutor:
         numeric sample (ArcadeDB #5474). It needs an engine that ships that
         API; the default stays on the Object[] path.
         """
+        from .core import _string_column
+
         if primitive:
             return self._append_samples_primitive(type_name, timestamps, *column_values)
         try:
@@ -675,7 +677,16 @@ class AsyncExecutor:
                     )
                 columns_java.append(col)
             else:
-                columns_java.append(JObjectArray(_convert_column(values)))
+                blob = _string_column(values)
+                if blob is not None:
+                    # a column of str and None crosses as one UTF-8 blob plus int32 offsets, not one conversion per row (#324)
+                    columns_java.append(
+                        jpype.JClass("com.arcadedb.python.TimeSeriesBatcher").objects(
+                            blob
+                        )
+                    )
+                else:
+                    columns_java.append(JObjectArray(_convert_column(values)))
         self._java_async.appendSamples(type_name, timestamps_java, *columns_java)
 
     def _append_samples_primitive(
@@ -691,6 +702,8 @@ class AsyncExecutor:
         would cost one JNI call per value, which is worse than the boxing this
         replaces, so the per-row loop lives in TimeSeriesBatcher.
         """
+        from .core import _string_column
+
         try:
             import numpy as _np
         except ImportError:
@@ -751,6 +764,9 @@ class AsyncExecutor:
                         _np.ascontiguousarray(values, dtype=_np.int64)
                     ),
                 )
+            elif (blob := _string_column(values)) is not None:
+                # a column of str and None: one UTF-8 blob plus int32 offsets across the boundary (#324)
+                batcher.setStringColumn(batch, index, blob)
             elif len(values) > 0 and all(isinstance(v, str) for v in values):
                 batcher.setStringColumn(
                     batch, index, jpype.JArray(jpype.JString)(list(values))
