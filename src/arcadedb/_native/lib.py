@@ -44,6 +44,10 @@ GB_BIN = os.environ.get("ARCADEDB_NATIVE_GB_BIN", "1") != "0"
 # ARCADEDB_NATIVE_GB_COLP: the rows of a GraphBatch create_vertices chunk cross as columns by address (arcadedb_n_gb_colp, the layout of
 # arcadedb_n_insert_colp) and the RIDs come back in an int64 buffer, not as JSON text both ways; a chunk the columns cannot carry keeps the JSON route
 GB_COLP = os.environ.get("ARCADEDB_NATIVE_GB_COLP", "1") != "0"
+# ARCADEDB_NATIVE_COLP_LISTS: insert_many sends ragged lists of ints and floats (the sparse-vector token and weight columns) in
+# arcadedb_n_insert_colp as int32 offsets plus one buffer of elements (kinds I Q E R), not inside the JSON text of the chunk; 0 keeps them on
+# the JSON path, as does a library without arcadedb_n_colp_lists, so one wheel can run both arms of a measurement
+COLP_LISTS = os.environ.get("ARCADEDB_NATIVE_COLP_LISTS", "1") != "0"
 # ARCADEDB_NATIVE_GB_COLP_MIN_ROWS: a create_vertices chunk of fewer rows than this takes the JSON route of 26.11.1.post3, whatever the columns could carry (0: no floor).
 # The columnar entry has a fixed cost (a header, the column specs, the buffers) that a handful of rows does not repay: the laptop A/B of this change measured a single row
 # 1.63 times slower than post3 and a batch of 100 rows faster. An untimed micro of create_vertices calls in one open graph batch (this change against post3, native, cores 14 and 15)
@@ -271,6 +275,7 @@ def _load():
             "arcadedb_n_gb": [P, L, S, S],
             "arcadedb_n_gb_bin": [P, L, S, S, S, L],
             "arcadedb_n_gb_colp": [P, L, S, S, P, N, P, L],
+            "arcadedb_n_colp_lists": [P],
             "arcadedb_n_async": [P, L, S, S],
             "arcadedb_n_async_bin": [P, L, S, S, P, N],
             "arcadedb_n_vindex": [P, L, S, S],
@@ -306,7 +311,7 @@ def _load():
                 )
                 else ctypes.c_longlong if name in returns_long else ctypes.c_void_p
             )
-        global BINARY_PARAMS, CMD_PATH, CLOSE_BATCH, INSERT_ROWS, EXEC_MANY, NEXT_BIN, GB_BIN, GB_COLP, TS_BIN, VINDEX_BIN
+        global BINARY_PARAMS, CMD_PATH, CLOSE_BATCH, INSERT_ROWS, EXEC_MANY, NEXT_BIN, GB_BIN, GB_COLP, TS_BIN, VINDEX_BIN, COLP_LISTS
         if not hasattr(
             lib, "arcadedb_n_exec_bin"
         ):  # a library built before the binary path
@@ -331,6 +336,10 @@ def _load():
             lib, "arcadedb_n_gb_colp"
         ):  # a library built before the columnar vertex load of GraphBatch
             GB_COLP = False
+        if not hasattr(
+            lib, "arcadedb_n_colp_lists"
+        ):  # a library built before the ragged list kinds of arcadedb_n_insert_colp
+            COLP_LISTS = False
         if not hasattr(
             lib, "arcadedb_n_async_bin"
         ):  # a library built before the address table of append_samples
