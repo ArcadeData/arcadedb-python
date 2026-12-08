@@ -330,6 +330,8 @@ def test_every_page_with_python_blocks_has_a_test():
         relative = page.relative_to(PAGES).as_posix()
         if "[source,python" not in page.read_text(encoding="utf-8"):
             continue
+        if relative.startswith("reference/"):
+            continue  # generated from the docstrings (scripts/gen_api_reference.py): its listings are signatures, not examples to run
         # a test file names the page as the last part of its path, or the page is one of PAGE_BLOCKS of this file
         if relative in PAGE_BLOCKS:
             continue
