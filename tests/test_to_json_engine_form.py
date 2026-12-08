@@ -147,3 +147,25 @@ def test_a_float32_vector_of_768_values_reads_back_as_the_same_float32(temp_db):
     assert all(
         len(repr(v).replace("-", "").replace(".", "").lstrip("0")) <= 10 for v in parsed
     )
+
+
+def test_a_double_is_written_in_javas_form_with_an_exponent_outside_1e_3_to_1e7(db):
+    """Java's ``Double.toString``: ``1.0E-5``, not Python's ``1e-05``; plain decimal from 1e-3 up to (not including) 1e7 (#600)."""
+    with db.transaction():
+        db.command(
+            "sql",
+            "INSERT INTO T SET n = 5, a = ?, b = ?, c = ?, d = ?, e = ?, l = ?, m = ?",
+            1e-5,
+            1e7,
+            0.0001,
+            9999999.0,
+            -2.5e-4,
+            [1e-5, 1.5],
+            {"k": 1e22},
+        )
+    assert _texts(db, "SELECT a, b, c, d, e FROM T WHERE n = 5") == [
+        '{"a":1.0E-5,"b":1.0E7,"c":1.0E-4,"d":9999999.0,"e":-2.5E-4}'
+    ]
+    assert _texts(db, "SELECT l, m FROM T WHERE n = 5") == [
+        '{"l":[1.0E-5,1.5],"m":{"k":1.0E22}}'
+    ]
