@@ -282,7 +282,7 @@ def test_lookup_by_key_is_unchanged(temp_db):
 
 
 def test_a_point_read_takes_the_short_path_and_other_calls_do_not(temp_db, monkeypatch):
-    db = _vectors_db(temp_db, 20)
+    db = _vectors_db(temp_db, 10)
     calls = []
     real_exec_query, real_call_bin = lib.exec_query, lib.call_bin
     monkeypatch.setattr(

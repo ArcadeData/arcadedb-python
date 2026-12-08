@@ -48,7 +48,7 @@ _RID_RE = re.compile(r"#?-?\d+:-?\d+")
 # for a control character and for U+2028 and U+2029. json.dumps(ensure_ascii=False) leaves those two as they are, and a lone
 # surrogate too, which has no UTF-8 form, so these three kinds are escaped after it.
 _JSON_TEXT_ESCAPED = re.compile(r"[\u2028\u2029\ud800-\udfff]")
-_FIRST_BATCH = 256
+_FIRST_BATCH = 16  # small: first() and one() on a long result pay only for these rows; the rest comes 2048 at a time (#381)
 _EPOCH_DAY_ORDINAL = date(1970, 1, 1).toordinal()
 _NEXT_BATCH = 2048
 _EAGER = 8  # a flag of _exec that never reaches the library: the statement's first rows come back in its own reply

@@ -245,10 +245,10 @@ def test_count_of_a_command_cursor_is_one_foreign_call(db, foreign):
 
 
 def test_count_of_a_result_the_first_reply_holds_in_full_makes_no_crossing(db, foreign):
-    rs = db.query("sql", "SELECT id FROM R LIMIT 200")
+    rs = db.query("sql", f"SELECT id FROM R LIMIT {database._FIRST_BATCH - 1}")
     assert not rs._more
     foreign.reset()
-    assert rs.count() == 200
+    assert rs.count() == database._FIRST_BATCH - 1
     assert foreign.names == []
 
 
