@@ -109,7 +109,7 @@ By hand, against a wheel you built or downloaded: `uv run --no-project --python 
 
 `scripts/native_repro.py` reads what each build leaves: the sha256 and size of the library, every section size (`readelf -S`), and what `native-image` states about the build (reachable types, fields and methods, compilation units, the code area and the image heap with its object count). The table is in the job summary and in the artifact `native-repro-table`, and the two libraries are kept for a day (`native-repro-build-a` and `native-repro-build-b`) for a byte diff. A build is reproducible when the two sha256 agree. The job is green when both builds ran: the answer is the data, and the table marks every figure that differs. `native_repro.py compare --strict` exits 1 on a difference, for the day that GraalVM CE has an option that makes the build reproducible (oracle/graal#291 is still open).
 
-By hand: `gh workflow run native-repro.yml -R ArcadeData/arcadedb-python [--ref <branch>] [-f engine=26.11.1]`. The engine is `DEV_ENGINE` of `test-native.yml` unless the input names a release.
+By hand: `gh workflow run native-repro.yml -R ArcadeData/arcadedb-python [--ref <branch>] [-f engine=26.11.1] [-f ni-extra=-H:NumberOfThreads=1]`. The engine is `DEV_ENGINE` of `test-native.yml` unless the input names a release. The input `ni-extra` adds `native-image` options to both builds (letters, digits and `-_:=+.` and spaces only), to ask whether an option makes the two libraries equal.
 
 == One wheel for each platform
 
