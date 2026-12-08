@@ -47,6 +47,9 @@ STAYS_UNKNOWN = {
     + "TransactionOutcomeUnknownException": _TRANSACTION
     + " (check what landed: no retry)",
     "com.arcadedb.network.binary.ReplicatedEntryTooLargeException": _TRANSACTION,
+    E
+    + "LeaderNotAvailableException": _CLUSTER
+    + " (a follower found no leader: the wheel is single-node)",
     "com.arcadedb.server.http.HttpSessionException": _WIRE,
     "com.arcadedb.server.http.HttpSessionEndedException": _WIRE,
     "com.arcadedb.remote.RemoteIntermediaryRefusalException": _CLUSTER
