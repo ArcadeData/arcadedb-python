@@ -45,6 +45,8 @@ Before, `{native-pkg-name}` wrote every character outside ASCII as a `\u` escape
 
 Before, `{native-pkg-name}` wrote an infinite or NaN `DOUBLE` as the bare words `Infinity`, `-Infinity` and `NaN`, which are not valid JSON, and a `float32` array (`ARRAY_OF_FLOATS`) as the exact `float64` of each element (`0.10000000149011612`). Now it writes the engine's text, as `{jvm-pkg-name}` does: `null` for an infinity or a NaN in a projection row and inside a list or a map, no property at all in a record row, and the shortest `float32` text for each element of an array (`0.1`).
 
+The same holds for a `FLOAT` property and for a `float32` array inside a list or a map: `0.1`, not `0.10000000149011612`.
+
 * `json.loads` of the old text of an infinity worked only because Python accepts `Infinity`; the new text is valid JSON for every parser. A program that read the infinity back from `to_json()` must read it from `to_list()` or `to_json_list()`, which keep the value on both packages.
 * A program that compared the text of an array with `to_json_list()` must compare the numbers after `json.loads`, as `float32` values.
 

@@ -45,6 +45,7 @@ def db(temp_db):
     temp_db.command("sql", "CREATE DOCUMENT TYPE T")
     temp_db.command("sql", "CREATE PROPERTY T.x DOUBLE")
     temp_db.command("sql", "CREATE PROPERTY T.v ARRAY_OF_FLOATS")
+    temp_db.command("sql", "CREATE PROPERTY T.f FLOAT")
     with temp_db.transaction():
         temp_db.command("sql", "INSERT INTO T SET n = 0, x = ?", INF)
         temp_db.command("sql", "INSERT INTO T SET n = 1, x = ?", -INF)
@@ -59,6 +60,7 @@ def db(temp_db):
         temp_db.command(
             "sql", "INSERT INTO T SET n = 4, v = ?", np.array(VECTOR, dtype=np.float32)
         )
+        temp_db.command("sql", "INSERT INTO T SET n = 6, f = ?", 0.1)
     return temp_db
 
 
@@ -169,3 +171,21 @@ def test_a_double_is_written_in_javas_form_with_an_exponent_outside_1e_3_to_1e7(
     assert _texts(db, "SELECT l, m FROM T WHERE n = 5") == [
         '{"l":[1.0E-5,1.5],"m":{"k":1.0E22}}'
     ]
+
+
+def test_a_float_property_is_written_as_float32_text(db):
+    """A ``FLOAT`` property: ``0.1``, not the widened double ``0.10000000149011612`` (#600). ``to_list()`` keeps the widened value."""
+    assert _texts(db, "SELECT f FROM T WHERE n = 6") == ['{"f":0.1}']
+    record = _texts(db, "SELECT FROM T WHERE n = 6")[0]
+    assert record.startswith('{"n":6,"f":0.1,"@cat":"d"')
+    row = db.query("sql", "SELECT f FROM T WHERE n = 6").to_list()[0]
+    assert row["f"] == float(np.float32(0.1))
+
+
+def test_a_float32_vector_inside_a_list_is_the_shortest_float32_text(db):
+    """A ``float[]`` nested in a list: the same text as a top-level one (#600)."""
+    assert _texts(db, "SELECT [v] AS l FROM T WHERE n = 4") == [
+        '{"l":[' + VECTOR_TEXT + "]}"
+    ]
+    rows = db.query("sql", "SELECT [v] AS l FROM T WHERE n = 4").to_list()
+    assert list(rows[0]["l"][0]) == [float(np.float32(v)) for v in VECTOR]
