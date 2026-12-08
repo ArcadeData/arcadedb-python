@@ -9,10 +9,14 @@ on:
     branches: [main]
     paths:
       - "docs/**"
+      - "src/arcadedb/**"
+      - "scripts/gen_api_reference.py"
       - ".github/workflows/docs.yml"
   pull_request:
     paths:
       - "docs/**"
+      - "src/arcadedb/**"
+      - "scripts/gen_api_reference.py"
       - ".github/workflows/docs.yml"
   workflow_dispatch:
 
@@ -28,6 +32,10 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+
+      - name: The API reference matches the docstrings
+        # docs/modules/ROOT/pages/reference/ is generated from src/arcadedb by scripts/gen_api_reference.py (#568); run it without --check to refresh.
+        run: python3 -I scripts/gen_api_reference.py --check
 
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
