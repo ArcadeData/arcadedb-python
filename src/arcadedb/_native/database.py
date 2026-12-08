@@ -153,6 +153,47 @@ def _null_nonfinite(value):
     return value
 
 
+class _HintedRow(dict):
+    """A row whose reply named float32 values: ``f32`` is the set of paths (tuples of property names and list indexes) of a ``FLOAT``
+    property, or of a ``float[]`` inside a map or a list. Only ``to_json()`` reads it: a JSON number does not tell a float32 from a
+    double. A plain ``dict`` copy (``to_dict()``) drops it."""
+
+    __slots__ = ("f32",)
+
+
+def _hint_rows(reply: dict) -> None:
+    """Attach the ``fh`` hints of a reply (one entry per row: 0, or the list of paths) to its rows."""
+    hints = reply.get("fh")
+    if hints:
+        rows = reply["rows"]
+        for index, paths in enumerate(hints):
+            if paths:
+                row = _HintedRow(rows[index])
+                row.f32 = {tuple(path) for path in paths}
+                rows[index] = row
+
+
+def _f32_tokens(value, path: tuple, targets: set, raw: dict):
+    """``value`` with each float32 named in ``targets`` (a finite ``FLOAT``, or a whole ``float[]``) replaced by a placeholder string;
+    ``raw`` maps the dumped placeholder to the float32 text (Java ``Float.toString``).
+    """
+    if path in targets:
+        if type(value) is float and math.isfinite(value):
+            text = _float32_text(value)
+        elif type(value) is list:
+            text = "[" + ",".join(_float32_text(v) for v in value) + "]"
+        else:
+            return value
+        token = "\u0000" + uuid.uuid4().hex + str(len(raw))
+        raw[json.dumps(token)] = text
+        return token
+    if type(value) is list:
+        return [_f32_tokens(v, path + (i,), targets, raw) for i, v in enumerate(value)]
+    if type(value) is dict:
+        return {k: _f32_tokens(v, path + (k,), targets, raw) for k, v in value.items()}
+    return value
+
+
 def _error(prefix: str, reply: dict) -> ArcadeDBError:
     """The ArcadeDBError for a failed reply, worded like the JPype path (``prefix: java.class: message``)."""
     chain = reply.get("chain") or []
@@ -214,6 +255,7 @@ def _first_row(database, reply: dict):
     """
     rows = reply["rows"]
     if rows and reply["drained"] and not reply.get("rerr") and not database._closed:
+        _hint_rows(reply)
         vectors = {name: "f" for name in reply.get("fv", ())}
         return NativeResult(rows[0], reply["meta"][0], database, vectors)
     return NativeResultSet(database, reply).first()
@@ -235,7 +277,7 @@ def _element_of(database, row):
 class NativeResult:
     """One row. Values are already Python types (datetime, Decimal, lists, dicts, RID text)."""
 
-    __slots__ = ("_props", "_meta", "_database", "_vectors")
+    __slots__ = ("_props", "_meta", "_database", "_vectors", "_f32")
 
     def __init__(self, props: Dict[str, Any], meta, database=None, vectors=None):
         self._props = props
@@ -243,6 +285,11 @@ class NativeResult:
         self._database = database
         # the properties that were float[] ("f") in the rows of this row's result: only to_json() needs it, to write them as float32
         self._vectors = vectors
+        # the paths of the float32 values the reply named (``_HintedRow``), kept apart so that the row is a plain dict
+        self._f32 = None
+        if type(props) is _HintedRow:
+            self._f32 = props.f32
+            self._props = dict(props)
 
     def _check_open(self) -> None:
         database = self._database
@@ -303,7 +350,7 @@ class NativeResult:
 
     def to_json(self) -> str:
         """The engine's JSON of the row, as ``arcadedb-jvm`` returns it: an infinity or a NaN is null in a projection row and in a list or a
-        map, and the property is left out of a record row; a ``float[]`` property is written as float32 text (``0.1``). ``to_list()`` and
+        map, and the property is left out of a record row; a ``FLOAT`` property and a ``float[]`` are written as float32 text (``0.1``). ``to_list()`` and
         ``to_json_list()`` keep the float value."""
         self._check_open()
         out = json_native(self._props)
@@ -318,7 +365,10 @@ class NativeResult:
             {}
         )  # a placeholder in the dumped text -> the number list of a float[] property
         engine = {}
+        f32 = self._f32
         for key, value in out.items():
+            if f32:
+                value = _f32_tokens(value, (key,), f32, raw)
             if type(value) is float:
                 if not math.isfinite(value):
                     if record:
@@ -383,6 +433,7 @@ class NativeResultSet:
         # JSON-native; to_json_list walks the rows only then. True is the safe answer for a caller that does not know
         self._tagged = tagged
         self._rs = reply["rs"]
+        _hint_rows(reply)
         self._buf = deque(zip(reply["rows"], reply["meta"]))
         self._more = not reply["drained"]
         # the properties that were float[] ("f") or double[] ("d") in the rows read so far: a JSON row cannot tell them from a list of
@@ -470,6 +521,7 @@ class NativeResultSet:
             raise ArcadeDBError(
                 f"Reading the result set failed: {reply.get('cls')}: {reply.get('error')}"
             )
+        _hint_rows(reply)
         if into is not None and not self._buf:
             batch = reply["rows"]
             into.extend(batch)

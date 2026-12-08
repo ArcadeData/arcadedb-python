@@ -82,6 +82,8 @@ final class NativeCodec {
 
   static boolean appendBatch(final StringBuilder sb, final ResultSet rs, final int max) {
     final StringBuilder meta = new StringBuilder("[");
+    final StringBuilder floatPaths = new StringBuilder("[");
+    boolean anyFloatPath = false;
     final VecHints hints = new VecHints();
     sb.append("\"rows\":[");
     int n = 0;
@@ -96,15 +98,19 @@ final class NativeCodec {
         final Result row = rs.next();
         final int rowStart = sb.length();
         final int metaStart = meta.length();
+        final int pathsStart = floatPaths.length();
         try {
           if (n > 0) {
             sb.append(',');
             meta.append(',');
+            floatPaths.append(',');
           }
           appendRow(sb, meta, row, hints);
+          anyFloatPath |= appendFloatPaths(floatPaths, row);
         } catch (final Throwable t) {
           sb.setLength(rowStart);
           meta.setLength(metaStart);
+          floatPaths.setLength(pathsStart);
           throw t;
         }
         n++;
@@ -121,7 +127,67 @@ final class NativeCodec {
     if (readError != null)
       sb.append(",\"rerr\":").append(readError);
     hints.appendTo(sb);
+    if (anyFloatPath)
+      sb.append(",\"fh\":").append(floatPaths).append(']');
     return drained;
+  }
+
+  /**
+   * Appends the entry of one row of {@code "fh"}: 0, or the list of paths of the float32 values the JSON of the row cannot tell from
+   * doubles: a {@code Float} property, and a {@code float[]} inside a map or a list (a top-level {@code float[]} is named in
+   * {@code "fv"}). A path is the property name, then a map key or a list index for each level. Returns whether the row has one.
+   */
+  private static boolean appendFloatPaths(final StringBuilder out, final Result row) {
+    final int start = out.length();
+    out.append('[');
+    final int[] count = { 0 };
+    final StringBuilder path = new StringBuilder();
+    for (final String name : row.getPropertyNames()) {
+      path.setLength(0);
+      quote(path, name);
+      collectFloatPaths(out, path, row.getProperty(name), true, count);
+    }
+    if (count[0] == 0) {
+      out.setLength(start);
+      out.append('0');
+      return false;
+    }
+    out.append(']');
+    return true;
+  }
+
+  private static void collectFloatPaths(final StringBuilder out, final StringBuilder path, final Object value, final boolean top,
+      final int[] count) {
+    if (value instanceof Float || (!top && value instanceof float[])) {
+      if (count[0]++ > 0)
+        out.append(',');
+      out.append('[').append(path).append(']');
+    } else if (value instanceof Map<?, ?> map) {
+      for (final Map.Entry<?, ?> entry : map.entrySet()) {
+        if (!(entry.getKey() instanceof String key))
+          continue;
+        final int mark = path.length();
+        path.append(',');
+        quote(path, key);
+        collectFloatPaths(out, path, entry.getValue(), false, count);
+        path.setLength(mark);
+      }
+    } else if (value instanceof Collection<?> collection && !(value instanceof Set)) {
+      int index = 0;
+      for (final Object element : collection) {
+        final int mark = path.length();
+        path.append(',').append(index++);
+        collectFloatPaths(out, path, element, false, count);
+        path.setLength(mark);
+      }
+    } else if (value instanceof Object[] array) {
+      for (int index = 0; index < array.length; index++) {
+        final int mark = path.length();
+        path.append(',').append(index);
+        collectFloatPaths(out, path, array[index], false, count);
+        path.setLength(mark);
+      }
+    }
   }
 
   private static void appendRow(final StringBuilder sb, final StringBuilder meta, final Result row, final VecHints hints) {
