@@ -1,0 +1,140 @@
+= Graphs: vertices, edges and traversal
+:description: Create vertex and edge types, add vertices and edges from Python, read the edges of a vertex, and walk the graph with SQL, openCypher, TRAVERSE and shortestPath, on both builds.
+
+// Sources: src/arcadedb/graph.py and _native/records.py (the record objects), core.py and _native/database.py (new_vertex). The blocks are pinned by tests/test_docs_graphs_page.py. The query languages belong to the main manual.
+
+You need this page if your program stores a graph and walks it. The short version:
+
+* A vertex type and an edge type are schema types. Create them with `CREATE VERTEX TYPE` and `CREATE EDGE TYPE`, then give their properties types.
+* `db.new_vertex(type)` makes a vertex, and `vertex.new_edge(label, target, **properties)` makes an edge between two saved vertices. Both need a transaction.
+* To read the edges of one vertex from Python, use `get_out_edges()`, `get_in_edges()` and `get_both_edges()`. To ask a question about many vertices, use a statement: it runs in the engine and sends back only the answer.
+* SQL (`out()`, `in()`, `TRAVERSE`, `shortestPath()`) and openCypher (`MATCH`) both work on both builds, with the same results.
+* Deleting a vertex with `DELETE VERTEX` deletes its edges too.
+
+The blocks on this page run one after the other against one empty database, and a test in the repository runs them that way (`tests/test_docs_graphs_page.py`) on the JVM build and on the native build. Each block that prints something is followed by its output. Every block assumes that `db` is an open database.
+
+== The types
+
+A vertex type holds the people, an edge type holds the relation between two of them. Properties are optional, and a typed property is checked when you write it:
+
+[source,python]
+----
+db.command("sql", "CREATE VERTEX TYPE Person")
+db.command("sql", "CREATE PROPERTY Person.name STRING")
+db.command("sql", "CREATE EDGE TYPE Knows")
+db.command("sql", "CREATE PROPERTY Knows.since INTEGER")
+----
+
+== Add vertices and edges
+
+`new_vertex()` returns a vertex that you fill with `set()` and store with `save()`. `new_edge()` takes the label of the edge type, the target vertex, and the properties of the edge as keyword arguments. A vertex that was saved earlier in the same block, or in an earlier transaction, can be the source or the target:
+
+[source,python]
+----
+with db.transaction():
+    ada = db.new_vertex("Person").set("name", "Ada").save()
+    grace = db.new_vertex("Person").set("name", "Grace").save()
+    linus = db.new_vertex("Person").set("name", "Linus").save()
+    ada.new_edge("Knows", grace, since=2020)
+    grace.new_edge("Knows", linus, since=2022)
+----
+
+For many vertices and edges, do not call `new_edge()` in a loop: `graph_batch` loads them faster, see xref:how-to/bulk-loads.adoc[Bulk loads and commit size].
+
+== Read the edges of a vertex
+
+The three methods return a list of edge objects. An edge object gives its properties with `get()` and its ends with `get_out()` (the source) and `get_in()` (the target). The edge types you pass limit the answer; with none, every edge type is returned:
+
+[source,python]
+----
+for edge in ada.get_out_edges("Knows"):
+    print(edge.get("since"), edge.get_in().get("name"))
+print([edge.get_out().get("name") for edge in grace.get_in_edges("Knows")])
+print(len(grace.get_both_edges()))
+----
+
+[source,text]
+----
+2020 Grace
+['Ada']
+2
+----
+
+== Walk the graph with SQL
+
+`out('Knows')` is the list of vertices that a vertex points to, and `in('Knows')` the list that points to it. Chain them for more steps, and `expand()` turns the list into rows:
+
+[source,python]
+----
+for row in db.query("sql", "SELECT name, out('Knows').name AS friends FROM Person ORDER BY name"):
+    print(row.get("name"), row.get("friends"))
+for row in db.query("sql", "SELECT expand(out('Knows').out('Knows')) FROM Person WHERE name = 'Ada'"):
+    print(row.get("name"))
+----
+
+[source,text]
+----
+Ada ['Grace']
+Grace ['Linus']
+Linus []
+Linus
+----
+
+`TRAVERSE` walks to a depth that you give. `$depth` is 0 for the start vertex, so the filter leaves it out. `shortestPath()` answers the vertices on the shortest path between two vertices:
+
+[source,python]
+----
+walk = "SELECT FROM (TRAVERSE out('Knows') FROM (SELECT FROM Person WHERE name = 'Ada') MAXDEPTH 2) WHERE $depth > 0"
+for row in db.query("sql", walk):
+    print(row.get("name"))
+path = (
+    "SELECT shortestPath((SELECT FROM Person WHERE name = 'Ada'), "
+    "(SELECT FROM Person WHERE name = 'Linus'), 'OUT', 'Knows').name AS path"
+)
+print(db.query("sql", path).first().get("path"))
+----
+
+[source,text]
+----
+Grace
+Linus
+['Ada', 'Grace', 'Linus']
+----
+
+== Walk the graph with openCypher
+
+`MATCH` gives the same graph a pattern. A parameter is written `$name` and passed as a dict. `*1..2` follows one or two edges:
+
+[source,python]
+----
+cypher = "MATCH (a:Person)-[k:Knows]->(b:Person) RETURN a.name AS a, k.since AS since, b.name AS b ORDER BY since"
+for row in db.query("opencypher", cypher):
+    print(row.get("a"), row.get("since"), row.get("b"))
+reach = "MATCH (a:Person {name: $n})-[:Knows*1..2]->(b) RETURN b.name AS name ORDER BY name"
+for row in db.query("opencypher", reach, {"n": "Ada"}):
+    print(row.get("name"))
+----
+
+[source,text]
+----
+Ada 2020 Grace
+Grace 2022 Linus
+Grace
+Linus
+----
+
+== Delete a vertex
+
+`DELETE VERTEX` removes the vertex and every edge that touches it, so no edge is left with a missing end:
+
+[source,python]
+----
+with db.transaction():
+    db.command("sql", "DELETE VERTEX FROM Person WHERE name = 'Grace'")
+print(db.count_type("Knows"))
+----
+
+[source,text]
+----
+0
+----
