@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Memory-footprint guard: peak resident memory of a wheel at four small sizes, against the last release (ArcadeData/arcadedb-python#346).
+"""Memory-footprint guard: anonymous memory of a wheel at four small sizes, against the last release (ArcadeData/arcadedb-python#346).
 
 usage: footprint_guard.py BACKEND CANDIDATE [--baseline SPEC] [--reps N] [--max-over-mib X] [--json FILE] [--summary FILE]
 
@@ -11,8 +11,10 @@ CANDIDATE  a wheel file, or a version of the package on PyPI (26.12.1.dev2)
 For each scenario of scripts/footprint_probe.py (an empty database, 1,000 rows, 10,000 rows, an Arrow load with a 96-wide float32
 vector column) it runs a fresh process per engine, `--reps` times with the engine order rotated by the repetition: bare Python,
 SQLite, DuckDB, the baseline wheel and the candidate wheel. The figure is VmHWM (the peak resident set) at the end of the process, in
-MiB, median of the repetitions. The guard fails when the candidate's median is more than --max-over-mib above the baseline's in any
-scenario, or when a run reports a wrong row count. Bytes only: nothing is timed. The baseline runs on the same machine in the same
+MiB, median of the repetitions. The guard gates RssAnon (anonymous memory: what the wheel allocates) at the same point: the candidate's
+median must be at most --max-over-mib above the baseline's in every scenario. VmHWM, RssFile (mapped pages of the library, which grow
+whenever the engine ships more code) and the size of libarcadedb.so (native) are reported beside it and not gated. The guard also fails
+when a run reports a wrong row count. Bytes only: nothing is timed. The baseline runs on the same machine in the same
 job, so the machine's kernel and runner type cancel out; only the run-to-run spread of one wheel is left, which the threshold must
 exceed (docs: development/ci.adoc, "Memory footprint").
 
@@ -48,17 +50,17 @@ PYTHON = "3.12"
 # about twice the largest difference seen. development/ci.adoc, "Memory footprint", has the table.
 THRESHOLD_MIB = {"jvm": 8.0, "native": 3.0}
 
-# MiB over the newest release that the current wheel is known to hold, per (backend, scenario), each with the issue that tracks it. The
-# limit of such a cell is the figure here plus THRESHOLD_MIB. The table may only shrink: a fix lowers a figure, and the line goes when
-# it reaches 0. A cell that is not here has 0.
-# Measured on 2026-12-07 on the pull request that added the guard (runs 47767863972 and 47767864024 of ArcadeData/arcadedb-python, wheels
-# 26.12.1.dev0 of that commit against 26.11.1.post4): each figure is the excess of that run rounded up. Tracked in #346.
+# MiB of anonymous memory (RssAnon) over the newest release that the current wheel is known to hold, per (backend, scenario), each with the
+# issue that tracks it. The limit of such a cell is the figure here plus THRESHOLD_MIB. The table may only shrink: a fix lowers a figure,
+# and the line goes when it reaches 0. A cell that is not here has 0.
+# Measured on 2026-12-09 on the pull request that gated RssAnon (runs 48218063880 (jvm) and 48218063866 (native) of
+# ArcadeData/arcadedb-python, wheels of that commit against 26.11.1.post4): each figure is the RssAnon excess of that run rounded up; a
+# cell at or below the release has no line (all native cells). Tracked in #346.
 ACCEPTED_OVER_MIB: dict[tuple[str, str], float] = {
-    ("jvm", "empty"): 8.0,
-    ("jvm", "rows1k"): 11.0,
-    ("jvm", "rows10k"): 4.0,
-    ("jvm", "arrow96"): 8.0,
-    ("native", "arrow96"): 6.0,
+    ("jvm", "empty"): 7.0,
+    ("jvm", "rows1k"): 8.0,
+    ("jvm", "rows10k"): 5.0,
+    ("jvm", "arrow96"): 2.0,
 }
 
 VERSION_RE = re.compile(r"^(\d+)\.(\d+)\.(\d+)(?:\.(dev|post)(\d+))?$")
@@ -132,7 +134,7 @@ def uv_run(withs: list[str], args: list[str], **kw) -> subprocess.CompletedProce
 
 
 def measure(withs: list[str], engine: str, scenario: str) -> dict:
-    """One fresh process: the peak resident set in MiB at its end, and whether its row count was right."""
+    """One fresh process: its memory in MiB at its end (peak, anonymous, file-backed, libarcadedb.so), and whether its row count was right."""
     with tempfile.TemporaryDirectory(prefix="footprint-") as d:
         r = uv_run(withs, [str(PROBE), engine, scenario, d])
     line = next(
@@ -147,6 +149,8 @@ def measure(withs: list[str], engine: str, scenario: str) -> dict:
         "peak_mib": d_["end_kb"]["VmHWM"] / 1024,
         "rss_mib": d_["end_kb"]["VmRSS"] / 1024,
         "anon_mib": d_["end_kb"]["RssAnon"] / 1024,
+        "file_mib": d_["end_kb"]["RssFile"] / 1024,
+        "lib_mib": d_["lib_bytes"] / 1048576,
         "valid": d_["rows"] == d_["expect_rows"],
         "rows": d_["rows"],
         "expect_rows": d_["expect_rows"],
@@ -163,11 +167,11 @@ def compare(
     threshold: float,
     accepted: dict[str, float] | None = None,
 ) -> tuple[list[dict], bool]:
-    """Per scenario: candidate median minus baseline median in MiB, and whether it is within the limit (accepted + threshold)."""
+    """Per scenario: candidate median minus baseline median of the anonymous memory in MiB, and whether it is within the limit (accepted + threshold)."""
     rows, ok = [], True
     for sc in scenarios:
-        c = statistics.median(r["peak_mib"] for r in runs[("candidate", sc)])
-        b = statistics.median(r["peak_mib"] for r in runs[("baseline", sc)])
+        c = statistics.median(r["anon_mib"] for r in runs[("candidate", sc)])
+        b = statistics.median(r["anon_mib"] for r in runs[("baseline", sc)])
         over = c - b
         known = (accepted or {}).get(sc, 0.0)
         limit = known + threshold
@@ -190,20 +194,35 @@ def compare(
 def summary_markdown(args, cand_v, base_v, runs, verdict, ok, engines) -> str:
     out = [f"## Memory footprint, {args.backend} wheel", ""]
     out.append(
-        f"Candidate `{PACKAGES[args.backend]} {cand_v}` against the last release `{base_v}`, peak resident set (VmHWM) in MiB, "
-        f"median of the fresh processes of the cell [min, max] ({args.reps} each, more for a cell that was over and measured again). A cell fails when it is more than {args.max_over_mib:g} MiB over the release, beyond the figure accepted for it."
+        f"Candidate `{PACKAGES[args.backend]} {cand_v}` against the last release `{base_v}`, in MiB, median of the fresh processes of the "
+        f"cell [min, max] ({args.reps} each, more for a cell that was over and measured again). The gate is anonymous memory (RssAnon): a "
+        f"cell fails when it is more than {args.max_over_mib:g} MiB over the release, beyond the figure accepted for it. Peak resident set "
+        "(VmHWM), file-backed pages (RssFile) and the size of `libarcadedb.so` are reported and not gated."
     )
-    out += [
-        "",
-        "| engine | " + " | ".join(SCENARIOS) + " |",
-        "|---|" + "---:|" * len(SCENARIOS),
-    ]
-    for e in engines:
-        cells = []
-        for sc in SCENARIOS:
-            m, lo, hi = median_range([r["peak_mib"] for r in runs[(e, sc)]])
-            cells.append(f"{m:.1f} [{lo:.1f}, {hi:.1f}]")
-        out.append(f"| {e} | " + " | ".join(cells) + " |")
+    for title, key in (
+        ("Anonymous memory (RssAnon), gated", "anon_mib"),
+        ("Peak resident set (VmHWM), not gated", "peak_mib"),
+        ("File-backed pages (RssFile), not gated", "file_mib"),
+    ):
+        out += [
+            "",
+            f"{title}:",
+            "",
+            "| engine | " + " | ".join(SCENARIOS) + " |",
+            "|---|" + "---:|" * len(SCENARIOS),
+        ]
+        for e in engines:
+            cells = []
+            for sc in SCENARIOS:
+                m, lo, hi = median_range([r[key] for r in runs[(e, sc)]])
+                cells.append(f"{m:.1f} [{lo:.1f}, {hi:.1f}]")
+            out.append(f"| {e} | " + " | ".join(cells) + " |")
+    out += ["", "Size of `libarcadedb.so` in MiB (not gated, 0 = none mapped):", ""]
+    out += ["| build | size |", "|---|---:|"]
+    for e in ("baseline", "candidate"):
+        out.append(
+            f"| {e} | {statistics.median(r['lib_mib'] for r in runs[(e, 'empty')]):.1f} |"
+        )
     out += [
         "",
         "| scenario | candidate | release | over (MiB) | accepted | limit | |",
@@ -330,13 +349,16 @@ def main(argv: list[str]) -> int:
         "reps": args.reps,
         "limit_mib": args.max_over_mib,
         "verdict": verdict,
-        "peak_mib": {
-            f"{e}/{sc}": [round(r["peak_mib"], 2) for r in v]
-            for (e, sc), v in runs.items()
+        **{
+            key: {
+                f"{e}/{sc}": [round(r[key], 2) for r in v]
+                for (e, sc), v in runs.items()
+            }
+            for key in ("anon_mib", "peak_mib", "file_mib", "lib_mib")
         },
     }
     # every figure, in the log of the job: the medians above hide the spread of the repetitions
-    print("::group::all peak figures (MiB), one per fresh process")
+    print("::group::all figures (MiB), one per fresh process")
     print("FOOTPRINT-JSON " + json.dumps(data, sort_keys=True))
     print("::endgroup::")
     if args.json:

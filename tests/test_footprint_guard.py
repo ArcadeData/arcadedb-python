@@ -86,8 +86,8 @@ def test_a_wheel_file_name_gives_its_version():
 
 def _runs(candidate, baseline):
     return {
-        ("candidate", "empty"): [{"peak_mib": v} for v in candidate],
-        ("baseline", "empty"): [{"peak_mib": v} for v in baseline],
+        ("candidate", "empty"): [{"anon_mib": v} for v in candidate],
+        ("baseline", "empty"): [{"anon_mib": v} for v in baseline],
     }
 
 
@@ -123,10 +123,10 @@ def test_the_limits_cover_both_backends():
 
 def test_an_accepted_excess_raises_the_limit_of_its_cell_only():
     runs = {
-        ("candidate", "a"): [{"peak_mib": 150}],
-        ("baseline", "a"): [{"peak_mib": 100}],
-        ("candidate", "b"): [{"peak_mib": 110}],
-        ("baseline", "b"): [{"peak_mib": 100}],
+        ("candidate", "a"): [{"anon_mib": 150}],
+        ("baseline", "a"): [{"anon_mib": 100}],
+        ("candidate", "b"): [{"anon_mib": 110}],
+        ("baseline", "b"): [{"anon_mib": 100}],
     }
     verdict, ok = fg.compare(runs, ["a", "b"], 8, {"a": 45})
     assert [v["limit"] for v in verdict] == [53, 8]
