@@ -279,7 +279,7 @@ def _eq(have, want):
 
 
 def _old_rows(db, sql, *args):
-    return db.query("sql", sql, *args).to_list()
+    return db.query("sql", sql, *args)._drain_dicts()
 
 
 def _assert_arrow_equal(new, old):

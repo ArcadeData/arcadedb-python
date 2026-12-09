@@ -53,6 +53,10 @@ def test_first_reads_the_first_row_and_is_not_touched_by_the_later_failure(db):
 
 @pytest.mark.parametrize("read", ["to_list", "to_json_list", "to_columns"])
 def test_reading_the_whole_result_raises(db, read):
+    if read == "to_columns":
+        pytest.importorskip(
+            "numpy"
+        )  # without numpy to_columns returns None and reads nothing
     with pytest.raises(ArcadeDBError, match="by zero"):
         getattr(db.query("sql", SELECT), read)()
     _still_usable(db)

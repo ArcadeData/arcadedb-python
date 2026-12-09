@@ -485,8 +485,13 @@ class NativeResultSet:
             "with block), so the rows it had not returned are gone. Run the query again to read them."
         )
 
-    def _fill(self) -> bool:
-        """Fetch the next batch into the buffer; False once the cursor is drained."""
+    def _fill(self, into: Optional[list] = None) -> bool:
+        """Fetch the next batch into the buffer; False once the cursor is drained.
+
+        ``into``: a list that takes the rows (without their meta) of the batch when the buffer is empty, so a drain that
+        wants only the rows does not build one tuple per row to take them apart again. The buffer then stays empty, and the
+        answer is the same: whether the batch had a row (or an error is pending).
+        """
         if self._pending_error is not None:
             err, self._pending_error = self._pending_error, None
             self._more = False
@@ -517,8 +522,13 @@ class NativeResultSet:
                 f"Reading the result set failed: {reply.get('cls')}: {reply.get('error')}"
             )
         _hint_rows(reply)
-        self._buf.extend(zip(reply["rows"], reply["meta"]))
-        has_rows = bool(self._buf)
+        if into is not None and not self._buf:
+            batch = reply["rows"]
+            into.extend(batch)
+            has_rows = bool(batch)
+        else:
+            self._buf.extend(zip(reply["rows"], reply["meta"]))
+            has_rows = bool(self._buf)
         self._more = not reply["drained"]
         self._pending_error = reply.get("rerr")
         if "facets" in reply:
@@ -642,7 +652,7 @@ class NativeResultSet:
         raise StopIteration
 
     def _drain_pairs(self) -> list:
-        """The ``(props, meta)`` of every row, for a caller that builds its own objects."""
+        """The ``(props, meta)`` of every row, read as :meth:`_drain_dicts` reads them, for a caller that builds its own objects."""
         out: list = []
         if not self._readable():
             return out
@@ -654,9 +664,24 @@ class NativeResultSet:
         self._finish()
         return out
 
+    def _drain_dicts(self) -> List[Dict[str, Any]]:
+        out: List[Dict[str, Any]] = []
+        if not self._readable():
+            return out
+        buf = self._buf
+        if (
+            buf
+        ):  # rows read ahead (the first reply, or rows a caller has not taken): the only rows that carry a tuple
+            out.extend([p for p, _ in buf])
+            buf.clear()
+        while self._fill(out):
+            pass
+        self._finish()
+        return out
+
     def _iter_dict_batches(self, size: int) -> Iterator[List[Dict[str, Any]]]:
         """The rows as lists of ``size`` dicts (the last may be shorter), reading the cursor one batch at a time: at most one reply
-        (``_NEXT_BATCH`` rows) and one output batch are held, where ``to_list`` holds the whole result. The cursor is read
+        (``_NEXT_BATCH`` rows) and one output batch are held, where ``_drain_dicts`` holds the whole result. The cursor is read
         when the next batch is asked for, so a result closed between two batches raises the closed-before-read error.
         """
         if not self._readable():
@@ -685,7 +710,7 @@ class NativeResultSet:
             yield out
 
     def to_list(self, convert_types: bool = True) -> List[Dict[str, Any]]:
-        return [props for props, _ in self._drain_pairs()]
+        return self._drain_dicts()
 
     def iter_dicts(self, convert_types: bool = True) -> Iterator[Dict[str, Any]]:
         for row in self:
@@ -698,7 +723,7 @@ class NativeResultSet:
         """
         if int(batch_size) < 1:
             raise ValueError("batch_size must be at least 1")
-        rows = self.to_list()
+        rows = self._drain_dicts()
         if not self._tagged:
             # no reply of this result restored a tagged value: every value is a json.loads type, which json_native returns as it is
             return rows
