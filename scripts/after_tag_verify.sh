@@ -113,9 +113,12 @@ EOF
 # (c) sha256 of every file on PyPI against the checked wheels the workflow's verify job uploaded and the publish job sent
 if [ -n "$RUN" ] && [ -s "$W/pypi-new.json" ]; then
     got=
-    for attempt in 1 2 3; do
+    for _ in 1 2 3; do
         rm -rf "$W/artifacts" && mkdir -p "$W/artifacts"
-        if gh run download "$RUN" -R "$R" -n "$ARTIFACT" -D "$W/artifacts" > /dev/null 2> "$W/download.err"; then got=1; break; fi
+        if gh run download "$RUN" -R "$R" -n "$ARTIFACT" -D "$W/artifacts" > /dev/null 2> "$W/download.err"; then
+            got=1
+            break
+        fi
     done
     [ -n "$got" ] || fail "could not download the $ARTIFACT artifact of run $RUN in 3 tries (retention is 7 days): $(tail -n 1 "$W/download.err")"
     python3 - "$W/pypi-new.json" "$W/artifacts" << 'EOF' || FAILS=$((FAILS + 1))
