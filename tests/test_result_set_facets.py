@@ -81,6 +81,15 @@ def _engine_version(db):
     return tuple(parts + [0] * (3 - len(parts)))
 
 
+def _counted(facets):
+    """The facets without `meta` and without each facet's `source`: `index` once the projection has caught up, `scan` before, both correct."""
+    return {
+        k: {name: value for name, value in facet.items() if name != "source"}
+        for k, facet in facets.items()
+        if k != "meta"
+    }
+
+
 def _older_engine_refuses(db, sql, *args):
     """True when the engine predates the ``FACETS`` clause: the statement is then refused with its syntax error, and the caller
     has nothing more to check on this engine (an engine without the clause reads FACETS as a table alias).
@@ -409,14 +418,7 @@ class TestResultSetFacets:
         # meta is how far the projection lagged, which can differ between two runs, and so can the source of a facet: `index` once the
         # projection has caught up, `scan` before (both are correct answers, see "source" in the facets guide), so the two runs are
         # compared on what they count (#461)
-        def counted(result):
-            return {
-                k: {name: value for name, value in facet.items() if name != "source"}
-                for k, facet in result.items()
-                if k != "meta"
-            }
-
-        assert counted(facets) == counted(rows_first.facets)
+        assert _counted(facets) == _counted(rows_first.facets)
 
     def test_facets_of_a_lazy_command_cursor(self, test_db):
         _docs(test_db)
@@ -429,7 +431,8 @@ class TestResultSetFacets:
 
         rs = test_db.command("sql", TERMS_Q)
         assert len(rs.to_list()) == 10
-        assert rs.facets == facets
+        # `source` is `index` once the projection has caught up and `scan` before (#461, #613): compare what the facets count
+        assert _counted(rs.facets) == _counted(facets)
 
     @pytest.mark.parametrize("run", ["query", "command"])
     @pytest.mark.parametrize("rows_first", [True, False])
