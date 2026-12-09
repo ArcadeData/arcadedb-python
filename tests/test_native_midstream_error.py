@@ -13,7 +13,7 @@ from arcadedb._native import database
 
 ROWS = 100
 FAIL_AT = 40  # the row with this id divides by zero; more than the first reply, fewer than the rows of the type
-SELECT = f"SELECT id, 1 / (id - {FAIL_AT}) AS q FROM T"
+SELECT = "SELECT id, 1 / (id - 40) AS q FROM T"  # 40 is FAIL_AT, written out so the query is a constant
 
 
 @pytest.fixture
