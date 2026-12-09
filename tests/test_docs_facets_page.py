@@ -6,7 +6,7 @@ database that the namespace holds as ``db`` (the page says that each block assum
 build alike.
 
 Facets are new in engine 26.12.1 (see tests/test_columnar_engine_smoke.py). The engine of a lane is whatever the lane links: the
-JVM lane runs the ``latest`` image, the native pull request gate links 26.11.1. A block of the page that creates a COLUMNAR index
+JVM lane runs the ``latest`` image, the native pull request gate links 26.12.1 from the 26.12.1 bump on. A block of the page that creates a COLUMNAR index
 or runs a ``FACETS`` query carries ``role=needs-engine`` and the title "Needs engine 26.12.1 or later". On a newer engine such a
 block runs and prints what the page shows. On an older engine the same block must be refused with the engine's own error, which
 is what the page documents, and the test asserts that refusal instead of the output. Nothing is skipped (the repository accepts no

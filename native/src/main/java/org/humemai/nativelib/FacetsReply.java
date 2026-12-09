@@ -10,7 +10,7 @@
  * so NaN and the infinities, dates and decimals reach Python as they do in a row (the engine's own JSON writers turn NaN into null).
  *
  * The engine classes are read by reflection, never named at compile time: the repository also builds against engines before 26.12.1
- * (the pull request gate links 26.11.1), which have neither ResultSet.getFacets() nor com.arcadedb.query.facet. On such an engine
+ * (the pull request gate linked 26.11.1 until 26.12.1; a manual run can still pick an older engine), which have neither ResultSet.getFacets() nor com.arcadedb.query.facet. On such an engine
  * GET_FACETS is null and no statement has facets. The classes read here are listed in reachability-metadata.json.
  */
 package org.humemai.nativelib;

@@ -523,4 +523,4 @@ class TestResultSetFacets:
         # the other facet of the same query is answered
         assert facets["n"]["type"] == "terms"
         assert facets["n"]["source"] in ("index", "scan")
-        # the count itself is not asserted: it was 3 instead of 6 once on a CI leg of 26.12.1.dev1 (the page of the guide printed it)
+        assert _counts(facets["n"]) == {"t0/t1": 6}
