@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Build the `arcadedb` wheel (the native build) from the shared Python sources and a built native image.
 
-  python native/wheel/build_wheel.py --lib-dir native/target/lib --version 26.12.1.dev0 --engine 26.11.1 --out <dir>
+  python native/wheel/build_wheel.py --lib-dir native/target/lib --version 27.1.1.dev0 --engine 26.12.1 --out <dir>
 
 Steps: copy src/arcadedb to <out>/stage/src/arcadedb (the shared tree is not duplicated in git; only the install hints of the extras are renamed from arcadedb-jvm[...] to arcadedb[...]);
 rewrite `import jpype` to the bundled stub; flip the default backend to native; add the library of the build platform (libarcadedb.so on Linux,
@@ -170,7 +170,7 @@ def main():
     )
     ap.add_argument(
         "--version",
-        default="26.12.1.dev0",
+        default="27.1.1.dev0",
         help="PEP 440: A.B.C.devN -> A.B.C -> A.B.C.postN (no aN/bN/rcN)",
     )
     ap.add_argument(
