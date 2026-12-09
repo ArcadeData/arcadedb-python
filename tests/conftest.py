@@ -130,7 +130,9 @@ if BACKEND != "native":
     collect_ignore.append("test_native_point_op_glue.py")
     # the address table of append_samples (arcadedb_n_async_bin), observed on the native library
     collect_ignore.append("test_native_timeseries_binary.py")
-    # the drain of a native result set (_fill(into), _drain_dicts) against row-by-row iteration (#321; the columns module it once compared is gone, #331)
+    # a query that fails after the first reply (the size of the first reply, _FIRST_BATCH, is native), #381
+    collect_ignore.append("test_native_midstream_error.py")
+    # the drain of a native result set (to_list) against row-by-row iteration (#321; the columns module it once compared is gone, #331)
     collect_ignore.append("test_native_columns_reference.py")
     # the crossings of GraphBatch.create_vertices with float32 columns (lib.call, the codec's per-row hooks), observed on the native library
     collect_ignore.append("test_native_vertex_vector_crossings.py")
