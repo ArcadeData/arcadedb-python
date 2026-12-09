@@ -50,17 +50,17 @@ PYTHON = "3.12"
 # about twice the largest difference seen. development/ci.adoc, "Memory footprint", has the table.
 THRESHOLD_MIB = {"jvm": 8.0, "native": 3.0}
 
-# MiB over the newest release that the current wheel is known to hold, per (backend, scenario), each with the issue that tracks it. The
-# limit of such a cell is the figure here plus THRESHOLD_MIB. The table may only shrink: a fix lowers a figure, and the line goes when
-# it reaches 0. A cell that is not here has 0.
-# Measured on 2026-12-07 on the pull request that added the guard (runs 47767863972 and 47767864024 of ArcadeData/arcadedb-python, wheels
-# 26.12.1.dev0 of that commit against 26.11.1.post4): each figure is the excess of that run rounded up. Tracked in #346.
+# MiB of anonymous memory (RssAnon) over the newest release that the current wheel is known to hold, per (backend, scenario), each with the
+# issue that tracks it. The limit of such a cell is the figure here plus THRESHOLD_MIB. The table may only shrink: a fix lowers a figure,
+# and the line goes when it reaches 0. A cell that is not here has 0.
+# Measured on 2026-12-09 on the pull request that gated RssAnon (runs 48218063880 (jvm) and 48218063866 (native) of
+# ArcadeData/arcadedb-python, wheels of that commit against 26.11.1.post4): each figure is the RssAnon excess of that run rounded up; a
+# cell at or below the release has no line (all native cells). Tracked in #346.
 ACCEPTED_OVER_MIB: dict[tuple[str, str], float] = {
-    ("jvm", "empty"): 8.0,
-    ("jvm", "rows1k"): 11.0,
-    ("jvm", "rows10k"): 4.0,
-    ("jvm", "arrow96"): 8.0,
-    ("native", "arrow96"): 6.0,
+    ("jvm", "empty"): 7.0,
+    ("jvm", "rows1k"): 8.0,
+    ("jvm", "rows10k"): 5.0,
+    ("jvm", "arrow96"): 2.0,
 }
 
 VERSION_RE = re.compile(r"^(\d+)\.(\d+)\.(\d+)(?:\.(dev|post)(\d+))?$")
