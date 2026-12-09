@@ -1,7 +1,7 @@
-# Memory footprint guard (ArcadeData/arcadedb-python#346, #370, #348): the peak resident memory of a wheel at four small sizes (an empty
+# Memory footprint guard (ArcadeData/arcadedb-python#346, #370, #348): the anonymous memory (RssAnon) of a wheel at four small sizes (an empty
 # database, 1,000 rows, 10,000 rows, an Arrow load with a 96-wide float32 vector column), against the newest release on PyPI, with
 # bare Python, SQLite and DuckDB measured beside them. It fails when the wheel is more than the limit of scripts/footprint_guard.py
-# over the release. Bytes only: nothing is timed, so a busy shared runner does not move the result.
+# over the release; peak resident set, file-backed pages and the size of libarcadedb.so are reported, not gated. Bytes only: nothing is timed, so a busy shared runner does not move the result.
 #
 # Two ways in:
 #   workflow_call  from test-jvm.yml and test-native.yml, once the linux wheel of the run is built (wheel-artifact names it): so a pull

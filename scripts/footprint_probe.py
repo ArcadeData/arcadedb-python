@@ -10,7 +10,8 @@ SCENARIO  empty    a new database with the table, nothing in it
 DIR       an empty directory for the database
 
 Prints one JSON line: the process memory in kB from /proc/self/status when the script starts, and at the end (VmHWM is the peak,
-VmRSS the resident set, RssAnon the anonymous part), the row count the engine reports, and the row count it must report. Measures
+VmRSS the resident set, RssAnon the anonymous part, RssFile the file-backed part), the size in bytes of the mapped libarcadedb.so
+(0 when none is mapped: the JVM build, other engines), the row count the engine reports, and the row count it must report. Measures
 bytes only: nothing here is timed, and a run whose row count is wrong is rejected by scripts/footprint_guard.py.
 Linux only (/proc).
 """
@@ -34,6 +35,18 @@ def status() -> dict[str, int]:
             if key in ("VmRSS", "VmHWM", "RssAnon", "RssFile"):
                 out[key] = int(value.split()[0])
     return out
+
+
+def lib_bytes() -> int:
+    """Size of the mapped libarcadedb.so (the native wheel), 0 when the process maps none."""
+    import os
+
+    with open("/proc/self/maps", encoding="utf-8") as f:
+        for line in f:
+            p = line.rstrip("\n").partition("/")[2]
+            if p and p.endswith("/libarcadedb.so"):
+                return os.stat("/" + p).st_size
+    return 0
 
 
 def vectors(n: int):
@@ -152,6 +165,7 @@ def main(argv: list[str]) -> int:
                 "expect_rows": expect,
                 "start_kb": start,
                 "end_kb": end,
+                "lib_bytes": lib_bytes(),
             }
         )
     )
