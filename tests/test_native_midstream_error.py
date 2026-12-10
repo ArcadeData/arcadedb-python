@@ -60,3 +60,43 @@ def test_reading_the_whole_result_raises(db, read):
     with pytest.raises(ArcadeDBError, match="by zero"):
         getattr(db.query("sql", SELECT), read)()
     _still_usable(db)
+
+
+# (read, batch_size); to_dataframe takes no batch_size
+FRAME_READS = [
+    ("to_columns", None),
+    ("to_columns", 8),
+    ("to_arrow", None),
+    ("to_arrow", 8),
+    ("to_dataframe", None),
+    ("to_arrow_reader", None),
+    ("to_arrow_reader", 8),
+]
+
+
+@pytest.mark.parametrize(
+    "read, batch_size", FRAME_READS, ids=[f"{r}-{b}" for r, b in FRAME_READS]
+)
+def test_a_column_frame_stream_raises_the_engines_error_and_returns_no_rows(
+    db, read, batch_size
+):
+    """The error is in the first frame after the head rows (no ``batch_size``) or in a later one (8 rows a frame, so the
+    failing row 40 is in the fifth): a partial table is never returned, and the result set and the database stay usable.
+    """
+    for module in ("numpy", "pyarrow", "pandas"):
+        pytest.importorskip(module)
+    rs = db.query("sql", SELECT)
+    kwargs = {} if batch_size is None else {"batch_size": batch_size}
+    got = []
+    with pytest.raises(ArcadeDBError, match="by zero"):
+        out = getattr(rs, read)(**kwargs)
+        if (
+            read == "to_arrow_reader"
+        ):  # lazy: the error comes with the batch that holds the failing row
+            for batch in out:
+                got.append(batch.num_rows)
+    assert (
+        sum(got) <= FAIL_AT
+    )  # the reader may hand over the rows before the failing one (ids 0-39), never the failing row
+    assert list(rs) == []  # the failed cursor is closed, not left half open
+    _still_usable(db)
