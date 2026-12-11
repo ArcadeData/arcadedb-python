@@ -235,6 +235,14 @@ def to_python_array(java_vector: Any, use_numpy: bool = True) -> Any:
     return py_list
 
 
+def _is_record_not_found(exc):
+    """True for the engine's RecordNotFoundException, however JPype wraps it."""
+    for item in (exc, getattr(exc, "__cause__", None)):
+        if item is not None and "RecordNotFoundException" in type(item).__name__:
+            return True
+    return "RecordNotFoundException" in str(exc)
+
+
 class VectorIndex:
     """
     Wrapper for ArcadeDB vector index (JVector-based implementation).
@@ -455,16 +463,17 @@ class VectorIndex:
             allowed_rids_set.add(self._database.to_java_rid(rid_value))
         return allowed_rids_set
 
-    def _lookup_record_by_rid(self, rid):
-        # `rid` is already a Java RID from the search result: pass it straight
-        # through instead of stringifying and re-parsing it (previously one
-        # str() crossing + a new Java RID allocation per hit).
-        record = self._database._lookup_by_java_rid(rid)
-        if record is None:
-            raise ArcadeDBError(f"Vector search returned missing RID: {rid}")
-        return record
+    def _lookup_ranked_record(self, rid):
+        """The record at a ranked RID, or None when it was deleted since the ranking (the engine raises RecordNotFoundException)."""
+        try:
+            return self._database._lookup_by_java_rid(rid)
+        except Exception as e:
+            if _is_record_not_found(e):
+                return None
+            raise
 
     def _wrap_pair_results(self, pairs):
+        """``[(record, score)]`` for ``(RID, score)`` pairs; a hit whose record is gone is dropped (see ``find_nearest``)."""
         from .core import _wrap_java_record
         from .graph import _graph_calls
 
@@ -472,23 +481,25 @@ class VectorIndex:
         if calls is not None:
             # every hit's record and score in one crossing instead of
             # getFirst, getSecond, and the record lookup each
-            hits = calls.hits(self._database._java_db, pairs)
-            records, scores = hits[0], hits[1]
-            wrapped = []
-            for i, record in enumerate(records):
-                if record is None:
-                    # name the hit exactly as the per-hit path does
-                    self._lookup_record_by_rid(list(pairs)[i].getFirst())
-                wrapped.append(
+            try:
+                hits = calls.hits(self._database._java_db, pairs)
+            except Exception as e:
+                if not _is_record_not_found(e):
+                    raise
+                hits = None  # a hit was deleted since the ranking: walk the pairs one by one and drop it
+            if hits is not None:
+                records, scores = hits[0], hits[1]
+                return [
                     (_wrap_java_record(record, self._database), float(scores[i]))
-                )
-            return wrapped
+                    for i, record in enumerate(records)
+                    if record is not None
+                ]
 
         wrapped_results = []
         for pair in pairs:
-            rid = pair.getFirst()
-            score = pair.getSecond()
-            wrapped_results.append((self._lookup_record_by_rid(rid), float(score)))
+            record = self._lookup_ranked_record(pair.getFirst())
+            if record is not None:
+                wrapped_results.append((record, float(pair.getSecond())))
 
         return wrapped_results
 
@@ -635,6 +646,22 @@ class VectorIndex:
                 search raises ``ArcadeDBError`` on that first read. The JVM build
                 accepts the argument and ignores it: it loads whole records either
                 way, so the call costs the same.
+
+        A hit whose record was deleted after the ranking is dropped from the list
+        on both builds, and so is a hit whose record the engine answers as
+        replaced: a result never pairs a distance with a record the search did not
+        rank, so the list can hold fewer than ``k`` hits. The native build gets
+        that from the engine (ArcadeData/arcadedb 9752381e9, in engines after
+        26.12.1). The JVM build cannot tell a replaced record: the index answers
+        ``(RID, score)`` and nothing else, so when a delete frees the RID of a
+        ranked record and an insert takes it between the ranking and the load of
+        that hit, the hit is the new record with the old record's score. A
+        deleted record that nobody replaced is dropped.
+
+        On the native build with ``include_vector=False`` the drop happens at the
+        search. A record that is deleted, or replaced by one that takes its RID,
+        after the list came back is not dropped from it: its first read loads the
+        record now at that RID, or raises ``ArcadeDBError`` when none is.
 
         Returns:
             List of tuples: [(record, score), ...]

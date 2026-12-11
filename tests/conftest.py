@@ -64,6 +64,8 @@ if BACKEND != "native":
     collect_ignore.append("test_native_find_nearest_params.py")
     # find_nearest(include_vector=False) on the native wheel fills a hit's vector on first use (counts lookups of the native wrapper)
     collect_ignore.append("test_native_vector_hit_lazy.py")
+    # a vectorNeighbors row without a record is dropped by the native wrapper (fake engine rows)
+    collect_ignore.append("test_native_vector_hit_dropped.py")
     # the columnar insert's stored records are compared between the JSON and the columnar entry points of the native library
     collect_ignore.append("test_native_columnar_insert.py")
     # insert_columns(parallel=True) takes the columnar entry and stores what the row path stores (arcadedb_n_insert_colp with "parallel")
@@ -180,6 +182,7 @@ NATIVE_NOT_APPLICABLE = {
     "test_build_scripts.py": "build scripts of the JVM wheel",
     "test_build_no_uv_refresh.py": "build scripts of the JVM wheel",
     "test_build_wheel_check.py": "build scripts of the JVM wheel",
+    "test_vector_hit_dropped_jvm.py": "the (RID, score) pairs of the JVM build's index API and its Java record lookup",
     "test_query_vector_params_jvm.py": "the java.util objects the JVM build's parameter conversion builds",
     "test_insert_many_gc_pause.py": "the cyclic collector pause is the JVM build's (the native insert_many allocates nothing the collector tracks)",
     "test_graph_batch_tagged_shapes.py": "the JVM wheel's graph batch bulk path (bridge VertexBatcher and EdgeBatcher, the property-matrix fallback)",

@@ -61,7 +61,10 @@ def test_a_run_with_no_skips_passes(tmp_path, capsys):
 )
 def test_every_skip_fails_by_default(tmp_path, message, capsys):
     module = _load()
-    assert module.ALLOWED_SKIPS == ()
+    # the only accepted skip is the vector race test, which waits for an engine commit (#637)
+    assert [pattern for pattern, _, _ in module.ALLOWED_SKIPS] == [
+        r"^engine \d+\.\d+\.\d+ lacks ArcadeData/arcadedb 9752381e9 \(PR 14887\)$"
+    ]
     xml = _junit(tmp_path / "r.xml", [("test_y", "pytest.skip", message)])
     for platform in ("linux/amd64", "darwin/arm64", "windows/amd64"):
         assert module.main([xml, "--platform", platform]) == 1, platform
