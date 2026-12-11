@@ -7,7 +7,7 @@
 
 A run per test file in its own process (a hang or crash costs one file), junit XML per file, then one table:
 passed / failed / error / NOTYET (the test needs a Java-object API, reported by tests/conftest.py as a skip whose reason starts
-with NOTYET, raised as NotOnNativeYet) / NA-JVM (a row of NATIVE_NA_JVM_TESTS: the test reaches into the JVM on purpose) / other skips / TIMEOUT-or-crash. Files in tests/conftest.py's NATIVE_NOT_APPLICABLE are not collected (JVM-only).
+with NOTYET, raised as NotOnNativeYet) / NA-JVM (a row of NATIVE_NA_JVM_TESTS: the test reaches into the JVM on purpose) / other skips / TIMEOUT-or-crash. Files in tests/conftest.py's collect_ignore (JVM-only files, Windows-only exclusions, a file the installed engine cannot run) are left out: the runner names every file on the command line, which pytest collects even when it is in collect_ignore, so the runner reads the computed list from conftest.py in the wheel's environment and drops those files itself.
 
 A file whose process dies without writing its result is a CRASH, recorded with its exit code: CRASH(rc=0xC0000005,3221225477). With
 --retry-crash (test-native.yml passes it on Windows legs only; the default is strict) the file is run once more in a fresh process: a retry
@@ -20,7 +20,6 @@ counts those tests as flaky_race=N, the log prints a ::warning:: for each, and t
 """
 
 import argparse
-import ast
 import glob
 import importlib.util
 import json
@@ -191,29 +190,6 @@ def main(argv=None):
     pkg = os.path.abspath(a.repo)
     files = sorted(glob.glob(os.path.join(pkg, "tests", "test_*.py")))
 
-    na_files, win_files = {}, {}
-    for node in ast.parse(open(os.path.join(pkg, "tests", "conftest.py")).read()).body:
-        if isinstance(node, ast.Assign):
-            name = getattr(node.targets[0], "id", "")
-            if name == "NATIVE_NOT_APPLICABLE":
-                na_files = ast.literal_eval(node.value)
-            elif name == "WINDOWS_NOT_APPLICABLE":
-                win_files = ast.literal_eval(node.value)
-    files = [f for f in files if os.path.basename(f) not in na_files]
-    if (
-        sys.platform == "win32"
-    ):  # conftest.py's collect_ignore does not apply to a file named on the command line
-        files = [f for f in files if os.path.basename(f) not in win_files]
-    if not os.path.isfile(os.path.join(pkg, "docs", "index.md")):
-        # tests/conftest.py collect-ignores test_docs_examples.py without the Markdown docs site; a file named on the command line is collected anyway
-        files = [f for f in files if os.path.basename(f) != "test_docs_examples.py"]
-    if a.files:
-        want = set(a.files.split(","))
-        files = [f for f in files if os.path.basename(f) in want]
-    if a.shard:
-        whole = len(files)
-        files = shard_of(pkg, files, a.shard)
-        print(f"SHARD {a.shard}: {len(files)} of {whole} test files", flush=True)
     env = dict(os.environ, PYTHONUNBUFFERED="1")
     env.pop(
         "PYTHONPATH", None
@@ -228,9 +204,14 @@ def main(argv=None):
             a.python,
             "-I",
             "-c",
-            "import json, sys, arcadedb as n; print(n.__file__, n.__version__, n.__backend__, n.ENGINE_VERSION, n.SOURCE_COMMIT); "
+            "import importlib.util, json, sys, arcadedb as n; print(n.__file__, n.__version__, n.__backend__, n.ENGINE_VERSION, n.SOURCE_COMMIT); "
             'print("META", json.dumps({"python": sys.version.split()[0], "wheel_version": n.__version__, "engine_version": n.ENGINE_VERSION, "source_commit": n.SOURCE_COMMIT})); '
-            'assert n.__backend__ == "native"; assert "site-packages" in n.__file__',
+            'assert n.__backend__ == "native"; assert "site-packages" in n.__file__; '
+            # tests/conftest.py computes collect_ignore from this wheel and this platform; importing it outside pytest only defines
+            # names (hooks, fixtures, tables) and imports pytest, which the run needs anyway
+            "spec = importlib.util.spec_from_file_location('parity_conftest', sys.argv[1]); c = importlib.util.module_from_spec(spec); "
+            'spec.loader.exec_module(c); print("IGNORE", json.dumps(sorted(c.collect_ignore)))',
+            os.path.join(pkg, "tests", "conftest.py"),
         ],
         env=env,
         cwd="/",
@@ -239,10 +220,25 @@ def main(argv=None):
     )
     print("WHEEL CHECK:", chk.stdout.strip(), chk.stderr.strip()[-300:], flush=True)
     assert chk.returncode == 0, "tests would not run against the installed wheel"
-    ident = {}
+    ident, ignored = {}, None
     for line in chk.stdout.splitlines():
         if line.startswith("META "):
             ident = json.loads(line[len("META ") :])
+        elif line.startswith("IGNORE "):
+            ignored = set(json.loads(line[len("IGNORE ") :]))
+    assert ignored is not None, "tests/conftest.py did not report its collect_ignore"
+    print(
+        f"COLLECT IGNORE: {len(ignored)} files left out: {', '.join(sorted(ignored))}",
+        flush=True,
+    )
+    files = [f for f in files if os.path.basename(f) not in ignored]
+    if a.files:
+        want = set(a.files.split(","))
+        files = [f for f in files if os.path.basename(f) in want]
+    if a.shard:
+        whole = len(files)
+        files = shard_of(pkg, files, a.shard)
+        print(f"SHARD {a.shard}: {len(files)} of {whole} test files", flush=True)
     a.out = os.path.abspath(a.out)
     xmldir = os.path.splitext(a.out)[0] + "-xml"
     os.makedirs(xmldir, exist_ok=True)
