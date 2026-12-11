@@ -39,8 +39,9 @@ if _release(arcadedb.__version__) <= (26, 12, 1):
 # "jvm" for the arcadedb-jvm distribution, "native" for the arcadedb distribution (the GraalVM native-image library).
 BACKEND = arcadedb.__backend__
 
-# Files that cannot run on Windows (native/wheel/parity_wheel.py reads this table too: it passes every file to pytest by name,
-# and a file named on the command line is collected even when it is in collect_ignore).
+# Files that cannot run on Windows. native/wheel/parity_wheel.py passes every file to pytest by name, and a file named on the command
+# line is collected even when it is in collect_ignore, so the runner imports this module in the wheel's environment and drops every
+# file of the computed collect_ignore itself: a rule added to collect_ignore anywhere in this file needs no second table.
 WINDOWS_NOT_APPLICABLE = {
     # test_sigint.py sends SIGINT to a child process, which Windows cannot deliver
     "test_sigint.py": "SIGINT to a child process",

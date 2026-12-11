@@ -329,6 +329,7 @@ def pytest_unconfigure(config):
 IDENT = (
     "/x/site-packages/arcadedb/__init__.py 26.11.1.post2 native 26.11.1 abc1234\n"
     'META {"python": "3.14.0", "wheel_version": "26.11.1.post2", "engine_version": "26.11.1", "source_commit": "abc1234"}\n'
+    "IGNORE []\n"
 )
 
 
@@ -338,7 +339,7 @@ def harness(tmp_path, monkeypatch):
     real_run = subprocess.run
 
     def run(cmd, *args, **kwargs):
-        if "-I" in cmd and any("import json, sys, arcadedb" in str(c) for c in cmd):
+        if "-I" in cmd and any("as n; print" in str(c) for c in cmd):
             return subprocess.CompletedProcess(cmd, 0, stdout=IDENT, stderr="")
         return real_run(cmd, *args, **kwargs)
 
