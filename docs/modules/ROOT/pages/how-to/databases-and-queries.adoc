@@ -102,6 +102,126 @@ Run it twice: the first run creates the database and prints `1`, the second open
 
 Use it when a process only reads a finished database, so that a stray write fails instead of changing the data. It is a safety setting, not a speed setting: no measurement here shows reads getting faster.
 
+[#reopen]
+=== Reopening an existing database
+
+A process that opens a database that already exists pays for the open, and then the first query pays for what the engine loads lazily. The measurement below compares the two packages on one engine version (26.12.1): `arcadedb` (native) against `arcadedb-jvm`, one fresh process per run, the database files warm in the operating system's page cache, and a control run of the native package against itself. The study has 16 gating figures: the native package was faster or smaller in 15 of them, and the JVM package in 1, the `warm_up()` call.
+
+[cols="3,2,1,1,2"]
+|===
+| Database
+| Figure (seconds, or MiB for memory)
+| `arcadedb` (native), median
+| `arcadedb-jvm`, median
+| Native / JVM [95% interval]
+
+| D1 100,000 documents, unique index
+| Open
+| 0.0907
+| 1.12
+| 0.080 [0.080, 0.081]
+
+| D1 100,000 documents, unique index
+| First query
+| 0.0207
+| 0.614
+| 0.034 [0.033, 0.035]
+
+| D1 100,000 documents, unique index
+| Peak memory
+| 97
+| 179
+| 0.544 [0.540, 0.549]
+
+| D2 1,000,000 documents, unique and non-unique index
+| Open
+| 0.0941
+| 1.14
+| 0.083 [0.083, 0.084]
+
+| D2 1,000,000 documents, unique and non-unique index
+| First query
+| 0.0218
+| 0.623
+| 0.035 [0.034, 0.036]
+
+| D2 1,000,000 documents, unique and non-unique index
+| Peak memory
+| 198
+| 291
+| 0.680 [0.652, 0.702]
+
+| D3 graph of 100,000 vertices and 500,000 edges (first 2-hop)
+| Open
+| 0.0914
+| 1.12
+| 0.081 [0.081, 0.082]
+
+| D3 graph of 100,000 vertices and 500,000 edges (first 2-hop)
+| First query
+| 0.028
+| 0.729
+| 0.039 [0.038, 0.040]
+
+| D3 graph of 100,000 vertices and 500,000 edges (first 2-hop)
+| Peak memory
+| 121
+| 189
+| 0.637 [0.600, 0.646]
+
+| D4 100,000 x 768-d vectors (first find_nearest)
+| Open
+| 0.0979
+| 1.24
+| 0.078 [0.078, 0.079]
+
+| D4 100,000 x 768-d vectors (first find_nearest)
+| First query
+| 0.659
+| 1.14
+| 0.579 [0.560, 0.590]
+
+| D4 100,000 x 768-d vectors (first find_nearest)
+| Peak memory
+| 923
+| 1330
+| 0.696 [0.686, 0.719]
+
+| D4, `warm_up()` first
+| Open
+| 0.098
+| 1.25
+| 0.079 [0.077, 0.080]
+
+| D4, `warm_up()` first
+| First query
+| 0.222
+| 0.794
+| 0.271 [0.267, 0.278]
+
+| D4, `warm_up()` first
+| Peak memory
+| 928
+| 1300
+| 0.716 [0.683, 0.748]
+
+| D4, `warm_up()` first
+| `warm_up()` call
+| 0.651
+| 0.305
+| 2.141 [2.028, 2.203]
+|===
+
+The databases are D1 to D3 and D4 as listed in the first column. Below 1.00 the native package is faster or smaller. D4 is a vector index of 768 dimensions: its first query loads or builds the vector graph.
+
+What to do with it:
+
+* For a short-lived process that reopens a database, such as a command-line tool, a hook or an agent step that starts a process for each call, use the native package: on the D1 database it opened in 0.0907 s and answered its first query in 0.0207 s, against 1.12 s and 0.614 s for the JVM package.
+* Do not call `warm_up()` to make a process faster. On D4 the call plus the first query took 0.873 s on the native package against 0.659 s for the first query alone, and 1.1 s against 1.14 s on the JVM package, so warm-up was not worth it on either. The call took 0.651 s on the native package and 0.305 s on the JVM package, and the first query after it took 0.222 s and 0.794 s. Call `warm_up()` only to choose when the cost is paid, for example in a service that has not taken traffic yet. See xref:how-to/vectors.adoc#rebuild-the-graph[Rebuild the graph].
+* Heap floor: every reopen of the D4 database (768-dimensional vectors) passed with a maximum heap of 512m on both packages. That was the smallest heap the study tried, so the true floor is at most that and can be lower. It is one data size, a sizing point and not a formula. The timed runs used a heap of 3g, and the peak memory of the whole process on D4 was 923 MiB (native) and 1330 MiB (JVM). To set the heap, see xref:installation.adoc#native-heap[Heap size] and xref:installation.adoc#jvm-options[JVM options].
+
+Where the figures come from: the https://github.com/ArcadeData/arcadedb-python/issues/355#issuecomment-7608264309[result comment] and the https://github.com/ArcadeData/arcadedb-python/issues/355#issuecomment-7610916262[rerun comment] of ArcadeData/arcadedb-python#355 (the rerun replaces only the D2 peak memory, which the first run could not read), the rules in the https://github.com/ArcadeData/arcadedb-python/issues/355#issuecomment-7432883718[rules comment]. One laptop, two pinned cores, relative figures: run your own.
+
 [#locking]
 === Locking
 
@@ -118,6 +238,71 @@ Each Python process starts one JVM, on the first database or server it creates. 
 === Which query language
 
 Both languages run through the same two calls, so the choice depends on the question you ask. Use openCypher for graph patterns and traversals: who knows whom, friends of friends, paths of a given length. Use SQL for document and table queries, schema, inserts, filters, aggregates, and pagination. The older SQL graph syntax (`MATCH {type: Person, as: p}` patterns, `out()`, `in()`, `outE()`, `inE()`, and `TRAVERSE`) is supported but not recommended for new code: openCypher is a graph pattern language shared by many databases and close to the ISO GQL standard (ISO/IEC 39075), so queries and skills carry over. This page shows both languages on one database. The languages themselves are documented in the main ArcadeDB manual, see the {arcadedb-docs-url}/reference/sql/sql-introduction[SQL reference] and the {arcadedb-docs-url}/reference/cypher/chapter[openCypher reference]; this guide does not repeat them.
+
+==== What each language costs
+
+The same question was written in SQL and in openCypher and timed on a graph of 100,000 vertices with 1,000,000 documents, 11 query shapes, each shape on its own on each package. A ratio below 1.00 means the openCypher form took less time than the SQL form. The two packages are never put in one ratio. A pair is read only when its A/A control (SQL against SQL) is clean or the pair's interval lies wholly outside the control's; a shape that fails that rule reports nothing.
+
+[cols="3,2,2"]
+|===
+| Shape
+| `arcadedb` (native): openCypher time / SQL time [95% interval], verdict
+| `arcadedb-jvm`: openCypher time / SQL time [95% interval], verdict
+
+| `point`: Read by key (indexed, parameter)
+| 1.022 [1.013, 1.026], openCypher slower
+| not read
+
+| `scan`: Filter, `ORDER BY` and `LIMIT` on a document type
+| 0.937 [0.925, 0.948], openCypher faster
+| 0.893 [0.863, 0.942], openCypher faster (read in the rerun)
+
+| `groupby`: Group by a category
+| 1.134 [1.111, 1.144], openCypher slower
+| not read
+
+| `hop1`: Traversal, one hop
+| 0.646 [0.645, 0.652], openCypher faster
+| 0.553 [0.526, 0.582], openCypher faster
+
+| `hop2`: Traversal, two hops
+| 0.783 [0.779, 0.786], openCypher faster
+| 0.728 [0.692, 0.792], openCypher faster
+
+| `varlen`: Count of distinct vertices within a fixed number of hops
+| 0.541 [0.536, 0.548], openCypher faster
+| 0.581 [0.551, 0.617], openCypher faster
+
+| `shortest`: Shortest path
+| 0.999 [0.995, 1.003], no difference
+| not read
+
+| `create1`: Create one record per call
+| 1.061 [1.050, 1.066], openCypher slower
+| not read
+
+| `upsert`: `UPDATE ... UPSERT` against `MERGE`
+| 1.034 [1.017, 1.048], openCypher slower
+| not read
+
+| `update`: Update records
+| 1.045 [1.031, 1.056], openCypher slower
+| not read
+
+| `batch`: Many rows per call from a list parameter
+| 1.208 [1.203, 1.216], openCypher slower
+| 1.138 [1.087, 1.192], openCypher slower
+|===
+
+What to do with it:
+
+* Traversals: use openCypher for one hop, two hops and variable-length counts. It took 0.646, 0.783 and 0.541 of the SQL time on the native package, and the same direction on the JVM package. Shortest path is the same in both languages on the native package (0.999).
+* Writes: use SQL. On the native package openCypher was slower for `batch` (1.208), `create1` (1.061), `update` (1.045) and `upsert` (1.034). On the JVM package only `batch` was read, in the same direction.
+* Reads by key and group by: use SQL (`point` 1.022, `groupby` 1.134 on the native package). The difference for `point` is small; choose by readability.
+* A filter with `ORDER BY` and `LIMIT`: openCypher was faster on both packages (0.937 on the native package).
+* The JVM package is only partly read: 5 of 11 pairs. The other 6 report nothing because the A/A control of their family was too noisy even after the one rerun the rules allow, so this page gives no advice for them on the JVM package. Do not read their absence as "no difference".
+
+These are relative figures from one laptop on two pinned cores, with `-Xmx3g`. Where the figures come from: the https://github.com/ArcadeData/arcadedb-python/issues/361#issuecomment-7608697862[result comment] and the https://github.com/ArcadeData/arcadedb-python/issues/361#issuecomment-7612754771[rerun comment] of ArcadeData/arcadedb-python#361 (the rerun replaces only the pairs that reported nothing), the rules in the https://github.com/ArcadeData/arcadedb-python/issues/361#issuecomment-7523022622[rules comment].
 
 === Write and read
 
