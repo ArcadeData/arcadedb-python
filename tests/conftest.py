@@ -4,14 +4,13 @@ Shared pytest fixtures and configuration for ArcadeDB tests.
 
 import functools
 import importlib.util
+import itertools
 import os
 import re
 import shutil
 import sys
 import threading
 from pathlib import Path
-
-import itertools
 
 import pytest
 
