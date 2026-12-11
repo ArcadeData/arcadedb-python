@@ -14,26 +14,46 @@ findings are only differences of what the engine offers, never of how it is writ
 - the engine classes that the native image configuration (`reachability-metadata.json`, `.properties`) names and that are gone;
 - the settings of `GlobalConfiguration` (new, removed, renamed key, scope, type, default value, allowed values, deprecated);
 - the index types (`Schema.INDEX_TYPE`);
-- the SQL statements and keywords (the ANTLR grammar) and the SQL functions and methods (the two default factories).
+- the SQL statements and keywords (the ANTLR grammar) and the SQL functions and methods (the two default factories);
+- the new public API of the engine, whether or not the bindings wrap the class today ("New public API in the engine", by package):
+  each new public type (class, interface, enum, record, annotation) and, for the types that already existed, the new public
+  methods and constructors, with the commit and pull request that added them. A type counts as public when it and every type
+  around it say `public` (or it is a member of an interface); a method when the type is public and it is `public` (or abstract or
+  default on an interface). Counts per class are given when the list is long. What this leaves out: sources outside
+  `engine/src/main/java/com/arcadedb` (test sources, and the other modules of the upstream repository: server, network, wire
+  protocols, studio, and so on); non-public types and members; methods marked `@Override` (they are not new for a caller); fields,
+  constants and enum constants (outside the classes the bindings wrap). Upstream marks no package as internal: at the time of
+  writing the engine has no `internal` or `impl` package, no `package-info.java` and no annotation that says "not API", so nothing
+  is left out on that ground. If upstream starts to, the exclusion goes into `api_excluded`. A new public type in a package that
+  one of the watched classes is in is relevant, so it alone makes the issue be written, and so does a new `feat` commit.
 
 Every finding names the upstream commit (and its pull request) that introduced it and the file.
 
-A comparison of signatures does not show every change: a new feature may arrive in a new class or in a module the scan does not
-read, and a behavior may change behind the same signature. So the report also lists, from the commit subjects alone, two sets of
-upstream commits of the range, each commit with its pull request:
+A comparison of signatures does not show every change: a behavior may change behind the same signature, and a feature may arrive
+in a module the scan does not read. So the report also lists, from the commit subjects alone, two sets of upstream commits of the
+range, each commit with its pull request:
 
 - every commit whose subject starts with `feat`, whatever it touched;
-- every commit whose subject starts with `fix` and that changed a watched file of a class the bindings use.
+- every commit whose subject starts with `fix` or `perf` and that changed a watched file of a class the bindings use (a speed
+  change in a class the bindings call is something the docs and the benchmark notes may quote).
 
 The other merged pull requests that touched watched files, without a finding and in neither list, are listed for context.
+
+What the scan cannot see: upstream rarely writes `feat` (it is a minority of the commits), so a new capability shows up through the
+new public API above or not at all; a change of behavior behind an unchanged signature, unless the commit says `fix` or `perf` and
+touches a watched file; a feature whose only trace is in a module outside `engine` (a server handler, a wire protocol, studio);
+a new method that is inherited or an override, and a new field or constant; a type that moved to another package (it is a new type
+in the new package and, when it was watched, a removed class); what the documentation or a release note says; whether a new public
+type is meant to be used from outside (the scan reads `public`, not intent); and anything that lies in a commit whose subject starts
+with neither word and touches no watched file and no new public type, which only the compare link of the report reaches.
 
 The result goes into one issue, "Engine changes to review". Its state is a hidden comment at the end of the issue text, so no file
 in the repository changes: while the issue is open, a run rewrites it with everything since its `base` and comments when there is
 a new finding or `feat` commit; when a person closes it, its `head` is reviewed, and the next run starts there. Only issues written
 by the workflow token (`github-actions[bot]`) are read, so nobody else can move the mark. Without such an issue the scan starts at
-FIRST_MARK. When nothing relevant changed, nothing is written. Relevant is a finding or a `feat` commit, so that a new feature is
-never silent. `fix` commits and the other pull requests alone are not: nothing is written, the mark stays, and the next report that
-is written holds them.
+FIRST_MARK. When nothing relevant changed, nothing is written. Relevant is a finding other than a new public method or a new public type outside the packages
+of the watched classes, or a `feat` commit, so that a new feature is never silent. New public methods, `fix` and `perf` commits and
+the other pull requests alone are not: nothing is written, the mark stays, and the next report that is written holds them.
 
 Without --publish nothing is written to GitHub (a dry run). --since and --until pick a range to look at and are for dry runs only:
 a run that writes always starts at the mark, so that only a closed issue can move it. No model and no API key is used: git,
@@ -1002,6 +1022,7 @@ def with_supertypes(engine: Engine, paths: set[str]) -> set[str]:
 SECTIONS = [
     ("broke", "Removed or changed in classes the bindings use"),
     ("added", "New in classes the bindings use"),
+    ("newapi", "New public API in the engine, by package"),
     ("exceptions", "Exception classes under the ones the bindings name"),
     ("settings", "Settings (GlobalConfiguration)"),
     ("index", "Index types"),
@@ -1018,6 +1039,12 @@ class Finding:
     path: str
     used: bool = False
     commit: Commit | None = None
+    # false for a finding that is listed but does not make the issue be written (a new public method)
+    notable: bool = True
+    package: str = ""  # "newapi" only
+    commits: list = dataclasses.field(
+        default_factory=list
+    )  # "newapi": every commit that added a part
 
     @property
     def key(self) -> str:
@@ -1045,8 +1072,8 @@ class Scan:
 
     @property
     def relevant(self) -> bool:
-        """Whether there is something to write. Fixes alone are not: they stay in the range until a report is written."""
-        return bool(self.findings or self.features)
+        """Whether there is something to write. New methods and fixes alone are not: they stay in the range until a report is written."""
+        return bool(any(f.notable for f in self.findings) or self.features)
 
     @property
     def digest(self) -> str:
@@ -1055,6 +1082,33 @@ class Scan:
         keys += [commit.sha for commit, _ in self.features + self.fixes]
         joined = "\n".join(sorted(keys))
         return hashlib.sha256(joined.encode()).hexdigest()[:16]
+
+
+def api_excluded(path: str) -> bool:
+    """Whether a file is outside the public API that the scan lists: only the main sources of the engine module count.
+
+    Upstream marks no package as internal (no `internal` or `impl` package, no `package-info.java`, no annotation), so nothing else is
+    left out here.
+    """
+    return not (path.startswith(ENGINE + "/") and path.endswith(".java"))
+
+
+def exposed(file: JavaFile, name: str) -> bool:
+    """Whether a type and every type around it is public."""
+    parts = name.split(".")
+    return all(
+        (t := file.types.get(".".join(parts[: n + 1]))) is not None and t.public
+        for n in range(len(parts))
+    )
+
+
+def public_api(file: JavaFile) -> dict[str, set[Method]]:
+    """Type name -> its public methods and constructors that are not `@Override`, for each public type of a file."""
+    return {
+        name: {m for m, flags in declared.methods.items() if not flags.override}
+        for name, declared in file.types.items()
+        if exposed(file, name)
+    }
 
 
 class Scanner:
@@ -1296,6 +1350,95 @@ class Scanner:
                     lambda rev, p=path: self.repo.read(rev, p) is None,
                     used=True,
                 )
+
+    # -- new public API -----------------------------------------------------------------------------------------------------------
+
+    def new_api(self, watched: set[str]) -> None:
+        """New public types, and new public methods and constructors of old types, in the engine module, wrapped or not."""
+        packages = set()
+        for path in watched:
+            file = self.java_at(self.head, path)
+            if not file.types:
+                file = self.java_at(self.base, path)
+            if file.package:
+                packages.add(file.package)
+        position = {c.sha: n for n, c in enumerate(self.commits)}
+        for path in sorted(self.by_file):
+            if api_excluded(path):
+                continue
+            old, new = self.java_at(self.base, path), self.java_at(self.head, path)
+            before, after = public_api(old), public_api(new)
+            added = {
+                name: (
+                    {m for m in methods if m not in before.get(name, set())},
+                    name not in before,
+                )
+                for name, methods in after.items()
+            }
+            if not any(methods or fresh for methods, fresh in added.values()):
+                continue
+            since = self.api_commits(path, before, after)
+            for name, (methods, fresh) in sorted(added.items()):
+                if not methods and not fresh:
+                    continue
+                commits = {
+                    c.sha: c
+                    for c in (
+                        [since.get((name, None))]
+                        if fresh
+                        else [since.get((name, m)) for m in methods]
+                    )
+                    if c
+                }
+                ordered = sorted(commits.values(), key=lambda c: position[c.sha])
+                shown = sorted(m.show(name.split(".")[-1]) for m in methods)
+                count = (
+                    "1 public method or constructor"
+                    if len(shown) == 1
+                    else f"{len(shown)} public methods and constructors"
+                )
+                if fresh:
+                    detail = f"{new.types[name].kind} {name}, {count}"
+                else:
+                    detail = f"{count.replace('public', 'new public', 1)}"
+                if 0 < len(shown) <= 3:
+                    detail += ": " + "; ".join(shown)
+                elif shown:
+                    detail += ", for example " + "; ".join(shown[:2])
+                self.findings.append(
+                    Finding(
+                        "newapi",
+                        "new type" if fresh else "new methods",
+                        f"{new.package}.{name}",
+                        detail,
+                        path,
+                        used=new.package in packages if fresh else path in self.direct,
+                        commit=ordered[-1] if ordered else None,
+                        notable=fresh and new.package in packages,
+                        package=new.package,
+                        commits=ordered,
+                    )
+                )
+
+    def api_commits(self, path: str, before: dict, after: dict) -> dict:
+        """(type, method) -> the commit after which it was there for good (`(type, None)` for the type itself)."""
+        found: dict = {}
+        previous = before
+        for commit in self.by_file.get(path, []):
+            try:
+                now = public_api(self.java_at(commit.sha, path))
+            except (WatchError, ValueError, KeyError, IndexError):
+                continue  # one odd intermediate state of a file is no reason to lose the range
+            for name, methods in now.items():
+                if name in after and name not in before and name not in previous:
+                    found[(name, None)] = commit
+                for method in methods:
+                    if method in after.get(name, set()) and method not in previous.get(
+                        name, set()
+                    ):
+                        found[(name, method)] = commit
+            previous = now
+        return found
 
     # -- exception classes ----------------------------------------------------------------------------------------------------------
 
@@ -1574,6 +1717,7 @@ class Scanner:
         )
         self.classes(set(watched))
         self.references()
+        self.new_api(set(watched))
         self.exceptions(set(watched))
         self.settings()
         self.index_types()
@@ -1599,7 +1743,7 @@ class Scanner:
         fixes = [
             (commit, touched)
             for commit in newest
-            if commit.starts_with("fix")
+            if (commit.starts_with("fix") or commit.starts_with("perf"))
             and (touched := [p for p in commit.files if p in watched])
         ]
         listed = {commit.sha for commit, _ in features + fixes}
@@ -1658,6 +1802,45 @@ def file_link(path: str, scan: Scan, removed: bool) -> str:
     return f"[{Path(path).name}]({UPSTREAM_WEB}/blob/{rev}/{path})"
 
 
+def api_links(finding: Finding, scan: Scan, limit: int = 3) -> str:
+    """The pull requests of a new public API row: up to `limit` of its commits, newest first, then a count."""
+    commits = finding.commits[::-1]
+    if not commits:
+        return upstream_link(None, scan.base, scan.head)
+    if len(commits) == 1:
+        return upstream_link(commits[0], scan.base, scan.head)
+    links = [
+        upstream_link(c, scan.base, scan.head, short=True) for c in commits[:limit]
+    ]
+    more = f", and {len(commits) - limit} more" if len(commits) > limit else ""
+    return ", ".join(links) + more
+
+
+def api_lines(listed: list[Finding], scan: Scan) -> list[str]:
+    """The rows of the new public API, one table for each package."""
+    lines: list[str] = []
+    for package in sorted({f.package for f in listed}):
+        lines += [
+            "",
+            f"### {code(package)}",
+            "",
+            "| Name | Change | What | Used | Upstream | File |",
+            "|---|---|---|---|---|---|",
+        ]
+        for f in sorted(
+            (f for f in listed if f.package == package), key=lambda f: f.subject
+        ):
+            row = finding_row(f, scan)
+            name = f.subject.removeprefix(package + ".")
+            row = row.replace(code(f.subject), code(name), 1)
+            lines.append(
+                row.replace(
+                    upstream_link(f.commit, scan.base, scan.head), api_links(f, scan), 1
+                )
+            )
+    return lines
+
+
 def finding_row(finding: Finding, scan: Scan) -> str:
     gone = finding.change in ("class removed or moved",)
     return (
@@ -1712,10 +1895,11 @@ def render(
     other_rows: int | None = None,
     fix_rows: int | None = None,
     feature_rows: int | None = None,
+    api_rows: int | None = None,
 ) -> str:
     base, head = scan.base[:9], scan.head[:9]
     full = f"the [run]({run_url})" if run_url else "a dry run of the script"
-    counted = f"{plural(len(scan.findings), 'finding')}, {plural(len(scan.features), '`feat` commit')}, and {plural(len(scan.fixes), '`fix` commit')} in classes the bindings use"
+    counted = f"{plural(len(scan.findings), 'finding')}, {plural(len(scan.features), '`feat` commit')}, and {plural(len(scan.fixes), '`fix` or `perf` commit')} in classes the bindings use"
     lines = [
         f"The upstream engine changed in ways that may need a change in the Python bindings: {counted}, between `{base}` ({scan.base_date[:10]}) and `{head}` ({scan.head_date[:10]}), {len(scan.commits)} upstream commits ([compare]({UPSTREAM_WEB}/compare/{scan.base}...{scan.head})).",
         "",
@@ -1736,9 +1920,16 @@ def render(
         fold = section == "added" and scan.folded
         if not listed and not fold:
             continue
-        shown = listed if rows is None else listed[:rows]
+        limit = api_rows if section == "newapi" and api_rows is not None else rows
+        shown = listed if limit is None else listed[:limit]
         lines += ["", f"## {title}"]
-        if shown:
+        if section == "newapi" and shown:
+            lines += [
+                "",
+                "Every new public type, and the new public methods and constructors of the types that already existed, in `engine/src/main/java/com/arcadedb`, whether or not the bindings wrap the class. Used: for a type, the bindings use a class of its package; for methods, the bindings name the class. Only a new type in such a package makes the issue be written.",
+            ]
+            lines += api_lines(shown, scan)
+        elif shown:
             lines += [
                 "",
                 "| Name | Change | What | Used | Upstream | File |",
@@ -1760,8 +1951,8 @@ def render(
             feature_rows,
         ),
         (
-            "Fixes in classes the bindings use (`fix` commits)",
-            "Commits whose subject starts with `fix` and that changed a watched file of a class the bindings use, newest first. A fix can change behavior and keep every signature.",
+            "Fixes and speed changes in classes the bindings use (`fix` and `perf` commits)",
+            "Commits whose subject starts with `fix` or `perf` and that changed a watched file of a class the bindings use, newest first. A fix can change behavior and keep every signature, and a speed change is something the docs and the benchmark notes may quote.",
             scan.fixes,
             fix_rows,
         ),
@@ -1791,25 +1982,27 @@ def render(
 
 
 def fit(scan: Scan, run_url: str = "", limit: int = BODY_LIMIT) -> str:
-    """The text of the issue, cut down until GitHub takes it: first the other pull requests, then the `fix` commits, then the rows
-    of each section, and the `feat` commits last. Each cut says how many lines it left out.
+    """The text of the issue, cut down until GitHub takes it: first the other pull requests, then the `fix` and `perf` commits,
+    then the rows of the new public API, then the rows of each section, and the `feat` commits last. Each cut says how many lines it left out.
     """
-    for rows, others, fixes, features in (
-        (None, None, None, None),
-        (None, 100, None, None),
-        (None, 30, None, None),
-        (None, 0, None, None),
-        (None, 0, 100, None),
-        (None, 0, 50, None),
-        (None, 0, 20, None),
-        (150, 0, 20, None),
-        (80, 0, 20, None),
-        (50, 0, 20, None),
-        (30, 0, 20, 60),
-        (15, 0, 10, 30),
-        (5, 0, 5, 10),
+    for rows, others, fixes, features, api in (
+        (None, None, None, None, None),
+        (None, 100, None, None, None),
+        (None, 30, None, None, None),
+        (None, 0, None, None, None),
+        (None, 0, 100, None, None),
+        (None, 0, 50, None, None),
+        (None, 0, 20, None, None),
+        (None, 0, 20, None, 150),
+        (None, 0, 20, None, 60),
+        (150, 0, 20, None, 30),
+        (80, 0, 20, None, 20),
+        (50, 0, 20, None, 15),
+        (30, 0, 20, 60, 10),
+        (15, 0, 10, 30, 5),
+        (5, 0, 5, 10, 0),
     ):
-        body = render(scan, run_url, rows, others, fixes, features)
+        body = render(scan, run_url, rows, others, fixes, features, api)
         if len(body) <= limit:
             return body
     raise WatchError(f"the issue text is longer than {limit} characters")
@@ -1822,10 +2015,10 @@ def new_since(scan: Scan, previous_head: str) -> tuple[list[Finding], list[Commi
     if previous_head not in shas:
         if previous_head != scan.base:
             return [], []
-        return list(scan.findings), features
+        return [f for f in scan.findings if f.notable], features
     later = set(shas[shas.index(previous_head) + 1 :])
     return (
-        [f for f in scan.findings if f.commit and f.commit.sha in later],
+        [f for f in scan.findings if f.notable and f.commit and f.commit.sha in later],
         [c for c in features if c.sha in later],
     )
 

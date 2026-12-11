@@ -421,10 +421,15 @@ def scan_of(repo, base=None, head=None):
     return ew.Scanner(repo, bindings(), base or repo.base, head or repo.head).run()
 
 
+def signatures(scan):
+    """The findings of the comparison of watched classes, without the list of new public API."""
+    return [f for f in scan.findings if f.section != "newapi"]
+
+
 def found(scan):
     return {
         (f.section, f.change, f.subject, f.detail): f.commit.pull_request
-        for f in scan.findings
+        for f in signatures(scan)
     }
 
 
@@ -475,13 +480,15 @@ def test_a_new_method_has_a_row_only_on_a_class_the_bindings_name():
         ),
     )
     scan = scan_of(repo)
-    assert [(f.subject, f.detail) for f in scan.findings] == [
+    assert [(f.subject, f.detail) for f in signatures(scan)] == [
         ("LocalDatabase", "void onTheClass()")
     ]
     assert scan.folded == 1
     body = ew.render(scan)
     assert "1 more new method names in watched classes" in body
-    assert "onTheSupertype" not in body
+    # the new public API lists it all the same, wrapped or not
+    assert "onTheSupertype" not in body.split("## New public API")[0]
+    assert "onTheSupertype" in body.split("## New public API")[1]
 
 
 def test_an_implemented_interface_lists_its_new_abstract_methods_only():
@@ -501,7 +508,7 @@ def test_an_implemented_interface_lists_its_new_abstract_methods_only():
     used.wrapped.add("com.arcadedb.database.Hook")
     used.implemented.add("com.arcadedb.database.Hook")
     scan = ew.Scanner(repo, used, repo.base, repo.head).run()
-    assert [(f.subject, f.detail) for f in scan.findings] == [
+    assert [(f.subject, f.detail) for f in signatures(scan)] == [
         ("Hook", "void required(int)")
     ]
     assert scan.folded == 2
@@ -844,17 +851,17 @@ def numbers(listed):
 def test_feat_commits_and_fix_commits_on_watched_classes_are_listed_with_their_pull_request():
     scan = scan_of(listed_engine())
     assert scan.findings == []
-    # newest first; a `feat` commit counts whatever it touched, a `fix` commit only when it changed a watched class
+    # newest first; a `feat` commit counts whatever it touched, a `fix` or `perf` commit only when it changed a watched class
     assert numbers(scan.features) == [4, 1]
-    assert numbers(scan.fixes) == [None, 2]
-    assert numbers(scan.others) == [7, 5]
+    assert numbers(scan.fixes) == [None, 5, 2]
+    assert numbers(scan.others) == [7]
     body = ew.render(scan)
     features, rest = body.split("## New features upstream", 1)[1].split("## Fixes", 1)
     fixes, others = rest.split("<details>", 1)
     assert "/pull/1)" in features and "/pull/4)" in features
     assert "(LocalDatabase.java)" in features
     assert "/pull/2)" in fixes and f"/commit/{scan.fixes[0][0].sha})" in fixes
-    assert "/pull/5)" in others and "/pull/2)" not in others
+    assert "/pull/5)" in fixes and "/pull/2)" in fixes and "/pull/7)" in others
     assert "/pull/3)" not in body
     assert "@" not in outside_code(body)
     assert not re.search(r"(?<![\w&])#\d", outside_code(body))
@@ -873,7 +880,9 @@ def test_a_feat_commit_alone_opens_the_issue_and_fix_commits_alone_do_not():
     ew.publish(api, "o/r", new, None, "")
     ((method, path, payload),) = api.calls
     assert (method, path) == ("POST", "repos/o/r/issues")
-    assert "0 findings, 1 `feat` commit, and 0 `fix` commits" in payload["body"]
+    assert (
+        "0 findings, 1 `feat` commit, and 0 `fix` or `perf` commits" in payload["body"]
+    )
     assert "/pull/2)" in payload["body"]
 
 
@@ -897,8 +906,7 @@ def test_a_newer_feat_commit_is_commented_on_and_a_newer_fix_only_rewrites_the_t
     assert "@" not in outside_code(text)
     # a `perf` and a `fix` commit: the list of fixes grew, so the text is rewritten, without a comment
     assert [call[:2] for call in update(4, 6)] == [("PATCH", "repos/o/r/issues/4")]
-    # a `perf` commit alone is nothing new
-    assert update(4, 5) == []
+    assert [call[:2] for call in update(4, 5)] == [("PATCH", "repos/o/r/issues/4")]
 
 
 def many_commits(word: str, count: int) -> list:
@@ -942,6 +950,189 @@ def test_the_shortest_cut_fits_when_every_part_is_long():
     scan.features, scan.fixes = many_commits("feat", 900), many_commits("fix", 900)
     scan.others = many_commits("perf", 900)
     assert len(ew.fit(scan, "https://example.invalid/run")) <= ew.BODY_LIMIT
+
+
+# -- the new public API --------------------------------------------------------------------------------------------------------------
+
+
+def api_engine(*commits: tuple):
+    return FakeRepo(FIRST, *commits)
+
+
+def api_of(scan):
+    return {f.subject: f for f in scan.findings if f.section == "newapi"}
+
+
+def test_new_public_types_and_methods_are_listed_by_package_with_their_commits():
+    unwrapped = f"{E}/vector/Vec.java"
+    pipe = "bolt/src/main/java/com/arcadedb/bolt/Pipeline.java"
+    test = "engine/src/test/java/com/arcadedb/vector/VecTest.java"
+    repo = api_engine(
+        (
+            "feat: a class the bindings do not wrap (#1)",
+            {
+                unwrapped: "package com.arcadedb.vector;\npublic class Vec { public Vec(int d) { } public int size() { return 0; } }\n",
+                pipe: "package com.arcadedb.bolt;\npublic class Pipeline { public void run() { } }\n",
+                test: "package com.arcadedb.vector;\npublic class VecTest { public void t() { } }\n",
+            },
+        ),
+        (
+            "perf: more of it (#2)",
+            {
+                unwrapped: "package com.arcadedb.vector;\npublic class Vec { public Vec(int d) { } public int size() { return 0; }"
+                ' public float dot(Vec o) { return 0; } public int hidden; void pkg() { } private void own() { } @Override public String toString() { return ""; }'
+                " static class Inner { public void x() { } } public static class Open { public Open() { } } }\n"
+            },
+        ),
+    )
+    api = api_of(scan_of(repo))
+    # only the engine module, public types and members, no override, no test source, no other module
+    assert sorted(api) == ["com.arcadedb.vector.Vec", "com.arcadedb.vector.Vec.Open"]
+    vec, inner = api["com.arcadedb.vector.Vec"], api["com.arcadedb.vector.Vec.Open"]
+    assert (vec.change, vec.package, vec.path) == (
+        "new type",
+        "com.arcadedb.vector",
+        unwrapped,
+    )
+    assert (
+        vec.detail
+        == "class Vec, 3 public methods and constructors: float dot(Vec); int size(); new Vec(int)"
+    )
+    # a type that exists from its first commit has that commit, even when a later one added more to it
+    assert [c.pull_request for c in vec.commits] == [1]
+    assert inner.detail == "class Vec.Open, 1 public method or constructor: new Open()"
+    assert [c.pull_request for c in inner.commits] == [2]
+
+
+def test_a_new_method_of_an_old_type_names_the_commits_that_added_it():
+    local = f"{E}/database/LocalDatabase.java"
+    body = LOCAL % "public void begin() { } %s"
+    repo = api_engine(
+        ("feat: one (#1)", {local: body % "public void one() { }"}),
+        ("fix: noise (#2)", {local: body % "public void one() { } /* x */"}),
+        (
+            "feat: two (#3)",
+            {local: body % "public void one() { } public void two(int a) { }"},
+        ),
+        (
+            "feat: three, then removed (#4)",
+            {
+                local: body
+                % "public void one() { } public void two(int a) { } public void gone() { }"
+            },
+        ),
+        (
+            "fix: removed again (#5)",
+            {local: body % "public void one() { } public void two(int a) { }"},
+        ),
+    )
+    scan = scan_of(repo)
+    ((name, finding),) = api_of(scan).items()
+    assert (
+        name == "com.arcadedb.database.LocalDatabase"
+        and finding.change == "new methods"
+    )
+    assert (
+        finding.detail
+        == "2 new public methods and constructors: void one(); void two(int)"
+    )
+    assert [c.pull_request for c in finding.commits] == [1, 3]
+    assert finding.commit.pull_request == 3
+    # a class the bindings name has a row for each new method, and the section says so
+    assert finding.used
+    body_text = ew.render(scan)
+    assert "## New public API in the engine, by package" in body_text
+    assert "### `com.arcadedb.database`" in body_text
+    section = body_text.split("## New public API")[1].split("\n## ")[0]
+    assert "[PR 3]" in section and "[PR 1]" in section and "[PR 4]" not in section
+
+
+def test_a_long_list_of_new_methods_is_a_count_with_two_examples():
+    local = f"{E}/database/LocalDatabase.java"
+    many = " ".join(f"public void m{n}() {{ }}" for n in range(6))
+    scan = scan_of(
+        api_engine(
+            ("feat: many (#1)", {local: LOCAL % f"public void begin() {{ }} {many}"})
+        )
+    )
+    (finding,) = [f for f in scan.findings if f.section == "newapi"]
+    assert (
+        finding.detail
+        == "6 new public methods and constructors, for example void m0(); void m1()"
+    )
+
+
+def test_a_new_public_type_in_a_package_the_bindings_use_is_relevant_and_a_method_is_not():
+    method = api_engine(
+        ("fix: a method (#1)", {f"{E}/database/Basic.java": BASIC % "void more();"})
+    )
+    assert api_of(scan_of(method)) and not scan_of(method).relevant
+    other = api_engine(
+        (
+            "fix: a type far away (#2)",
+            {
+                f"{E}/vector/Vec.java": "package com.arcadedb.vector;\npublic class Vec { }\n"
+            },
+        )
+    )
+    scan = scan_of(other)
+    assert (
+        api_of(scan)
+        and not api_of(scan)["com.arcadedb.vector.Vec"].used
+        and not scan.relevant
+    )
+    near = api_engine(
+        (
+            "fix: a type next to Database (#3)",
+            {
+                f"{E}/database/Cursor.java": "package com.arcadedb.database;\npublic interface Cursor { }\n"
+            },
+        ),
+        (
+            "fix: a package-private one (#4)",
+            {
+                f"{E}/database/Hidden.java": "package com.arcadedb.database;\nclass Hidden { }\n"
+            },
+        ),
+    )
+    scan = scan_of(near)
+    assert sorted(api_of(scan)) == ["com.arcadedb.database.Cursor"]
+    assert scan.relevant and numbers(scan.features) == []
+    api = FakeApi()
+    ew.publish(api, "o/r", scan, None, "")
+    ((method_, path, payload),) = api.calls
+    assert (method_, path) == ("POST", "repos/o/r/issues")
+    assert "`Cursor`" in payload["body"] and "/pull/3)" in payload["body"]
+    # the comment of a later run names the new type
+    before = scan_of(near, head=near.log[0].sha)
+    later = scan_of(near, head=near.log[1].sha)
+    assert ew.new_since(scan, "f" * 40) == ([], [])
+    assert ew.new_since(scan, near.base)[0][0].subject == "com.arcadedb.database.Cursor"
+    assert (
+        ew.new_since(scan, near.log[0].sha)[0] == []
+        and before.relevant
+        and later.relevant
+    )
+
+
+def test_the_new_public_api_is_cut_before_the_other_tables_and_says_how_many_rows_it_left_out():
+    scan = scan_of(changed_engine())
+    scan.findings = [
+        ew.Finding(
+            "newapi",
+            "new type",
+            f"com.arcadedb.p{n}.T{n}",
+            "d" * 200,
+            f"{E}/p/T.java",
+            package=f"com.arcadedb.p{n}",
+        )
+        for n in range(400)
+    ] + [f for f in scan.findings if f.section == "settings"]
+    full = ew.render(scan, "https://example.invalid/run")
+    body = ew.fit(scan, "https://example.invalid/run")
+    assert len(body) <= ew.BODY_LIMIT < len(full)
+    assert body.count("| new type |") < 400 and "more rows are in the [run]" in body
+    assert "arcadedb.page" in body
 
 
 # -- when and how it runs -------------------------------------------------------------------------------------------------------------
