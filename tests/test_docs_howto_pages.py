@@ -35,7 +35,7 @@ CASES = {
     "timeseries.adoc": (3, 2),
     "graph-analytics.adoc": (4, 3),
     "access-methods.adoc": (2, 2),
-    "performance.adoc": (2, 2),
+    "performance.adoc": (4, 4),
     "troubleshooting.adoc": (1, 1),
 }
 
