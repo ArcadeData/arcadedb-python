@@ -219,6 +219,22 @@ Args:
         accepts the argument and ignores it: it loads whole records either
         way, so the call costs the same.
 
+A hit whose record was deleted after the ranking is dropped from the list
+on both builds, and so is a hit whose record the engine answers as
+replaced: a result never pairs a distance with a record the search did not
+rank, so the list can hold fewer than ``k`` hits. The native build gets
+that from the engine (ArcadeData/arcadedb 9752381e9, in engines after
+26.12.1). The JVM build cannot tell a replaced record: the index answers
+``(RID, score)`` and nothing else, so when a delete frees the RID of a
+ranked record and an insert takes it between the ranking and the load of
+that hit, the hit is the new record with the old record's score. A
+deleted record that nobody replaced is dropped.
+
+On the native build with ``include_vector=False`` the drop happens at the
+search. A record that is deleted, or replaced by one that takes its RID,
+after the list came back is not dropped from it: its first read loads the
+record now at that RID, or raises ``ArcadeDBError`` when none is.
+
 Returns:
     List of tuples: [(record, score), ...]
     - record: The matching ArcadeDB record (Vertex, Document, or Edge)

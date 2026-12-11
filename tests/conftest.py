@@ -4,6 +4,7 @@ Shared pytest fixtures and configuration for ArcadeDB tests.
 
 import functools
 import importlib.util
+import itertools
 import os
 import re
 import shutil
@@ -17,7 +18,23 @@ import pytest
 # a test that should have run, and scripts/check_test_skips.py fails the CI job on any skip.
 collect_ignore = []
 
+
+def _release(version):
+    """The A.B.C of a package version such as 26.12.1 or 26.12.1.dev2, as a tuple of ints."""
+    parts = []
+    for piece in version.split(".")[:3]:
+        digits = "".join(itertools.takewhile(str.isdigit, piece))
+        parts.append(int(digits or 0))
+    return tuple(parts + [0] * (3 - len(parts)))
+
+
 import arcadedb  # noqa: E402  (the build under test decides which tests apply)
+
+# A build up to 26.12.1 has an engine without ArcadeData/arcadedb 9752381e9 (PR 14887), which the race test of #637 needs (a ranked
+# record that was deleted and whose RID was taken answers no record). The file is left out of collection until a later engine: a skip
+# would fail the parity gate, which accepts none. A 26.12.1.devN snapshot is left out too; drop the row when the engine moves on.
+if _release(arcadedb.__version__) <= (26, 12, 1):
+    collect_ignore.append("test_vector_replaced_hit_race.py")
 
 # "jvm" for the arcadedb-jvm distribution, "native" for the arcadedb distribution (the GraalVM native-image library).
 BACKEND = arcadedb.__backend__
@@ -64,6 +81,8 @@ if BACKEND != "native":
     collect_ignore.append("test_native_find_nearest_params.py")
     # find_nearest(include_vector=False) on the native wheel fills a hit's vector on first use (counts lookups of the native wrapper)
     collect_ignore.append("test_native_vector_hit_lazy.py")
+    # a vectorNeighbors row without a record is dropped by the native wrapper (fake engine rows)
+    collect_ignore.append("test_native_vector_hit_dropped.py")
     # the columnar insert's stored records are compared between the JSON and the columnar entry points of the native library
     collect_ignore.append("test_native_columnar_insert.py")
     # insert_columns(parallel=True) takes the columnar entry and stores what the row path stores (arcadedb_n_insert_colp with "parallel")
@@ -180,6 +199,7 @@ NATIVE_NOT_APPLICABLE = {
     "test_build_scripts.py": "build scripts of the JVM wheel",
     "test_build_no_uv_refresh.py": "build scripts of the JVM wheel",
     "test_build_wheel_check.py": "build scripts of the JVM wheel",
+    "test_vector_hit_dropped_jvm.py": "the (RID, score) pairs of the JVM build's index API and its Java record lookup",
     "test_query_vector_params_jvm.py": "the java.util objects the JVM build's parameter conversion builds",
     "test_insert_many_gc_pause.py": "the cyclic collector pause is the JVM build's (the native insert_many allocates nothing the collector tracks)",
     "test_graph_batch_tagged_shapes.py": "the JVM wheel's graph batch bulk path (bridge VertexBatcher and EdgeBatcher, the property-matrix fallback)",

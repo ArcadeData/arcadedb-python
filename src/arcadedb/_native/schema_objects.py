@@ -352,12 +352,12 @@ class NativeVectorIndex(_BaseVectorIndex):
                 # From ArcadeDB 26.11.1 (ArcadeData/arcadedb#10898) a vector row lists the record's
                 # properties once, on the row itself, and no longer under "record"
                 nested = {k: v for k, v in row.to_dict().items() if k != "distance"}
-            record = (
-                None
-                if nested is None
-                else _wrap_dict(
-                    self._database, nested, self._database._kind_of(nested.get("@type"))
-                )
+            if nested is None:
+                # The record is gone, or took the RID of the ranked one (an engine with ArcadeData/arcadedb 9752381e9, not in 26.12.1, answers a null record then):
+                # the hit is dropped, so a distance is never paired with a record the search did not rank
+                continue
+            record = _wrap_dict(
+                self._database, nested, self._database._kind_of(nested.get("@type"))
             )
             out.append((record, float(row.get("distance"))))
         return self._sort_results(out)[:k]
@@ -396,17 +396,19 @@ class NativeVectorIndex(_BaseVectorIndex):
             rid = props.pop("@rid", None)
             type_name = props.pop("@type", None)
             distance = props.pop("distance")
-            if rid is None:
-                record = None
-            else:
-                record = _wrap_partial(
-                    self._database,
-                    _rid_text(rid),
-                    type_name,
-                    self._database._kind_of(type_name),
-                    props,
-                    omitted,
-                )
+            if rid is None or type_name is None:
+                # The row answers no record: it was deleted, or another record took its RID after the ranking. Drop the hit,
+                # as the with-vector path does, rather than build a partial record that a later load would fill from the
+                # record that took the RID.
+                continue
+            record = _wrap_partial(
+                self._database,
+                _rid_text(rid),
+                type_name,
+                self._database._kind_of(type_name),
+                props,
+                omitted,
+            )
             out.append((record, float(distance)))
         return self._sort_results(out)[:k]
 
