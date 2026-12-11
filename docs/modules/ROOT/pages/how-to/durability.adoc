@@ -1,7 +1,7 @@
 = Durability settings
-:description: What set_wal_flush, arcadedb.txWalFlush, arcadedb.txWalGroupCommit and arcadedb.fileSync do, what the engine documents about a crash at each level, how to set them from Python on both builds, and how the async executor and GraphBatch keep durability settings of their own.
+:description: What set_wal_flush, arcadedb.txWalFlush, arcadedb.txWalGroupCommit and arcadedb.fileSync do, what the engine documents about a crash at each level, how to set them from Python on both builds, what each setting costs in time against the defaults, and how the async executor and GraphBatch keep durability settings of their own.
 
-// Sources: src/arcadedb/core.py (set_wal_flush), graph_batch.py, async_executor.py, and ArcadeDB 26.11.1: GlobalConfiguration.java (TX_WAL_FLUSH, TX_WAL_GROUP_COMMIT, FILE_SYNC), WALFile.java (the flush), TransactionContext.java, LocalDatabase.java, GraphBatch.java, ArcadeDBServer.java. The statements about Python are pinned by tests/test_durability_behavior.py. What a crash loses is the engine's statement: no test here can lose power.
+// Sources: the cost table is generated from the scorer output of ArcadeData/arcadedb-python#354 (the result comments there hold every figure), src/arcadedb/core.py (set_wal_flush), graph_batch.py, async_executor.py, jvm.py (heap_size, maxPageRAM), and ArcadeDB 26.11.1: GlobalConfiguration.java (TX_WAL_FLUSH, TX_WAL_GROUP_COMMIT, FILE_SYNC), WALFile.java (the flush), TransactionContext.java, LocalDatabase.java, GraphBatch.java, ArcadeDBServer.java. The statements about Python are pinned by tests/test_durability_behavior.py. What a crash loses is the engine's statement: no test here can lose power.
 
 You need this page if a commit that returned must survive a power loss or an operating system crash, or if you load data in bulk and want to know which durability it gets. The short version:
 
@@ -9,7 +9,7 @@ You need this page if a commit that returned must survive a power loss or an ope
 * `db.set_wal_flush("yes_nometadata")` or `db.set_wal_flush("yes_full")` makes every commit flush the WAL. It applies to the open `Database`, to every thread, and is not saved.
 * `ALTER DATABASE` with `arcadedb.txWalFlush` stores the same choice with the database, as the level `0`, `1` or `2`. A database that is already open does not follow it: close and open it again (see the warning in <<engine-settings,The settings of the engine>>).
 * `GraphBatch` and the async executor do not follow either. Each has its own setting, which this page lists.
-* This page gives no timing. A flush waits for the disk, and what that costs on your storage is yours to measure. No default is recommended here.
+* A flush waits for the disk, so it costs time. <<what-the-settings-cost,What the settings cost>> gives the measured cost of WAL off, both flush levels and two page cache sizes against the defaults, for both builds. The figures are from one laptop: what the same settings cost on your storage is yours to measure. No default is recommended here.
 
 What the levels mean for the engine is in the main manual: {arcadedb-docs-url}/concepts/transactions#wal-flush-durability[WAL flush and durability], and the settings are listed in {arcadedb-docs-url}/reference/settings[Settings]. The crash probes on xref:how-to/concurrency.adoc#durability[Concurrency, processes and crashes] show what a killed process loses, which is nothing that had returned from a commit.
 
@@ -83,6 +83,135 @@ Two more statements come from the text of the settings in `GlobalConfiguration.j
 
 * With group commit on (the default) and `txWalFlush` at `1` or `2`, a commit still returns only once its WAL is on disk. The transaction becomes visible to other transactions a few milliseconds before that. A crash in that window loses a transaction that other clients may already have read, while the client that committed it has not been answered yet. `arcadedb.txWalGroupCommit` set to `false` makes a transaction visible only after its WAL is on disk.
 * `arcadedb.fileSync` set to `false` skips every flush, the flush of the WAL at levels `1` and `2` included. Data then survives a crash of the process but not a power failure. Only the exact text `false` turns it off. The engine marks it for testing only.
+
+[[what-the-settings-cost]]
+== What the settings cost
+
+This is what a setting costs in time. What it gives up in crash safety is in the section above, and nothing here measures what survives a crash.
+
+What was measured: the wall time of one workload with one setting changed, as a ratio to the same workload with the defaults (above 1.000 the setting is slower), the median of at least 12 pairs of runs in alternating order (ABBA), with the 95% bootstrap interval, on the 26.12.1 packages from PyPI, on one laptop with two pinned cores. Each build is scored alone, and the two builds are never compared with each other. A figure appears only when the measurement told the result apart from an A/A control (the default against the default), as the rules in the first result comment of ArcadeData/arcadedb-python#354 say. The method, the rules and every result are in https://github.com/ArcadeData/arcadedb-python/issues/354#issuecomment-7606436181[the first result comment] and https://github.com/ArcadeData/arcadedb-python/issues/354#issuecomment-7610348031[the final result comment].
+
+The workloads: small transactions (2,000 transactions of 10 inserts and one update each, one commit per transaction, two unique indexes), one bulk load (500,000 documents with a unique index and a vector of 32 floats through `insert_many`, then a clean close), and `insert_arrow` of 200,000 vertices in 10 calls, then a clean close, in three shapes. The settings: `arcadedb.txWAL=false` (WAL off), `set_wal_flush("yes_nometadata")` and `set_wal_flush("yes_full")`, and a page cache (`arcadedb.maxPageRAM`) of 2,048 MB and of 128 MB against the default of a quarter of the heap, which was 768 MB at the 3 GB heap of the study. The two system properties were passed the same way on both builds, as described under <<engine-settings,The settings of the engine>>.
+
+// BEGIN generated by gen_table_354.py
+.`arcadedb` (native), wall time of the workload as a ratio to the default
+[cols="2,3,2,2,2"]
+|===
+| Workload | Setting | Ratio to default | 95% interval | Result
+
+| small transactions, 2,000 transactions
+| WAL off (`arcadedb.txWAL=false`)
+| 0.953
+| 0.941 to 0.958
+| faster
+
+| small transactions, 2,000 transactions
+| flush `yes_nometadata`
+| 8.939
+| 8.845 to 9.018
+| slower
+
+| small transactions, 2,000 transactions
+| flush `yes_full`
+| 8.876
+| 8.805 to 9.851
+| slower
+
+| bulk load, 500,000 documents
+| WAL off (`arcadedb.txWAL=false`)
+| 0.975
+| 0.974 to 0.976
+| faster
+
+| bulk load, 500,000 documents
+| flush `yes_nometadata`
+| 1.430
+| 1.411 to 1.446
+| slower
+
+| bulk load, 500,000 documents
+| flush `yes_full`
+| 1.422
+| 1.414 to 1.429
+| slower
+
+| bulk load, 500,000 documents
+| page cache 2,048 MB
+| 0.999
+| 0.990 to 1.001
+| no difference
+
+| bulk load, 500,000 documents
+| page cache 128 MB
+| 0.998
+| 0.993 to 1.000
+| no difference
+
+| `insert_arrow`, two INTEGER columns and 64 floats, 200,000 vertices
+| WAL off (`arcadedb.txWAL=false`)
+| 0.978
+| 0.972 to 0.983
+| faster
+
+| `insert_arrow`, an INTEGER and 96 floats, 200,000 vertices
+| WAL off (`arcadedb.txWAL=false`)
+| 1.004
+| 0.999 to 1.008
+| no difference
+
+| `insert_arrow`, scalars only, 200,000 vertices
+| WAL off (`arcadedb.txWAL=false`)
+| 1.002
+| 0.999 to 1.009
+| no difference
+
+|===
+
+.`arcadedb-jvm`, wall time of the workload as a ratio to the default
+[cols="2,3,2,2,2"]
+|===
+| Workload | Setting | Ratio to default | 95% interval | Result
+
+| small transactions, 2,000 transactions
+| flush `yes_nometadata`
+| 4.772
+| 4.561 to 5.072
+| slower
+
+| small transactions, 2,000 transactions
+| flush `yes_full`
+| 8.050
+| 6.556 to 8.827
+| slower
+
+| bulk load, 500,000 documents
+| flush `yes_full`
+| 1.064
+| 1.057 to 1.091
+| slower
+
+| `insert_arrow`, two INTEGER columns and 64 floats, 200,000 vertices
+| WAL off (`arcadedb.txWAL=false`)
+| 0.977
+| 0.966 to 0.988
+| faster
+
+| `insert_arrow`, an INTEGER and 96 floats, 200,000 vertices
+| WAL off (`arcadedb.txWAL=false`)
+| 0.987
+| 0.979 to 0.997
+| faster
+
+|===
+// END generated by gen_table_354.py
+
+The two JVM rows of the bulk load and of the small transactions were read against a noisy A/A control: their intervals lie wholly outside it, which is what the rules ask for. Where the measurement could not tell a setting from the default on `arcadedb-jvm`, the table has no row and this page says nothing about that setting on that build: WAL off for small transactions and for the bulk load, flush `yes_nometadata` and both page cache sizes for the bulk load, and WAL off for `insert_arrow` with scalars only (not resolved).
+
+What each setting gives up:
+
+* Flush levels: each commit waits until the data of the WAL file (`yes_nometadata`, `fdatasync`) or the data and the metadata (`yes_full`, `fsync`) are flushed, so you pay with time for a commit that survives a power failure. This is the engine's behaviour as documented in the section above. The cost is largest for small transactions, where there is a commit for every few rows, and smaller for one bulk load.
+* WAL off: `arcadedb.txWAL` is described by the engine as "Uses the WAL" (`GlobalConfiguration.java`, `TX_WAL`). The sources of this page do not say what a crash does to a database that runs without it, so this page does not say either. The two bulk paths that run without the WAL by default carry their own warnings: with `use_wal` off a crash in the middle of a `graph_batch()` import can lose its tail, and with the WAL off of the async executor a batch that `on_ok` reported can still be lost in a crash (see xref:reference/core.adoc[Database.graph_batch] and xref:reference/async_executor.adoc[AsyncExecutor]).
+* Page cache: the engine describes `arcadedb.maxPageRAM` as the "maximum amount of pages (in MB) to keep in RAM", a quarter of the maximum JVM heap when unset, and reduces a value above 80% of the heap to half of it (`GlobalConfiguration.java`, `MAX_PAGE_RAM`). A larger cache is memory that the process holds. The bulk load here is smaller than the default cache, so the table shows that a bigger cache does not help a load of this size, not that it never helps.
 
 == set_wal_flush
 
