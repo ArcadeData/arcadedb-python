@@ -1,4 +1,4 @@
-"""Opt-in JDK AOT cache (arcadedb.aot): key, paths, fallbacks. No JVM is started."""
+"""JDK AOT cache (on by default) (arcadedb.aot): key, paths, fallbacks. No JVM is started."""
 
 import hashlib
 import json
@@ -40,13 +40,16 @@ def _plan(env, args=(), version="1.0", sha="s"):
 
 def test_enabled_keyword_beats_environment(monkeypatch):
     monkeypatch.delenv(aot.ENV_ENABLE, raising=False)
-    assert aot.enabled(None) is False
+    assert aot.enabled(None) is True  # on by default
     monkeypatch.setenv(aot.ENV_ENABLE, "1")
     assert aot.enabled(None) is True
     assert aot.enabled(False) is False
-    monkeypatch.setenv(aot.ENV_ENABLE, "0")
-    assert aot.enabled(None) is False
-    assert aot.enabled(True) is True
+    for off in ("0", "false", "No", "OFF", " 0 "):
+        monkeypatch.setenv(aot.ENV_ENABLE, off)
+        assert aot.enabled(None) is False, off
+        assert aot.enabled(True) is True
+    monkeypatch.setenv(aot.ENV_ENABLE, "")
+    assert aot.enabled(None) is True
 
 
 def test_cache_dir_by_platform(monkeypatch, tmp_path):
@@ -273,15 +276,40 @@ def test_pid_alive():
     assert not aot._pid_alive(0)
 
 
-def test_jvm_aot_flags_off_by_default_and_never_raises(monkeypatch):
-    monkeypatch.delenv(aot.ENV_ENABLE, raising=False)
+def test_jvm_aot_flags_on_by_default_off_switch_and_warning_fallback(
+    monkeypatch, caplog
+):
+    calls = []
+    monkeypatch.setattr(jvm, "_extract_runtime_resource", lambda n: Path("."))
+    monkeypatch.setattr(jvm, "jar_fingerprint", lambda **k: {"sha256": "s"})
     monkeypatch.setattr(
-        aot, "jvm_flags_for", lambda *a, **k: pytest.fail("called while off")
+        aot, "jvm_flags_for", lambda *a, **k: calls.append(1) or ["-XX:flag"]
     )
+    # default: no variable, no argument -> on
+    monkeypatch.delenv(aot.ENV_ENABLE, raising=False)
+    assert jvm._aot_flags(None, [], "cp") == ["-XX:flag"] and calls
+    # explicit off: the argument and the variable
+    calls.clear()
+    assert jvm._aot_flags(False, [], "cp") == []
+    monkeypatch.setenv(aot.ENV_ENABLE, "0")
     assert jvm._aot_flags(None, [], "cp") == []
+    assert not calls
+    # a failure falls back to no flags with one warning, never an exception
+    monkeypatch.delenv(aot.ENV_ENABLE, raising=False)
     monkeypatch.setattr(
         aot, "jvm_flags_for", lambda *a, **k: (_ for _ in ()).throw(RuntimeError("x"))
     )
-    monkeypatch.setattr(jvm, "_extract_runtime_resource", lambda n: Path("."))
-    monkeypatch.setattr(jvm, "jar_fingerprint", lambda **k: {"sha256": "s"})
-    assert jvm._aot_flags(True, [], "cp") == []
+    with caplog.at_level("WARNING"):
+        assert jvm._aot_flags(None, [], "cp") == []
+    warnings = [r for r in caplog.records if r.levelname == "WARNING"]
+    assert len(warnings) == 1 and "AOT cache skipped" in warnings[0].getMessage()
+
+
+def test_unwritable_cache_dir_warns_once_and_starts_normally(env, monkeypatch, caplog):
+    monkeypatch.setattr(
+        aot.Path, "mkdir", lambda *a, **k: (_ for _ in ()).throw(PermissionError("ro"))
+    )
+    with caplog.at_level("WARNING"):
+        assert _plan(env) == []
+    warnings = [r for r in caplog.records if r.levelname == "WARNING"]
+    assert len(warnings) == 1 and "PermissionError" in warnings[0].getMessage()

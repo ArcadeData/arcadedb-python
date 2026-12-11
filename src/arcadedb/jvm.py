@@ -425,16 +425,16 @@ def start_jvm(
             start_jvm(heap_size="8g", common_pool_parallelism=8)
 
     aot (optional)
-        Opt in to the JDK AOT cache (Project Leyden): a per-user cache of loaded
+        The JDK AOT cache (Project Leyden): a per-user cache of loaded
         and linked classes that makes later starts faster. ``None`` (the default)
-        follows ``ARCADEDB_AOT`` (``1`` = on), which is off when unset; ``True``
+        follows ``ARCADEDB_AOT`` (``0`` = off), which is on when unset; ``True``
         and ``False`` override it. The first process trains the cache and the JVM
         writes it when that process exits normally. Any problem falls back to a
-        normal start. Ignored when the JVM is already started or when ``jvm_args``
+        normal start with one warning line. Ignored when the JVM is already started or when ``jvm_args``
         carry their own ``-XX:AOT*`` or ``-Xshare`` flags.
 
     ARCADEDB_AOT (optional)
-        ``1`` turns the AOT cache on (see ``aot``). ``ARCADEDB_AOT_CACHE=<file>``
+        ``0`` turns the AOT cache off (see ``aot``). ``ARCADEDB_AOT_CACHE=<file>``
         names the cache file; default: a file keyed by package version, JRE and
         jars in the per-user cache directory (Linux ``$XDG_CACHE_HOME/arcadedb/aot``
         or ``~/.cache/arcadedb/aot``).
@@ -654,7 +654,7 @@ def _redirect_java_stdio(log_dir: Path) -> None:
 
 
 def _aot_flags(aot: Optional[bool], jvm_args: list, classpath: str) -> list:
-    """AOT cache flags for this start; empty when off, unsupported or on any error."""
+    """AOT cache flags for this start; empty when turned off, unsupported or on any error (one warning)."""
     if not _aot.enabled(aot):
         return []
     try:
@@ -668,7 +668,11 @@ def _aot_flags(aot: Optional[bool], jvm_args: list, classpath: str) -> list:
             jar_fingerprint()["sha256"],
         )
     except Exception as exc:  # noqa: BLE001 - an optimisation must never fail a start
-        _LOGGER.debug("AOT cache skipped: %s: %s", type(exc).__name__, exc)
+        _LOGGER.warning(
+            "AOT cache skipped, starting without it (ARCADEDB_AOT=0 turns it off): %s: %s",
+            type(exc).__name__,
+            exc,
+        )
         return []
 
 

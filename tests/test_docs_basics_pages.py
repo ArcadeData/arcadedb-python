@@ -188,7 +188,7 @@ def test_start_jvm_blocks_run_on_the_jvm_build_and_do_not_on_the_native_build(tm
         else:
             # "The native package has no JVM, so `start_jvm` and the flags below do not exist there"
             assert result.returncode != 0, f"block {number} ran on the native build"
-    assert "heap_size" in start_jvm_configured and "aot=True" in aot
+    assert "heap_size" in start_jvm_configured and "aot=False" in aot
 
 
 def test_the_jvm_kwargs_block_prints_what_the_page_shows_on_both_builds(tmp_path):

@@ -99,7 +99,7 @@ The API is the same. The runtime is not. These are the differences you can plan 
 
 | Start-up
 | Fast. There is no JVM to start.
-| Slower. Every Python process starts a JVM first. The opt-in AOT cache shortens the start (xref:installation.adoc#jvm-aot[Faster start-up with the AOT cache]).
+| Slower. Every Python process starts a JVM first. The AOT cache, on by default, shortens the start (xref:installation.adoc#jvm-aot[Faster start-up with the AOT cache]).
 
 | Memory
 | Small footprint.
