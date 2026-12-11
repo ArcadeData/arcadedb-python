@@ -1,7 +1,7 @@
 = Performance: what to do first
 :description: The few changes that make most programs faster, in the order to try them: commit in batches, bind parameters, index what you filter on and check it with EXPLAIN, use the bulk calls, and pick the package for the job.
 
-// Sources: how-to/bulk-loads.adoc, how-to/transactions.adoc, how-to/key-value.adoc and which-package.adoc, which hold the measurements. The blocks are pinned by tests/test_docs_howto_pages.py. This page states no figure of its own.
+// Sources: how-to/bulk-loads.adoc, how-to/transactions.adoc, how-to/key-value.adoc and which-package.adoc, which hold the measurements. The blocks are pinned by tests/test_docs_howto_pages.py. The table of the last section comes from the study on ArcadeData/arcadedb-python#360; the other measurements are on the pages above.
 
 You need this page if a program is slower than you expect and you want to know what to try before you measure in detail. The order matters: the first items cost nothing and change the most.
 
@@ -10,6 +10,7 @@ You need this page if a program is slower than you expect and you want to know w
 . *Bind parameters.* A statement with `?` keeps the value out of the text, so one statement text serves every value, and a value cannot change the meaning of the statement.
 . *Index what you filter on, and check the plan.* Without an index a filter reads every record of the type. `EXPLAIN` shows whether the index is used.
 . *Read what you need.* A projection (`SELECT a, b`) is cheaper than a record, and `LIMIT` stops the engine early.
+. *Change or delete many records with one statement.* `UPDATE ... WHERE <condition>` or `DELETE FROM ... WHERE <condition>` in one transaction beat a loop over the keys. See <<Change or remove many records: one statement>>.
 . *Pick the package for the job.* `arcadedb` (native) is the default and `arcadedb-jvm` is for heavy, long-running loads. See xref:which-package.adoc[Which package?] for the measured differences.
 
 The blocks on this page run one after the other against one empty database. Every block assumes that `db` is an open database.
@@ -52,3 +53,121 @@ print("FETCH FROM INDEX" in plan())
 False
 True
 ----
+
+== Change or remove many records: one statement
+
+To change or delete many records that one condition selects, send one SQL statement with that condition, in one transaction: `UPDATE <type> SET ... WHERE <condition>` or `DELETE FROM <type> WHERE <condition>`. Do not select the keys and then send a statement or a record call for each one. The engine finds and writes the records itself, and the loop pays a call from Python, a lookup and a record write for every row.
+
+The block uses the `Reading` type from above, where `sensor` has an index. It adds one to the value of the 100 readings of sensor `s3`, and then deletes them:
+
+[source,python]
+----
+with db.transaction():
+    changed = db.command("sql", "UPDATE Reading SET value = value + 1 WHERE sensor = ?", "s3")
+    print(changed.first().get("count"))
+print(db.query("sql", "SELECT sum(value) AS total FROM Reading WHERE sensor = ?", "s3").first().get("total"))
+----
+
+[source,text]
+----
+100
+49900
+----
+
+[source,python]
+----
+with db.transaction():
+    removed = db.command("sql", "DELETE FROM Reading WHERE sensor = ?", "s3")
+    print(removed.first().get("count"))
+print(db.count_type("Reading"))
+----
+
+[source,text]
+----
+100
+900
+----
+
+The table gives the wall time of two loops as a multiple of the one statement (above 1 means the loop took longer). Each cell is the median over the rounds of the ratio within a round. The loops touch the same half of the rows as the statement. The first loop sends `UPDATE ... WHERE id = ?` or `DELETE FROM ... WHERE id = ?` for each key, with a commit every 10,000 rows. The second loop calls `lookup_by_key`, then `modify()`, `set` and `save()` (or `delete()`) on each record, with a commit every 10,000 rows. Every cell is above 1, so the statement was the fastest shape in all 12 cases, on both packages, at every size.
+
+[cols="2,2,2,2,2"]
+|===
+| Package and statement | Rows in the type | Loop of `WHERE id = ?` statements | Loop of record calls | Rounds
+
+| `arcadedb`, `UPDATE`
+| 10,000
+| 3.352
+| 11.741
+| 12
+
+| `arcadedb`, `UPDATE`
+| 100,000
+| 2.408
+| 9.559
+| 12
+
+| `arcadedb`, `UPDATE`
+| 1,000,000
+| 1.760
+| 6.532
+| 12
+
+| `arcadedb`, `DELETE`
+| 10,000
+| 2.405
+| 4.507
+| 12
+
+| `arcadedb`, `DELETE`
+| 100,000
+| 2.419
+| 4.628
+| 12
+
+| `arcadedb`, `DELETE`
+| 1,000,000
+| 1.281
+| 2.404
+| 12
+
+| `arcadedb-jvm`, `UPDATE`
+| 10,000
+| 1.772
+| 1.068
+| 48
+
+| `arcadedb-jvm`, `UPDATE`
+| 100,000
+| 2.256
+| 1.498
+| 12
+
+| `arcadedb-jvm`, `UPDATE`
+| 1,000,000
+| 2.397
+| 2.330
+| 12
+
+| `arcadedb-jvm`, `DELETE`
+| 10,000
+| 1.730
+| 1.082
+| 48
+
+| `arcadedb-jvm`, `DELETE`
+| 100,000
+| 2.099
+| 1.349
+| 12
+
+| `arcadedb-jvm`, `DELETE`
+| 1,000,000
+| 1.843
+| 1.406
+| 12
+
+|===
+
+What was measured: wall time of the whole pattern including the close of the database, as a ratio to the single statement, the median of 12 rounds (48 rounds for the two `arcadedb-jvm` units with 10,000 rows), on one laptop, with the 26.12.1 packages from PyPI. The type has a unique index on `id`, an index on the column that picks the rows, and six more properties. The method, the rules and the intervals are in the https://github.com/ArcadeData/arcadedb-python/issues/360#issuecomment-7607600289[first result comment] and the https://github.com/ArcadeData/arcadedb-python/issues/360#issuecomment-7608114417[rerun comment] of ArcadeData/arcadedb-python#360. Read the ratios as relative figures from one machine and run your own.
+
+A loop is still needed when each row gets its own new value that one statement cannot compute from the row and a few parameters, for example values that come from a Python function or from a file. Then send the statement with `WHERE id = ?` for each key inside one `db.transaction()` per few thousand rows, as in the first loop of the table.
