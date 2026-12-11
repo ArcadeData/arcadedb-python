@@ -268,17 +268,13 @@ jobs:
         with:
           python-version: "3.12"
 
+      # The Windows runner's Git Bash no longer ships unzip, so astral's install.sh fails there ("unzip: command not found").
+      # The pinned action downloads uv without it, on every OS.
       - name: Setup UV package manager
-        shell: bash
-        run: |
-          # Retry transient network failures (a connection reset failed a whole examples job on #8897); the
-          # script is downloaded first so a retried transfer is never piped half-written into sh.
-          installer="$(mktemp)"
-          curl -LsSf --retry 5 --retry-all-errors --retry-delay 5 -o "$installer" https://astral.sh/uv/0.13.10/install.sh
-          sh "$installer"
-          echo "$HOME/.local/bin" >> "$GITHUB_PATH"
-          export PATH="$HOME/.local/bin:$PATH"
-          uv --version
+        uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+        with:
+          version: "0.13.10"
+          enable-cache: false
 
       - name: Set UTF-8 encoding (Windows only)
         if: matrix.platform == 'windows/amd64' || matrix.platform == 'windows/arm64'
@@ -365,17 +361,13 @@ jobs:
         with:
           python-version: ${{ matrix.python-version }}
 
+      # The Windows runner's Git Bash no longer ships unzip, so astral's install.sh fails there ("unzip: command not found").
+      # The pinned action downloads uv without it, on every OS.
       - name: Setup UV package manager
-        shell: bash
-        run: |
-          # Retry transient network failures (a connection reset failed a whole examples job on #8897); the
-          # script is downloaded first so a retried transfer is never piped half-written into sh.
-          installer="$(mktemp)"
-          curl -LsSf --retry 5 --retry-all-errors --retry-delay 5 -o "$installer" https://astral.sh/uv/0.13.10/install.sh
-          sh "$installer"
-          echo "$HOME/.local/bin" >> "$GITHUB_PATH"
-          export PATH="$HOME/.local/bin:$PATH"
-          uv --version
+        uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+        with:
+          version: "0.13.10"
+          enable-cache: false
 
       # The wheel of this platform, built once by the build job and the same file for every Python.
       - name: Download the wheel of ${{ matrix.platform }}
