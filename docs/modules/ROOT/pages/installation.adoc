@@ -213,22 +213,22 @@ The bundled JRE ships the JVM's default class-data-sharing archive, dumped with 
 [[jvm-aot]]
 === Faster start-up with the AOT cache
 
-JDK 25 can keep an ahead-of-time (AOT) cache of the classes it loads and links at start-up (Project Leyden: the cache is https://openjdk.org/jeps/483[JEP 483], the one-step training run that writes it is https://openjdk.org/jeps/514[JEP 514]). A later JVM start then skips that work. The `{jvm-pkg-name}` package supports it and keeps it *off by default*. Turn it on with the environment variable `ARCADEDB_AOT=1`, or with `start_jvm(aot=True)` before the first database is created. The argument wins over the variable, so `aot=False` turns it off even when the variable is set.
+JDK 25 can keep an ahead-of-time (AOT) cache of the classes it loads and links at start-up (Project Leyden: the cache is https://openjdk.org/jeps/483[JEP 483], the one-step training run that writes it is https://openjdk.org/jeps/514[JEP 514]). A later JVM start then skips that work. The `{jvm-pkg-name}` package uses it *by default*. You do nothing to turn it on. Turn it off with the environment variable `ARCADEDB_AOT=0`, or with `start_jvm(aot=False)` before the first database is created. The argument wins over the variable, so `aot=True` turns it on even when the variable is `0`.
 
 [source,python,subs="attributes+"]
 ----
 from {import-name}.jvm import start_jvm
 
-start_jvm(aot=True)   # the same as ARCADEDB_AOT=1 in the environment
+start_jvm(aot=False)   # the same as ARCADEDB_AOT=0 in the environment
 ----
 
-How it works. The first process on a machine trains the cache: the JVM writes the file when that process exits normally. The next start checks the file with the bundled JVM and then uses it. The file is in your per-user cache directory (`$XDG_CACHE_HOME/arcadedb/aot` or `~/.cache/arcadedb/aot` on Linux). Set `ARCADEDB_AOT_CACHE=<file>` to name the file yourself. The cache records the jars it was made for, so each package version trains its own file. Any problem (a directory you cannot write, a full disk, a file the JVM refuses) gives a normal start. The same holds when your `jvm_args` carry their own `-XX:AOT*` or `-Xshare` flags: the package then adds nothing.
+How it works. The first process on a machine trains the cache: the JVM writes the file when that process exits normally. The next start checks the file with the bundled JVM and then uses it. The file is in your per-user cache directory (`$XDG_CACHE_HOME/arcadedb/aot` or `~/.cache/arcadedb/aot` on Linux). Set `ARCADEDB_AOT_CACHE=<file>` to name the file yourself. The cache records the jars it was made for, so each package version trains its own file. Any problem (a directory you cannot write, a full disk, a file the JVM refuses) gives a normal start, and the package logs one warning line. The same holds when your `jvm_args` carry their own `-XX:AOT*` or `-Xshare` flags: the package then adds nothing.
 
-==== When to turn it on
+==== When to turn it off
 
-Turn it on for short-lived processes, where the JVM start and the first queries are a large part of the run time: command-line tools, scripts, test runs and jobs that start often. Keep the cache directory between runs. A file system that is empty at every start trains again each time and pays the one-time cost each time.
+The cache helps most for short-lived processes, where the JVM start and the first queries are a large part of the run time: command-line tools, scripts, test runs and jobs that start often. Keep the cache directory between runs. A file system that is empty at every start (a fresh container, for example) trains again each time and pays the one-time cost each time. Turn the cache off there, or mount a directory that persists and point `ARCADEDB_AOT_CACHE` at a file in it.
 
-Do not bother with it for a long-running service. The cache changes the start only, and the measurement below shows no steady-state gain that we can rely on. If start-up time matters most and you can choose the package, `{native-pkg-name}` has no JVM to start (see xref:which-package.adoc[Which package?]).
+A long-running service gains little from it. The cache changes the start only, and the measurement below shows no steady-state gain that we can rely on, and no loss either. If start-up time matters most and you can choose the package, `{native-pkg-name}` has no JVM to start (see xref:which-package.adoc[Which package?]).
 
 ==== One-time costs
 
@@ -238,54 +238,81 @@ Do not bother with it for a long-running service. The cache changes the start on
 
 ==== What we measured
 
-One study, on one laptop (Linux x86_64), with `{jvm-pkg-name}` 26.11.1.dev0 on its bundled JDK 25. Each figure is the ratio of the time with `ARCADEDB_AOT=1` to the time without it, so a value below 1 means faster with the cache. The runs alternated between the two settings (ABBA order), 19 rounds each, and each figure has 18 clean pairs. The table gives the median ratio and its 95% interval. A control arm that repeated the setting without the cache gave an interval that includes 1 for each of the five figures that the study had to decide on, which is the check that the method does not invent a difference.
+One study, on one machine (Linux x86_64), with `{jvm-pkg-name}` 26.12.1 on its bundled JDK 25. Each figure is the time (or memory) with the AOT cache (B) divided by the time without it (A), so a value below 1 means faster or smaller with the cache. The runs alternated between the two settings (ABBA order). The table gives the median ratio over 28 clean pairs and its 95% interval. A control arm repeated A (the A/A interval), which is the check that the method does not invent a difference. Decision bars were fixed before the run: the cache goes on by default when every gated figure meets its bar (the upper end of the interval). All five did. The six figures below the first five are reported, not gated. The study is the https://github.com/ArcadeData/arcadedb-python/issues/560#issuecomment-7638504966[result comment on issue 560].
 
-* *First script* (the first five rows of the table): a new process on an existing graph database of 5,000 vertices and 15,000 edges. It imports the package, starts the JVM, opens the database, runs one SQL query by id and runs one openCypher 2-hop query. Each round takes the median of 5 new processes.
-* *Steady* (the last four rows of the table): one process that inserts 300,000 documents with `insert_many` (unique index, `commit_every=5000`), makes 100,000 point reads, and runs 5,000 openCypher 2-hop queries on a graph of 20,000 vertices and 60,000 edges after 500 warm-up queries.
-
-[cols="3,1,1"]
+[cols="2,1,1,1,1"]
 |===
-| Figure | Median ratio | 95% interval
+| Figure | Bar (upper end) | Median ratio B/A | 95% interval | A/A interval
 
-| First script, from `import` to the first openCypher result
-| 0.653
-| [0.648, 0.658]
+| `cold_total_ms`
+| `+< 0.85+`
+| 0.682
+| [0.673, 0.690]
+| [0.993, 1.008]
 
-| Opening the database
-| 0.482
-| [0.475, 0.489]
+| `insert_300k_ms`
+| `+<= 1.03+`
+| 0.997
+| [0.965, 1.024]
+| [0.987, 1.038]
 
-| First SQL query
-| 0.579
-| [0.562, 0.590]
+| `lookups_ms`
+| `+<= 1.03+`
+| 0.971
+| [0.951, 0.989]
+| [0.977, 1.008]
 
-| First openCypher query
-| 0.455
-| [0.431, 0.489]
+| `cypher_2hop_ms`
+| `+<= 1.03+`
+| 0.918
+| [0.883, 1.020]
+| [0.949, 1.028]
 
-| JVM start (`start_jvm()`)
-| 0.921
-| [0.911, 0.930]
-
-| Steady: `insert_many` of 300,000 documents
+| `peak_rss_mib`
+| `+<= 1.1+`
 | 1.000
-| [0.948, 1.036]
+| [0.990, 1.019]
+| [0.987, 1.006]
 
-| Steady: 100,000 point reads
-| 0.931
-| [0.877, 1.002]
+| `first_cypher_ms`
+| not gated
+| 0.413
+| [0.399, 0.422]
+| not run
 
-| Steady: 5,000 warm 2-hop openCypher queries
-| 0.943
-| [0.902, 0.996]
+| `first_sql_ms`
+| not gated
+| 0.620
+| [0.606, 0.629]
+| not run
 
-| Steady: peak memory (RSS)
-| 1.009
-| [0.940, 1.074]
+| `cold_open_ms`
+| not gated
+| 0.504
+| [0.487, 0.518]
+| not run
+
+| `cold_jvm_ms`
+| not gated
+| 1.215
+| [1.186, 1.223]
+| not run
+
+| `cypher_2hop_warmup_ms`
+| not gated
+| 0.704
+| [0.667, 0.730]
+| not run
+
+| `cold_peak_rss_mib`
+| not gated
+| 0.780
+| [0.776, 0.790]
+| not run
 
 |===
 
-The first script ran about a third faster with the cache (ratio 0.653, interval [0.648, 0.658]), and the gain is in opening the database and in the first queries. The steady rows show at most a small gain: the interval of the 2-hop queries ends just below 1, and the intervals of the insert, the point reads and the memory include 1. The interval of the insert reaches 1.036. This is why the cache stays opt-in. These figures come from one machine and one workload. Measure on your own before you rely on them.
+The first script, from `import` to the first openCypher result, takes about two thirds of the time with the cache (ratio 0.682). The gain is in opening the database and in the first queries. The steady figures and the peak memory do not get worse. The JVM start itself (`cold_jvm_ms`) is slower with the cache (ratio 1.215), and the time saved after it is larger. These figures come from one machine and one workload. Measure on your own before you rely on them.
 
 == Native build notes (`{native-pkg-name}`)
 
@@ -353,7 +380,7 @@ The facts that matter in a container are spread over several pages. This list co
 * *Memory limit.* `{native-pkg-name}` limits its heap to 50% of the container memory limit (the cgroup limit), and the engine also uses memory outside the heap. See <<native-heap>>. Each `{jvm-pkg-name}` process starts its own JVM, and each JVM sees the whole container limit. With several Python processes in one container, give each its own `heap_size`. See <<jvm-options>>.
 * *Transaction size.* A bulk load holds the rows of a transaction in memory until it commits, so a smaller commit size lowers the heap a load needs. See xref:how-to/bulk-loads.adoc[Bulk loads and commit size].
 * *Read-only file systems.* Neither package writes into the working directory. The log goes to a per-user state directory. When that directory cannot be written, the package logs a warning and uses a new directory under the system temp directory. To keep the log, set `ARCADEDB_LOG_DIR` to a writable volume. See xref:how-to/logs.adoc[Where the logs go]. The database directory itself must be on a writable volume.
-* *Start-up.* `{native-pkg-name}` has no JVM to start, so processes that start often, such as serverless functions and short jobs, start faster with it. See xref:which-package.adoc[Which package?]. With `{jvm-pkg-name}`, the opt-in AOT cache shortens the start: see <<jvm-aot>>.
+* *Start-up.* `{native-pkg-name}` has no JVM to start, so processes that start often, such as serverless functions and short jobs, start faster with it. See xref:which-package.adoc[Which package?]. With `{jvm-pkg-name}`, the AOT cache (on by default) shortens the start: see <<jvm-aot>>.
 * *Base image.* Use a glibc-based image, for example `python:3.12-slim`. Alpine and other musl-based images have no wheel. See <<requirements>>.
 
 == Next steps

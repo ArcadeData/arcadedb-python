@@ -6,7 +6,7 @@ archive dumped with another setting, and it does so without an error). These tes
 Python of the JVM matrix: the archive is in the wheel, the JVM maps it with the flags ``start_jvm`` builds (``-Xshare:on`` turns an
 unusable archive into a failed start; ``-Xlog:class+load`` shows a JDK class coming from the shared objects file), and an archive does not
 serve a JVM with other settings. The archive is the JVM's own default one, so a missing or mismatched file only means a start without it;
-the JDK AOT cache (``aot.py``, ``test_aot.py``) stays opt-in.
+the JDK AOT cache (``aot.py``, ``test_aot.py``) is separate and on by default.
 """
 
 import subprocess  # nosec B404 - runs the bundled JRE's java with fixed arguments

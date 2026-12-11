@@ -1,9 +1,9 @@
 """
-ArcadeDB Python Bindings - opt-in JDK AOT cache (Project Leyden, JEP 483/514/515)
+ArcadeDB Python Bindings - JDK AOT cache (Project Leyden, JEP 483/514/515)
 
-``ARCADEDB_AOT=1`` (or ``start_jvm(aot=True)``) lets the JVM keep a per-user
-ahead-of-time cache of the classes it loads and links at start-up, which makes
-the next start faster (cold start). It is off by default.
+The JVM keeps a per-user ahead-of-time cache of the classes it loads and links
+at start-up, which makes the next start faster (cold start). It is on by default;
+``ARCADEDB_AOT=0`` (or ``start_jvm(aot=False)``) turns it off.
 
 A cache records the absolute jar paths and each jar's mtime and size, so it
 cannot ship inside the wheel: the first process on a machine *trains* it
@@ -13,7 +13,7 @@ ignores a cache it cannot use instead of failing).
 
 Everything here degrades to a normal start. No function raises to the caller of
 ``start_jvm``: any failure (unwritable directory, full disk, unsupported JDK,
-unusable cache) leaves the JVM arguments untouched and logs one debug line.
+unusable cache) leaves the JVM arguments untouched and logs one warning line.
 
 Concurrency: one process at a time trains, chosen by an exclusive lock file
 that holds the trainer's pid. The others start normally. The trained file is
@@ -61,14 +61,14 @@ _USER_FLAG_PREFIXES = (
     "-XX:-UseSharedSpaces",
 )
 
-_TRUE = {"1", "true", "yes", "on"}
+_FALSE = {"0", "false", "no", "off"}
 
 
 def enabled(aot: Optional[bool]) -> bool:
-    """The keyword wins; without it ``ARCADEDB_AOT`` decides. Default off."""
+    """The keyword wins; without it ``ARCADEDB_AOT`` decides (``0``/``false``/``no``/``off`` = off). Default on."""
     if aot is not None:
         return bool(aot)
-    return os.environ.get(ENV_ENABLE, "").strip().lower() in _TRUE
+    return os.environ.get(ENV_ENABLE, "").strip().lower() not in _FALSE
 
 
 def cache_dir() -> Path:
@@ -408,7 +408,11 @@ def jvm_flags_for(
     try:
         return _plan(jvm_args, Path(jre_dir), classpath, package_version, jar_sha256)
     except Exception as exc:  # noqa: BLE001 - AOT is an optimisation only
-        _LOGGER.debug("AOT cache skipped: %s: %s", type(exc).__name__, exc)
+        _LOGGER.warning(
+            "AOT cache skipped, starting without it (ARCADEDB_AOT=0 turns it off): %s: %s",
+            type(exc).__name__,
+            exc,
+        )
         return []
 
 
