@@ -6,12 +6,12 @@
 You need this page if a program is slower than you expect and you want to know what to try before you measure in detail. The order matters: the first items cost nothing and change the most.
 
 . *Commit in batches, not per record.* A commit is the expensive step of a write. Put a loop of inserts in one transaction instead of one transaction per insert. See xref:how-to/bulk-loads.adoc[Bulk loads and commit size] for the size to use.
-. *Use the bulk calls for a load.* `insert_many`, `insert_dataframe` and `graph_batch` load rows in batches, with a commit per batch. See xref:how-to/dataframes-and-columns.adoc[DataFrames, Arrow and columns].
+. *Use the bulk calls for a load.* `insert_many`, `insert_dataframe` and `graph_batch` load rows in batches, with a commit per batch. See xref:how-to/dataframes-and-columns.adoc[DataFrames, Arrow and columns], and xref:how-to/bulk-loads.adoc#bulk-calls[Bulk calls against plain statements] for how much faster they are than a statement for each row.
 . *Bind parameters.* A statement with `?` keeps the value out of the text, so one statement text serves every value, and a value cannot change the meaning of the statement.
-. *Index what you filter on, and check the plan.* Without an index a filter reads every record of the type. `EXPLAIN` shows whether the index is used.
+. *Index what you filter on, and check the plan.* Without an index a filter reads every record of the type. `EXPLAIN` shows whether the index is used. See <<Which index kind for reads>> for the kind to pick.
 . *Read what you need.* A projection (`SELECT a, b`) is cheaper than a record, and `LIMIT` stops the engine early.
 . *Change or delete many records with one statement.* `UPDATE ... WHERE <condition>` or `DELETE FROM ... WHERE <condition>` in one transaction beat a loop over the keys. See <<Change or remove many records: one statement>>.
-. *Pick the package for the job.* `arcadedb` (native) is the default and `arcadedb-jvm` is for heavy, long-running loads. See xref:which-package.adoc[Which package?] for the measured differences.
+. *Pick the package for the job.* `arcadedb` (native) is the default and `arcadedb-jvm` is for heavy, long-running loads. See xref:which-package.adoc[Which package?] for the measured differences, and xref:how-to/databases-and-queries.adoc#reopen[Reopening an existing database] for a process that starts often.
 
 The blocks on this page run one after the other against one empty database. Every block assumes that `db` is an open database.
 
@@ -53,6 +53,64 @@ print("FETCH FROM INDEX" in plan())
 False
 True
 ----
+
+== Which index kind for reads
+
+The study measured the read side of the three index kinds `NOTUNIQUE`, `UNIQUE` and `UNIQUE_HASH`, each built before and after the load, against no index: 500,000 rows, one thread, a warm process, `int` and `str` keys (they behave alike, the table shows `int`), 7 rounds, on the released 26.12.1 packages. The cells are the median time of one call in µs, on the native package. Every cell runs the same SQL text and reads the result with `to_list()`.
+
+[cols="3,2,2,2"]
+|===
+| Index
+| Point read by key, `WHERE k = ?`
+| Range of 100 keys
+| `ORDER BY k LIMIT 100`
+
+| No index
+| 115,600
+| 178,618
+| 93,942
+
+| `NOTUNIQUE`, before load
+| 59.2
+| 667
+| 201,029
+
+| `NOTUNIQUE`, after load
+| 88
+| 752
+| 202,984
+
+| `UNIQUE`, before load
+| 59.4
+| 672
+| 203,019
+
+| `UNIQUE`, after load
+| 45.5
+| 600
+| 202,666
+
+| `UNIQUE_HASH`, before load
+| 41.4
+| 165,768
+| 94,293
+
+| `UNIQUE_HASH`, after load
+| 41.1
+| 165,105
+| 94,508
+|===
+
+What to do with it:
+
+* Index every property you read by key. A point read took 30 to 111 µs with any of the three kinds, against 116 to 140 ms with no index, which is about 1,272 to 4,653 times faster on the native package.
+* Use `UNIQUE` when the key is unique and `NOTUNIQUE` when it repeats if you also read ranges. A range of 100 keys took 600 to 1,120 µs with these two kinds, against 179 to 203 ms with no index. Built before or after the load made no difference that the study ranks; the cost of building the index is the write side and is not measured here.
+* `UNIQUE_HASH` is enough when the key is only read by equality: its point reads took 41.1 to 42.4 µs, against 45.5 to 111 µs for the other two kinds. It does not serve a range: a range took 0.924 to 0.945 of the no-index time, so treat it as a scan.
+* No index helps `ORDER BY k LIMIT 100`. On the native package `NOTUNIQUE` and `UNIQUE` were slower than no index, at 1.78 to 2.17 times the no-index time, and `UNIQUE_HASH` was the same as no index. The study did not look into why.
+
+The JVM package is only partly read, so this page gives it no full recommendation. In the rerun, 21 of 24 point-read rows have a verdict and all 21 are faster with an index: 53.2 to 231.9 µs against 61.0 to 75.1 ms with no index (ratios 0.001 to 0.004). Of its range rows, 4 of 12 are read (the A/A control of one key type was just outside the band for the rest); the ratios are 0.012 to 0.015 with `NOTUNIQUE` and `UNIQUE` and 0.950 to 1.023 with `UNIQUE_HASH`, the same pattern as the native package, but the rule does not read the rest, so take this as the direction and not as a measured figure. All 12 `ORDER BY ... LIMIT` rows with an index are too noisy to read, so the study says nothing about that query on the JVM package.
+
+Where the figures come from: the https://github.com/ArcadeData/arcadedb-python/issues/357#issuecomment-7617419232[result comment] (native table and ranges) and the https://github.com/ArcadeData/arcadedb-python/issues/357#issuecomment-7619597874[rerun comment] (the JVM figures) of ArcadeData/arcadedb-python#357. One laptop, one key column, one thread, default engine settings; not measured are other row counts, composite keys, null keys and concurrent writers. The write side of the same choice (build before or after the load) is ArcadeData/arcadedb-python#362.
 
 == Change or remove many records: one statement
 
