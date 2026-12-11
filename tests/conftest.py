@@ -11,13 +11,31 @@ import sys
 import threading
 from pathlib import Path
 
+import itertools
+
 import pytest
 
 # A test file that cannot run here is not collected, so nothing is reported as skipped: a skip means
 # a test that should have run, and scripts/check_test_skips.py fails the CI job on any skip.
 collect_ignore = []
 
+
+def _release(version):
+    """The A.B.C of a package version such as 26.12.1 or 26.12.1.dev2, as a tuple of ints."""
+    parts = []
+    for piece in version.split(".")[:3]:
+        digits = "".join(itertools.takewhile(str.isdigit, piece))
+        parts.append(int(digits or 0))
+    return tuple(parts + [0] * (3 - len(parts)))
+
+
 import arcadedb  # noqa: E402  (the build under test decides which tests apply)
+
+# A build up to 26.12.1 has an engine without ArcadeData/arcadedb 9752381e9 (PR 14887), which the race test of #637 needs (a ranked
+# record that was deleted and whose RID was taken answers no record). The file is left out of collection until a later engine: a skip
+# would fail the parity gate, which accepts none. A 26.12.1.devN snapshot is left out too; drop the row when the engine moves on.
+if _release(arcadedb.__version__) <= (26, 12, 1):
+    collect_ignore.append("test_vector_replaced_hit_race.py")
 
 # "jvm" for the arcadedb-jvm distribution, "native" for the arcadedb distribution (the GraalVM native-image library).
 BACKEND = arcadedb.__backend__

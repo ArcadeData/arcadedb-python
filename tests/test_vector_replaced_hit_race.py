@@ -5,7 +5,7 @@ properties next to the old record's distance. ArcadeData/arcadedb 9752381e9 (PR 
 wrappers drop it. The engine ranks and reads in one call, so the window cannot be opened from Python in a fixed order: a writer
 thread deletes and inserts without pause while the main thread searches, and every hit read must hold the distance of its own vector.
 
-Skipped until the engine of the build has that commit: 26.12.1 does not. The drop logic itself runs on every engine, without the
+Left out of collection (tests/conftest.py) until the engine of the build has that commit: 26.12.1 does not. The drop logic itself runs on every engine, without the
 race: ``test_native_vector_hit_dropped.py`` (fake engine rows) and ``test_vector_hit_dropped_jvm.py`` (a deleted record).
 """
 
@@ -18,25 +18,10 @@ import pytest
 DIM = 8
 N_DOC = 120
 ROUNDS = 150
-FIXED_IN = (26, 12, 2)  # the first release after 26.12.1, which has not got 9752381e9
-
-
-def _engine_version(db):
-    raw = str(db.query("sql", "SELECT version() AS v").first().get("v"))
-    parts = [
-        int(p) if p.isdigit() else 0
-        for p in raw.split()[0].split("-")[0].split(".")[:3]
-    ]
-    return tuple(parts + [0] * (3 - len(parts)))
 
 
 @pytest.fixture
 def race_db(temp_db):
-    version = _engine_version(temp_db)
-    if version < FIXED_IN:
-        pytest.skip(
-            f"engine {'.'.join(map(str, version))} lacks ArcadeData/arcadedb 9752381e9 (PR 14887)"
-        )
     temp_db.command("sql", "CREATE VERTEX TYPE Doc BUCKETS 1")
     temp_db.command("sql", "CREATE PROPERTY Doc.id INTEGER")
     temp_db.command("sql", "CREATE PROPERTY Doc.embedding ARRAY_OF_FLOATS")

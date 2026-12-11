@@ -43,7 +43,7 @@ def test_a_deleted_hit_is_dropped(ranked, monkeypatch, one_crossing):
     assert len(pairs) == 4
     gone = pairs[1]
     with db.transaction():
-        db.command("sql", f"DELETE FROM {gone.getFirst()}")
+        db.lookup_by_rid(str(gone.getFirst())).delete()
     if not one_crossing:
         monkeypatch.setattr("arcadedb.graph._graph_calls", lambda: None)
     wrapped = index._wrap_pair_results(pairs)

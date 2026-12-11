@@ -22,19 +22,13 @@ import sys
 import xml.etree.ElementTree as ET  # nosec B405 - parses the JUnit file pytest just wrote
 from typing import Iterable
 
-# (message pattern, operating systems it is allowed on, why). Nearly empty on purpose: every test runs on
+# (message pattern, operating systems it is allowed on, why). Empty on purpose: every test runs on
 # every platform in CI. A test file that cannot run on one is left out of collection in
 # tests/conftest.py (collect_ignore), which reports nothing as skipped. Some skips are unavoidable
 # (a Windows limitation, a case that needs an engine fix that is still upstream): add an entry for
 # those, with the platform, the reason, and the upstream issue in the third field. For an engine
 # bug prefer a strict xfail, which fails the suite as soon as the fix arrives.
-ALLOWED_SKIPS: tuple[tuple[str, tuple[str, ...], str], ...] = (
-    (
-        r"^engine \d+\.\d+\.\d+ lacks ArcadeData/arcadedb 9752381e9 \(PR 14887\)$",
-        ("linux", "darwin", "windows"),
-        "tests/test_vector_replaced_hit_race.py needs an engine with that commit; 26.12.1 has not got it (ArcadeData/arcadedb-python#637)",
-    ),
-)
+ALLOWED_SKIPS: tuple[tuple[str, tuple[str, ...], str], ...] = ()
 
 
 def skips(path: str) -> Iterable[tuple[str, str]]:
