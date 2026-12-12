@@ -17,6 +17,7 @@ import pytest
 
 import arcadedb
 from arcadedb import ArcadeDBError
+from tests import conftest
 
 
 def _uri(path) -> str:
@@ -422,19 +423,12 @@ def test_sql_export_database_takes_a_name_and_no_directory(graph_db):
             shutil.rmtree(Path("exports") / folder, ignore_errors=True)
 
 
-def _release(version):
-    """The A.B.C of a package version such as 26.12.1 or 27.1.1.dev0, as a tuple of ints."""
-    return tuple(
-        int("".join(c for c in p if c.isdigit()) or 0) for p in version.split(".")[:3]
-    )
-
-
 def test_sql_export_database_and_your_open_transaction(graph_db):
     """Up to 26.12.1 ``ExportDatabaseStatement`` calls ``rollbackAllNested()`` when a transaction is active. From ArcadeData/arcadedb
-    59e10edd5 (issue 14622) the export runs outside the caller's transaction and leaves it open; a build newer than 26.12.1 has it.
+    59e10edd5 (issue 14622) the export runs outside the caller's transaction and leaves it open; an engine newer than 26.12.1 has it.
     Either way the pending row is gone after the rollback.
     """
-    kept_open = _release(arcadedb.__version__) > (26, 12, 1)
+    kept_open = conftest.ENGINE_RELEASE > (26, 12, 1)
     name = f"adb-test-{uuid.uuid4().hex}.jsonl.tgz"
     os.makedirs("exports", exist_ok=True)
     target = Path("exports") / name
