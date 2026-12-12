@@ -422,8 +422,19 @@ def test_sql_export_database_takes_a_name_and_no_directory(graph_db):
             shutil.rmtree(Path("exports") / folder, ignore_errors=True)
 
 
-def test_sql_export_database_rolls_back_your_open_transaction(graph_db):
-    """``ExportDatabaseStatement`` calls ``rollbackAllNested()`` when a transaction is active."""
+def _release(version):
+    """The A.B.C of a package version such as 26.12.1 or 27.1.1.dev0, as a tuple of ints."""
+    return tuple(
+        int("".join(c for c in p if c.isdigit()) or 0) for p in version.split(".")[:3]
+    )
+
+
+def test_sql_export_database_and_your_open_transaction(graph_db):
+    """Up to 26.12.1 ``ExportDatabaseStatement`` calls ``rollbackAllNested()`` when a transaction is active. From ArcadeData/arcadedb
+    59e10edd5 (issue 14622) the export runs outside the caller's transaction and leaves it open; a build newer than 26.12.1 has it.
+    Either way the pending row is gone after the rollback.
+    """
+    kept_open = _release(arcadedb.__version__) > (26, 12, 1)
     name = f"adb-test-{uuid.uuid4().hex}.jsonl.tgz"
     os.makedirs("exports", exist_ok=True)
     target = Path("exports") / name
@@ -431,9 +442,10 @@ def test_sql_export_database_rolls_back_your_open_transaction(graph_db):
         graph_db.begin()
         graph_db.command("sql", "INSERT INTO Note SET text = 'pending'")
         graph_db.command("sql", f"EXPORT DATABASE file://{name}")
-        assert graph_db.is_transaction_active() is False
+        assert graph_db.is_transaction_active() is kept_open
     finally:
-        graph_db.rollback()
+        if graph_db.is_transaction_active():
+            graph_db.rollback()
         if target.exists():
             target.unlink()
     assert _count(graph_db, "Note") == 3

@@ -351,7 +351,12 @@ class NativeVectorIndex(_BaseVectorIndex):
             if nested is None and row.get("@rid") is not None:
                 # From ArcadeDB 26.11.1 (ArcadeData/arcadedb#10898) a vector row lists the record's
                 # properties once, on the row itself, and no longer under "record"
-                nested = {k: v for k, v in row.to_dict().items() if k != "distance"}
+                fields = row.to_dict()
+                if "record" in fields and fields["record"] is None:
+                    # A record that took the RID of the ranked one since the search: the engine keeps the row but answers a null
+                    # `record` entry and no property (ArcadeData/arcadedb 9752381e9). The hit is dropped like a gone one.
+                    continue
+                nested = {k: v for k, v in fields.items() if k != "distance"}
             if nested is None:
                 # The record is gone, or took the RID of the ranked one (an engine with ArcadeData/arcadedb 9752381e9, not in 26.12.1, answers a null record then):
                 # the hit is dropped, so a distance is never paired with a record the search did not rank
@@ -366,7 +371,7 @@ class NativeVectorIndex(_BaseVectorIndex):
         """``find_nearest(include_vector=False)``: the hits come back without the indexed vector, which loads on first use.
 
         ``expand(vectorNeighbors(..))`` alone ships every hit's vector, and the engine reads each record to build the row whatever
-        the columns asked for. Here the statement drops the vector (and the nested ``record`` column of an engine before 26.11.1),
+        the columns asked for. Here the statement drops the vector (the nested ``record`` column of an engine before 26.11.1 is dropped in Python, after the row came),
         and ``_Mixin._fill`` loads the record, once, by RID, the first time the vector or the whole record is needed.
         """
         from .records import _wrap_partial
@@ -378,9 +383,7 @@ class NativeVectorIndex(_BaseVectorIndex):
         if allowed_rids:
             options["filter"] = [_rid_text(r) for r in allowed_rids]
         prop = self._shim._prop
-        dropped = ", ".join(
-            "!" + _quote_name(name) for name in dict.fromkeys((prop, "record"))
-        )
+        dropped = "!" + _quote_name(prop)
         sql = f"SELECT *, {dropped} {_HITS_FROM}"  # nosec B608 - dropped is backtick-quoted schema names, the values go through ? parameters
         if options:
             sql = sql.replace("vectorNeighbors(?, ?, ?)", "vectorNeighbors(?, ?, ?, ?)")
@@ -396,6 +399,10 @@ class NativeVectorIndex(_BaseVectorIndex):
             rid = props.pop("@rid", None)
             type_name = props.pop("@type", None)
             distance = props.pop("distance")
+            if "record" in props and props.pop("record") is None:
+                # The row of a record that took the RID of the ranked one since the search: its `record` entry is null and it holds
+                # no property (ArcadeData/arcadedb 9752381e9). `*` keeps the entry for this, so the column is not dropped by name.
+                continue
             if rid is None or type_name is None:
                 # The row answers no record: it was deleted, or another record took its RID after the ranking. Drop the hit,
                 # as the with-vector path does, rather than build a partial record that a later load would fill from the
