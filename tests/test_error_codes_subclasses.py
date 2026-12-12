@@ -64,6 +64,15 @@ STAYS_UNKNOWN = {
     "com.arcadedb.server.ServerSettingRefusedException": _ILLEGAL_ARGUMENT,
     "com.arcadedb.server.http.RequestRefusedBeforeExecutionException": _WIRE,
     "com.arcadedb.server.http.handler.batch.MalformedBatchRecordException": _WIRE,
+    # new in the engine of 2026-12-11 (ArcadeData/arcadedb 5aa48a4034 and db058acfa9): each keeps the superclass it had, which the
+    # table answers as it did before the subclass existed; the engine made the classes to classify them as client errors on its side
+    "com.arcadedb.index.InvalidIndexDefinitionException": _ILLEGAL_ARGUMENT
+    + " (an analyzer class that does not exist)",
+    "com.arcadedb.index.NullIndexKeyException": _ILLEGAL_ARGUMENT
+    + " (a null key component under the ERROR null strategy)",
+    E
+    + "ExplicitLockViolationException": _TRANSACTION
+    + " (a write outside the resources an explicit LOCK named)",
 }
 
 
