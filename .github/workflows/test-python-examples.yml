@@ -127,7 +127,7 @@ jobs:
   # First job: Download ArcadeDB JARs (platform-agnostic)
   download-jars:
     name: Download ArcadeDB JARs
-    runs-on: ubuntu-24.04
+    runs-on: ubuntu-26.04
     # Draft PRs skip the whole workflow; marking the PR ready starts it.
     if: github.event_name != 'pull_request' || github.event.pull_request.draft == false
     outputs:

@@ -52,7 +52,7 @@ jobs:
   # The tag must be a bare PEP 440 version of the allowed kinds, and the next number of its base.
   validate-version:
     name: Validate tag
-    runs-on: ubuntu-24.04
+    runs-on: ubuntu-26.04
     timeout-minutes: 10
     outputs:
       version: ${{ steps.validate.outputs.version }}
@@ -116,7 +116,7 @@ jobs:
     name: Verify what may be published
     needs: [validate-version, test]
     if: ${{ !cancelled() && needs.validate-version.result == 'success' }}
-    runs-on: ubuntu-24.04
+    runs-on: ubuntu-26.04
     timeout-minutes: 15
     outputs:
       ok: ${{ steps.verify.outputs.ok }}
@@ -205,7 +205,7 @@ jobs:
     name: Publish to PyPI
     needs: [validate-version, verify]
     if: ${{ !cancelled() && needs.verify.result == 'success' }}
-    runs-on: ubuntu-24.04
+    runs-on: ubuntu-26.04
     timeout-minutes: 15
     environment:
       name: pypi

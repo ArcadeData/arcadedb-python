@@ -63,7 +63,7 @@ env:
 jobs:
   prerelease:
     name: Pre-release install lines
-    runs-on: ubuntu-24.04
+    runs-on: ubuntu-26.04
     timeout-minutes: 10
     steps:
       - name: Checkout code
@@ -91,7 +91,7 @@ jobs:
 
   links:
     name: Link check (built site)
-    runs-on: ubuntu-24.04
+    runs-on: ubuntu-26.04
     timeout-minutes: 15
     steps:
       - name: Checkout code
@@ -125,7 +125,7 @@ jobs:
 
   blocks:
     name: Run the code blocks (${{ matrix.backend }})
-    runs-on: ubuntu-24.04
+    runs-on: ubuntu-26.04
     timeout-minutes: 20
     strategy:
       fail-fast: false

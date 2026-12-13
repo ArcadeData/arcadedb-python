@@ -46,7 +46,7 @@ jobs:
   probe:
     name: Probe PyPI and JPype
     if: github.repository == 'ArcadeData/arcadedb-python'
-    runs-on: ubuntu-24.04
+    runs-on: ubuntu-26.04
     timeout-minutes: 10
     permissions:
       contents: read
@@ -89,7 +89,7 @@ jobs:
     name: Examples on Python 3.15
     needs: probe
     if: needs.probe.outputs.py315 == 'true'
-    runs-on: ubuntu-24.04
+    runs-on: ubuntu-26.04
     timeout-minutes: 90
     permissions:
       contents: read
@@ -207,7 +207,7 @@ jobs:
     name: SIGINT and SIGTERM tests on the JPype with the fix
     needs: probe
     if: needs.probe.outputs.jpype == 'true'
-    runs-on: ubuntu-24.04
+    runs-on: ubuntu-26.04
     timeout-minutes: 30
     permissions:
       contents: read

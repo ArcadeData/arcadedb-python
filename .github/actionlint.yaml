@@ -10,3 +10,8 @@ paths:
   .github/workflows/test-python-examples.yml:
     ignore:
       - 'shellcheck reported issue in this script: SC(2010|2012|2086|2129|2188):'
+
+# ubuntu-26.04 (GA, what ubuntu-latest points to) is not in actionlint 1.7.12, the latest release; declare it so the runner label check accepts it.
+self-hosted-runner:
+  labels:
+    - ubuntu-26.04
