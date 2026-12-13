@@ -204,19 +204,17 @@ def test_import_database_xml_vertices(temp_db_path, sample_xml_path):
         assert count == 2
 
 
-def test_import_database_neo4j_fixture(temp_db_path):
+def test_import_database_neo4j_fixture(temp_db_path, tmp_path):
+    # ArcadeDB tells a Neo4j APOC export by its content, but a .jsonl name selects the
+    # ArcadeDB JSONL format and there is no 'neo4j' file type, so the export is imported
+    # from a copy named .json with the positional URL form (#653).
     neo4j_file = _resource_path("neo4j-export-mini.jsonl")
     assert neo4j_file.exists()
+    neo4j_json = tmp_path / "neo4j-export-mini.json"
+    neo4j_json.write_bytes(neo4j_file.read_bytes())
 
     with arcadedb.create_database(temp_db_path) as db:
-        result = db.command(
-            "sql",
-            (
-                "IMPORT DATABASE WITH "
-                f"documents = '{_file_url(str(neo4j_file))}', "
-                "documentsFileType = 'neo4j'"
-            ),
-        )
+        result = db.command("sql", f"IMPORT DATABASE {_file_url(str(neo4j_json))}")
 
         _import_result_ok(result)
         # Neo4j import should create at least one type
