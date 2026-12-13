@@ -212,10 +212,8 @@ def test_import_database_neo4j_fixture(temp_db_path):
         result = db.command(
             "sql",
             (
-                "IMPORT DATABASE WITH "
-                f"documents = '{_file_url(str(neo4j_file))}', "
-                "documentsFileType = 'neo4j'"
-            ),
+                f"IMPORT DATABASE WITH documents = '{_file_url(str(neo4j_file))}'"
+            ),  # no documentsFileType: the importer has no 'neo4j' type and detects the export from the file (#653)
         )
 
         _import_result_ok(result)
