@@ -45,7 +45,7 @@ jobs:
       ${{ github.repository == 'ArcadeData/arcadedb-python' &&
       (github.event_name == 'workflow_dispatch' ||
       (github.event.workflow_run.conclusion == 'success' && github.event.workflow_run.event == 'push')) }}
-    runs-on: ubuntu-24.04
+    runs-on: ubuntu-26.04
     timeout-minutes: 15
     permissions:
       contents: write # create the release on the existing tag

@@ -43,7 +43,7 @@ jobs:
   # after the test workflow downloaded them.
   validate-version:
     name: Validate tag
-    runs-on: ubuntu-24.04
+    runs-on: ubuntu-26.04
     outputs:
       version: ${{ steps.validate.outputs.version }}
       base-version: ${{ steps.validate.outputs.base-version }}
@@ -133,7 +133,7 @@ jobs:
   verify-wheels:
     name: Verify wheels
     needs: [validate-version, test, test-examples]
-    runs-on: ubuntu-24.04
+    runs-on: ubuntu-26.04
     timeout-minutes: 20
     outputs:
       import-name: ${{ steps.verify.outputs.import-name }}
@@ -271,7 +271,7 @@ jobs:
   publish:
     name: Publish to PyPI
     needs: [validate-version, verify-wheels]
-    runs-on: ubuntu-24.04
+    runs-on: ubuntu-26.04
     timeout-minutes: 30
     environment: pypi-jvm
     permissions:
@@ -330,7 +330,7 @@ jobs:
       matrix:
         include:
           - platform: linux/amd64
-            runs-on: ubuntu-24.04
+            runs-on: ubuntu-26.04
           - platform: linux/arm64
             runs-on: ubuntu-24.04-arm
           - platform: darwin/arm64
