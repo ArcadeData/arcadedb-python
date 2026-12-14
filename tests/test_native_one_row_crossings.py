@@ -1,8 +1,8 @@
 """A created or updated record costs the fewest native crossings (conftest.py collects this file on the native backend only).
 
 ``save()`` of a new record and ``Vertex.new_edge`` read the row the statement returns, so they used the lazy form of the command
-(``arcadedb_n_cmd``: a cursor id, then a second crossing, ``arcadedb_n_next_bin``, for the row they always read). They now use the
-form whose reply carries the first rows (``arcadedb_n_exec``): one crossing. ``save()`` of a saved record spent four crossings (the
+(``arcadedbpy_cmd``: a cursor id, then a second crossing, ``arcadedbpy_next_bin``, for the row they always read). They now use the
+form whose reply carries the first rows (``arcadedbpy_exec``): one crossing. ``save()`` of a saved record spent four crossings (the
 transaction check, the SELECT of the stale-record check, and two for the UPDATE) and now spends three. The stale-record check still
 reads the stored record first: the engine's reply to an UPDATE comes after the write, and the check must refuse before writing
 anything inside the caller's transaction, so it cannot be read from the update's own result.
@@ -34,18 +34,18 @@ class _Crossings:
         self.names = []
         for attr in ("cmd", "call", "call_bin", "exec_query", "tx"):
             monkeypatch.setattr(lib, attr, self._spy(attr, getattr(lib, attr)))
-        real_close = lib._lib.arcadedb_n_rs_close_many
+        real_close = lib._lib.arcadedbpy_rs_close_many
 
         def close_many(*args):
-            self.names.append("arcadedb_n_rs_close_many")
+            self.names.append("arcadedbpy_rs_close_many")
             return real_close(*args)
 
-        monkeypatch.setattr(lib._lib, "arcadedb_n_rs_close_many", close_many)
+        monkeypatch.setattr(lib._lib, "arcadedbpy_rs_close_many", close_many)
 
     def _spy(self, attr, real):
         def spy(*args, **kwargs):
             # the transaction door is named by its entry point, as it was when it went through lib.call
-            name = "arcadedb_n_tx" if attr == "tx" else attr
+            name = "arcadedbpy_tx" if attr == "tx" else attr
             self.names.append(args[0] if attr in ("call", "call_bin") else name)
             return real(*args, **kwargs)
 
@@ -84,7 +84,7 @@ def test_saving_a_new_document_is_one_crossing(db, crossings):
         doc.save()
         assert crossings.names == [
             "exec_query"
-        ]  # was: arcadedb_n_cmd, then arcadedb_n_next_bin
+        ]  # was: arcadedbpy_cmd, then arcadedbpy_next_bin
     assert doc.get_identity() is not None
 
 
@@ -95,7 +95,7 @@ def test_saving_a_new_vertex_with_a_float_array_is_one_crossing(db, crossings):
         crossings.reset()
         vertex.save()
         assert crossings.names == [
-            "arcadedb_n_exec_bin"
+            "arcadedbpy_exec_bin"
         ]  # the float side buffer: the long path, still one crossing
 
 
@@ -183,7 +183,7 @@ def test_updating_a_saved_record_in_strict_mode_is_three_crossings(db, crossings
         crossings.reset()
         record.save()
         # the transaction check, the SELECT of the stale-record check, the UPDATE (was four: the UPDATE took two)
-        assert crossings.names == ["arcadedb_n_tx", "exec_query", "exec_query"]
+        assert crossings.names == ["arcadedbpy_tx", "exec_query", "exec_query"]
     assert db.lookup_by_rid(rid).get("a") == 2
 
 
@@ -197,7 +197,7 @@ def test_an_update_that_reads_its_row_back_in_strict_mode_is_three_crossings(
         record.set("brand_new", "value")  # a new property is read back (RETURN AFTER)
         crossings.reset()
         record.save()
-        assert crossings.names == ["arcadedb_n_tx", "exec_query", "exec_query"]
+        assert crossings.names == ["arcadedbpy_tx", "exec_query", "exec_query"]
     assert db.lookup_by_rid(rid).get("brand_new") == "value"
 
 
@@ -247,11 +247,11 @@ def test_with_auto_transaction_off_again_the_transaction_check_comes_back(
     crossings.reset()
     with pytest.raises(ArcadeDBError, match="Transaction not begun"):
         record.save()
-    assert crossings.names == ["arcadedb_n_tx"]  # refused before it reads anything
+    assert crossings.names == ["arcadedbpy_tx"]  # refused before it reads anything
     with db.transaction():
         crossings.reset()
         record.save()
-        assert crossings.names == ["arcadedb_n_tx", "exec_query", "exec_query"]
+        assert crossings.names == ["arcadedbpy_tx", "exec_query", "exec_query"]
     assert db.lookup_by_rid(rid).get("a") == 2
 
 
@@ -329,7 +329,7 @@ def test_an_update_outside_a_transaction_in_strict_mode_raises_before_reading(
     crossings.reset()
     with pytest.raises(ArcadeDBError, match="Transaction not begun"):
         record.save()
-    assert crossings.names == ["arcadedb_n_tx"]
+    assert crossings.names == ["arcadedbpy_tx"]
 
 
 # -- vetoes and errors of the first row, through the form whose reply carries the row
@@ -368,7 +368,7 @@ def test_a_before_update_veto_writes_nothing_and_the_next_save_is_no_conflict(
     with db.transaction():
         crossings.reset()
         assert mutable.save() is mutable
-        assert crossings.names == ["arcadedb_n_tx", "exec_query", "exec_query"]
+        assert crossings.names == ["arcadedbpy_tx", "exec_query", "exec_query"]
     assert extras.veto_count() == vetoes + 1
     assert db.lookup_by_rid(rid).get("name") == "a"  # nothing written
     veto.remove()
@@ -388,7 +388,7 @@ def test_a_before_update_veto_on_an_update_that_reads_its_row_back(db, crossings
     with db.transaction():
         crossings.reset()
         assert mutable.save() is mutable
-        assert crossings.names == ["arcadedb_n_tx", "exec_query", "exec_query"]
+        assert crossings.names == ["arcadedbpy_tx", "exec_query", "exec_query"]
     assert extras.veto_count() == vetoes + 1
     stored = db.lookup_by_rid(rid)
     assert stored.get("extra") is None and stored.get("name") == "a"

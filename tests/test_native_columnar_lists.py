@@ -1,7 +1,7 @@
-"""insert_many sends ragged lists of ints and floats through the columnar entry (kinds I Q E R of ``arcadedb_n_insert_colp``).
+"""insert_many sends ragged lists of ints and floats through the columnar entry (kinds I Q E R of ``arcadedbpy_insert_colp``).
 
 Needs the native library, so conftest.py collects this file on the native backend only. Each test loads the same rows twice, once with the
-switch ``lib.COLP_LISTS`` off (the lists travel inside the JSON text of the chunk, ``arcadedb_n_insert_rows``) and once on, and compares the
+switch ``lib.COLP_LISTS`` off (the lists travel inside the JSON text of the chunk, ``arcadedbpy_insert_rows``) and once on, and compares the
 stored records value by value and type by type; a spy on the crossing proves which entry point ran. The decoder is in the library built by
 CI: a library without it (``lib.COLP_LISTS`` false from the start) fails the tests that need it, it does not skip them.
 """
@@ -14,7 +14,7 @@ import pytest
 
 from arcadedb._native import lib  # noqa: E402
 
-COLP, ROWS = "arcadedb_n_insert_colp", "arcadedb_n_insert_rows"
+COLP, ROWS = "arcadedbpy_insert_colp", "arcadedbpy_insert_rows"
 
 
 @pytest.fixture

@@ -1,4 +1,4 @@
-"""Packing of whole columns for ``arcadedb_n_insert_colp``: the columnar bulk insert of the native backend.
+"""Packing of whole columns for ``arcadedbpy_insert_colp``: the columnar bulk insert of the native backend.
 
 A column crosses as raw memory, not as JSON text: the image reads each buffer in place and builds the documents without a parser. This
 module only decides how a column is laid out and hands the addresses over; it needs no native library, so the layouts are unit-tested

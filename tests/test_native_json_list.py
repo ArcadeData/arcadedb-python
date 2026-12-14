@@ -109,7 +109,7 @@ class TestUntaggedResultSkipsTheWalk:
         got = db.query("sql", "SELECT id, name FROM Doc ORDER BY id").to_json_list()
         assert (
             len(spy["replies"]) >= 3
-        )  # 256, then 2048 + 696 through arcadedb_n_next_bin
+        )  # 256, then 2048 + 696 through arcadedbpy_next_bin
         assert all(restored is False for restored, _ in spy["replies"])
         assert spy["walk"] == 0
         assert [r["id"] for r in got] == list(range(3000))

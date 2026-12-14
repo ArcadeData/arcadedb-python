@@ -1,7 +1,7 @@
 """Packing of columns for the native backend's columnar insert (``arcadedb/_native/columnar.py``).
 
 No native library is needed: the layouts (kinds, offsets, null bitmaps, which columns are refused) are read back from the addresses the
-packer would hand to ``arcadedb_n_insert_colp``. The run-time half, which compares the stored records of the JSON and the columnar paths,
+packer would hand to ``arcadedbpy_insert_colp``. The run-time half, which compares the stored records of the JSON and the columnar paths,
 is in ``test_native_columnar_insert.py``, collected on the native backend only.
 """
 

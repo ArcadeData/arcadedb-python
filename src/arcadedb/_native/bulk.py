@@ -1,4 +1,4 @@
-"""Columnar bulk insert through one crossing (``arcadedb_n_insert_colp``): whole columns go over by address, with no JSON text. Numpy
+"""Columnar bulk insert through one crossing (``arcadedbpy_insert_colp``): whole columns go over by address, with no JSON text. Numpy
 ints, floats and bools, lists of one value type (None is a null), strings (UTF-8 bytes plus offsets, as Arrow lays them out), float32
 vector columns, date-times, dates, decimals, bytes and Arrow arrays are laid out by :mod:`.columnar`; anything else (nested values,
 mixed-type columns, integers past 64 bits) returns None and the caller uses the per-row JSON path. The documents are built image-side as
@@ -21,7 +21,7 @@ def _usable():
         _ENABLED
         and columnar._np is not None
         and lib._lib is not None
-        and hasattr(lib._lib, "arcadedb_n_insert_colp")
+        and hasattr(lib._lib, "arcadedbpy_insert_colp")
     )
 
 
@@ -31,7 +31,7 @@ def _send(db, type_name, packed, rows, commit_every, prefix, fid=None, narrow=Fa
     spec = columnar.spec_of(packed)
     return _call(
         prefix,
-        "arcadedb_n_insert_colp",
+        "arcadedbpy_insert_colp",
         db._h,
         lib.b(type_name),
         lib.b(columnar.header_of(rows, commit_every, packed, fid, narrow=narrow)),
@@ -115,7 +115,7 @@ def rids_of(out):
 
 
 def create_vertices_columns(gb, type_name, rows, declared, prefix):
-    """One ``GraphBatch.create_vertices`` chunk (a list of dicts) through ``arcadedb_n_gb_colp``: the rows cross as columns by address and
+    """One ``GraphBatch.create_vertices`` chunk (a list of dicts) through ``arcadedbpy_gb_colp``: the rows cross as columns by address and
     the RIDs come back in an int64 buffer, one crossing and one transaction, as the JSON route has it. Returns the list of RID texts, or None
     when the chunk needs the JSON route (nothing was sent then): rows that do not all have the same keys in the same order, a value no column
     holds (a nested list or map, a mixed-type column, a set, a NaT, a numpy scalar, an integer past 64 bits, a lone surrogate), an empty chunk or a
@@ -147,7 +147,7 @@ def create_vertices_columns(gb, type_name, rows, declared, prefix):
 
     reply = _call(
         prefix,
-        "arcadedb_n_gb_colp",
+        "arcadedbpy_gb_colp",
         gb._gb,
         lib.b(type_name),
         lib.b(columnar.header_of(count, 0, cols, last=last)),

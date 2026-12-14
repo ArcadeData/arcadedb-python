@@ -1,4 +1,4 @@
-"""Column frames on the native build: the glue between ``arcadedb_n_next_col`` and the decoder both wheels share (``arcadedb._columnar``).
+"""Column frames on the native build: the glue between ``arcadedbpy_next_col`` and the decoder both wheels share (``arcadedb._columnar``).
 
 A result of the native build reaches Python in two forms. The rows after the first reply are column frames, which the library writes and
 the shared decoder reads. The first reply of a query (up to ``_FIRST_BATCH`` rows) is JSON text that the row APIs read, and a columnar read

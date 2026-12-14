@@ -2,7 +2,7 @@
  * SPDX-License-Identifier: Apache-2.0
  *
  * Phase 7: a ResultSet that has pulled its first rows from the engine (the statement has run) without encoding them. The
- * rows are encoded when the caller reads them (arcadedb_n_next); a caller that only closes the result (an INSERT whose
+ * rows are encoded when the caller reads them (arcadedbpy_next); a caller that only closes the result (an INSERT whose
  * created record nobody reads) never pays for the encoding of the record, the vector in it included.
  */
 package org.humemai.nativelib;

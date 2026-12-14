@@ -1,6 +1,6 @@
 """The signature table of ``lib._load()`` uses only the one-letter ctypes aliases that the function defines (ArcadeData/arcadedb-python #388, #398).
 
-``_load()`` writes ``sigs = {"arcadedb_n_...": [P, L, S, ...]}`` with one letter per ctypes type, defined a few lines above it
+``_load()`` writes ``sigs = {"arcadedbpy_...": [P, L, S, ...]}`` with one letter per ctypes type, defined a few lines above it
 (``P, L, N, S = ctypes.c_void_p, ...``). A letter that is not defined is a NameError on the first load of the native library, so no
 native test can run and no wheel loads. Which letter the integer is called differs between bases (``main`` has ``N``, the 26.11.1.post3 release
 line has ``I``), so a branch that adds a table line on one base and is merged on the other is broken in a way that no single branch shows
@@ -48,8 +48,8 @@ def test_the_check_finds_a_letter_that_is_not_defined():
 def _load():
     P, L, I, S = 1, 2, 3, 4
     sigs = {
-        "arcadedb_n_open": [P, S, I],
-        "arcadedb_n_vindex_bin": [P, L, S, S, N, P],
+        "arcadedbpy_open": [P, S, I],
+        "arcadedbpy_vindex_bin": [P, L, S, S, N, P],
     }
 """
     assert undefined_signature_names(broken) == ["N"]

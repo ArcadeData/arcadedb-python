@@ -89,7 +89,7 @@ if BACKEND != "native":
     collect_ignore.append("test_native_vector_hit_dropped.py")
     # the columnar insert's stored records are compared between the JSON and the columnar entry points of the native library
     collect_ignore.append("test_native_columnar_insert.py")
-    # insert_columns(parallel=True) takes the columnar entry and stores what the row path stores (arcadedb_n_insert_colp with "parallel")
+    # insert_columns(parallel=True) takes the columnar entry and stores what the row path stores (arcadedbpy_insert_colp with "parallel")
     collect_ignore.append("test_native_columnar_parallel.py")
     # the review of the native parallel loads: no silent loss, an interrupt waits for the writers and reads the failure token
     collect_ignore.append("test_native_columnar_parallel_review_fixes.py")
@@ -107,12 +107,12 @@ if BACKEND != "native":
     collect_ignore.append("test_native_mixed_chunk.py")
     # the native build's ingest defaults (insert_many and graph_batch commit size), observed on the native library
     collect_ignore.append("test_native_ingest_defaults.py")
-    # create_vertices on the native library: the columnar route (arcadedb_n_gb_colp) stores what the JSON route stores
+    # create_vertices on the native library: the columnar route (arcadedbpy_gb_colp) stores what the JSON route stores
     collect_ignore.append("test_native_graph_batch_frame.py")
     # create_record on the native async executor hands records over as columnar frames with per-record callbacks (and its recorded-library twin)
     collect_ignore.append("test_native_async_create_batch.py")
     collect_ignore.append("test_native_async_create_batch_unit.py")
-    # the float32 side buffer of the native GraphBatch entry (arcadedb_n_gb_bin), observed on the native library
+    # the float32 side buffer of the native GraphBatch entry (arcadedbpy_gb_bin), observed on the native library
     collect_ignore.append("test_native_graph_batch_binary_vectors.py")
     # the native library's start-up output (#477) can only be checked with the native library loaded
     collect_ignore.append("test_native_startup_runtime.py")
@@ -126,7 +126,7 @@ if BACKEND != "native":
     collect_ignore.append("test_native_async_callbacks.py")
     # the short call path of a point read (codec.encode_params, lib.exec_query, first()), observed on the native library
     collect_ignore.append("test_native_point_read.py")
-    # how a reply is read out of the library (lib._take): the copies and the frees, observed with spies on ctypes.string_at and arcadedb_n_free
+    # how a reply is read out of the library (lib._take): the copies and the frees, observed with spies on ctypes.string_at and arcadedbpy_free
     collect_ignore.append("test_native_reply_reader.py")
     collect_ignore.append("test_native_float_hints.py")
     # the crossings of save() and new_edge() (lib.cmd, lib.call, lib.call_bin, lib.exec_query are the native library's ctypes doors)
@@ -151,7 +151,7 @@ if BACKEND != "native":
     collect_ignore.append("test_native_streaming_batches.py")
     # the Python part of the native point operations (lookup_by_key, edge ends, steps): spies on the codec, the cursor and the row object
     collect_ignore.append("test_native_point_op_glue.py")
-    # the address table of append_samples (arcadedb_n_async_bin), observed on the native library
+    # the address table of append_samples (arcadedbpy_async_bin), observed on the native library
     collect_ignore.append("test_native_timeseries_binary.py")
     # a query that fails after the first reply (the size of the first reply, _FIRST_BATCH, is native), #381
     collect_ignore.append("test_native_midstream_error.py")
@@ -163,7 +163,7 @@ if BACKEND != "native":
     collect_ignore.append("test_native_ingest_integrity_faults.py")
     # count() of a native result set counts the rows without building a result object for each (and, in the library, without encoding them)
     collect_ignore.append("test_native_count.py")
-    # find_nearest_approximate through arcadedb_n_vindex_bin against the JSON route of arcadedb_n_vindex, observed on the native library
+    # find_nearest_approximate through arcadedbpy_vindex_bin against the JSON route of arcadedbpy_vindex, observed on the native library
     collect_ignore.append("test_native_vindex_bin.py")
 if not os.path.isfile(
     os.path.join(os.path.dirname(os.path.dirname(__file__)), "docs", "index.md")

@@ -237,7 +237,7 @@ def _call(prefix: str, name: str, *args) -> dict:
     return reply
 
 
-# ``arcadedb_n_tx`` answers with the transaction state after the call as one int (``ArcadeNative.tx``, no reply text to copy, free or
+# ``arcadedbpy_tx`` answers with the transaction state after the call as one int (``ArcadeNative.tx``, no reply text to copy, free or
 # decode): bit 0 is ``active``, bits 1 to 31 the nesting ``depth``, bits 32 to 62 the ``commits`` of the transaction context (its low 31
 # bits: callers compare two of them for equality). Callers read the fields inline: ``state & 1``, ``(state >> 1) & 0x7FFFFFFF``,
 # ``state >> 32``. -1 is an error: its text, the ``{"ok":false,...}`` reply of every other entry point, is ``lib.last_error()``.
@@ -421,10 +421,10 @@ def _mentions_facets(command) -> bool:
 
 
 class NativeResultSet:
-    """Cursor over a statement's rows, fetched in batches through ``arcadedb_n_next``."""
+    """Cursor over a statement's rows, fetched in batches through ``arcadedbpy_next``."""
 
     # a result of a statement that may have a FACETS clause: the facets ride on the reply that drains the cursor, so count() reads
-    # such a result row by row and does not drain it in the library with arcadedb_n_count (set by Database._exec)
+    # such a result row by row and does not drain it in the library with arcadedbpy_count (set by Database._exec)
     _may_have_facets = False
 
     def __init__(self, database, reply: dict, tagged: bool = True):
@@ -452,7 +452,7 @@ class NativeResultSet:
 
     @classmethod
     def _lazy(cls, database, rs_id: int) -> "NativeResultSet":
-        """The result of arcadedb_n_cmd: a cursor id and nothing read yet (id 0: no cursor)."""
+        """The result of arcadedbpy_cmd: a cursor id and nothing read yet (id 0: no cursor)."""
         self = cls.__new__(cls)
         self._database = database
         self._rs = rs_id
@@ -503,11 +503,11 @@ class NativeResultSet:
         try:
             if lib.NEXT_BIN and _BINARY_REPLY:
                 reply, tagged = loads_tagged(
-                    *lib.call_bin("arcadedb_n_next_bin", self._rs, _NEXT_BATCH)
+                    *lib.call_bin("arcadedbpy_next_bin", self._rs, _NEXT_BATCH)
                 )
             else:
                 reply, tagged = loads_tagged(
-                    lib.call("arcadedb_n_next", self._rs, _NEXT_BATCH)
+                    lib.call("arcadedbpy_next", self._rs, _NEXT_BATCH)
                 )
         except ArcadeDBError:
             raise
@@ -591,7 +591,7 @@ class NativeResultSet:
             return None  # read to the end: the last reply carried the facets, and a statement without them has none
         if not (self._more and self._rs):
             return None  # every row is fetched and no cursor is left to ask
-        reply, _ = loads_tagged(lib.call("arcadedb_n_facets", self._rs))
+        reply, _ = loads_tagged(lib.call("arcadedbpy_facets", self._rs))
         if not reply.get("ok"):
             # the cursor is gone on the Java side
             self._more = False
@@ -940,7 +940,7 @@ class NativeResultSet:
 
     def count(self) -> int:
         """The number of rows still to be read; the result is finished. The rows already in this object (the first reply) are counted
-        as ``len``, the rows still in the library by one crossing, ``arcadedb_n_count``, which returns a long: the library drains and
+        as ``len``, the rows still in the library by one crossing, ``arcadedbpy_count``, which returns a long: the library drains and
         closes the cursor and encodes no row, and no ``NativeResult`` or dict is built for a counted row. A result of a statement that
         may have a FACETS clause is counted row by row instead: its facets come with the reply that drains the cursor, and a drain
         in the library would lose them.
@@ -1073,7 +1073,7 @@ class NativeDatabase:
             return
         try:
             lib.flush_closes()
-            _call("Failed to close database", "arcadedb_n_close", self._h, 0)
+            _call("Failed to close database", "arcadedbpy_close", self._h, 0)
         finally:
             self._closed = True
 
@@ -1100,7 +1100,7 @@ class NativeDatabase:
         self._check_not_closed()
         lib.flush_closes()
         try:
-            _call("Failed to drop database", "arcadedb_n_close", self._h, 1)
+            _call("Failed to drop database", "arcadedbpy_close", self._h, 1)
         except ArcadeDBError:
             # engine 26.12.1: drop() closes the database, deletes the files and then throws when one stays (#554); the library
             # forgets a handle whose database is closed, so a handle it still knows is a drop that failed before the close
@@ -1120,7 +1120,7 @@ class NativeDatabase:
             return
 
     def _info(self) -> dict:
-        return _call("Failed to read the database", "arcadedb_n_info", self._h)
+        return _call("Failed to read the database", "arcadedbpy_info", self._h)
 
     def is_open(self) -> bool:
         return not self._closed and self._info()["open"]
@@ -1170,7 +1170,7 @@ class NativeDatabase:
             rs = NativeResultSet._lazy(self, rid)
             rs._may_have_facets = _mentions_facets(command)
             return rs
-        # phase 7 (arcadedb_n_exec flags): 2 = a command's rows are pulled but encoded only when read, 4 = float arrays come back as a float32 tail
+        # phase 7 (arcadedbpy_exec flags): 2 = a command's rows are pulled but encoded only when read, 4 = float arrays come back as a float32 tail
         if flags & 1 and _LAZY_COMMAND_ROWS and not eager:
             flags |= 2
         if _BINARY_REPLY:
@@ -1179,7 +1179,7 @@ class NativeDatabase:
             text, buf, count = encode_params(args, binary=True)
             if buf is not None:
                 raw, floats = lib.call_bin(
-                    "arcadedb_n_exec_bin",
+                    "arcadedbpy_exec_bin",
                     self._h,
                     flags,
                     lib.b(language),
@@ -1200,7 +1200,7 @@ class NativeDatabase:
                 )
         else:
             raw, floats = lib.call_bin(
-                "arcadedb_n_exec",
+                "arcadedbpy_exec",
                 self._h,
                 flags,
                 lib.b(language),
@@ -1225,8 +1225,8 @@ class NativeDatabase:
 
     def _command_first_row(self, language: str, command: str, *args) -> NativeResultSet:
         """:meth:`command` for a caller that reads the first row right away (a create or an update that returns its row): the statement runs
-        and its first rows come back in the same crossing (``arcadedb_n_exec`` without the lazy bit) instead of a cursor id that a second
-        crossing (``arcadedb_n_next_bin``) reads. The rows, the values and the errors are those of :meth:`command`, at the same moment:
+        and its first rows come back in the same crossing (``arcadedbpy_exec`` without the lazy bit) instead of a cursor id that a second
+        crossing (``arcadedbpy_next_bin``) reads. The rows, the values and the errors are those of :meth:`command`, at the same moment:
         an error the engine raises while it runs the statement (an INSERT or an UPDATE) is raised by this call, as by :meth:`command`;
         one met while rows are computed lazily comes in the reply (``rerr``) and is raised when the row is read, as on the lazy path.
         """
@@ -1235,7 +1235,7 @@ class NativeDatabase:
     # -- transactions
 
     def _tx_state(self, op: int, prefix: str) -> int:
-        """One ``arcadedb_n_tx`` crossing, one foreign call: the transaction state after the operation as an int (its layout is
+        """One ``arcadedbpy_tx`` crossing, one foreign call: the transaction state after the operation as an int (its layout is
         described at the top of this module), an ArcadeDBError for a failure.
         """
         if self._closed:
@@ -1251,7 +1251,7 @@ class NativeDatabase:
         self._tx_state(0, "Failed to begin transaction")
 
     def _begin_state(self) -> int:
-        """begin(), and the state right after it: the int of ``arcadedb_n_tx`` carries ``active``, ``depth`` and ``commits``."""
+        """begin(), and the state right after it: the int of ``arcadedbpy_tx`` carries ``active``, ``depth`` and ``commits``."""
         return self._tx_state(0, "Failed to begin transaction")
 
     def commit(self):
@@ -1436,7 +1436,7 @@ class NativeDatabase:
         self._check_not_closed()
         reply = loads(
             lib.call(
-                "arcadedb_n_lookup",
+                "arcadedbpy_lookup",
                 self._h,
                 lib.b(type_name),
                 lib.b(encode_lookup(keys, values)),
@@ -1455,7 +1455,7 @@ class NativeDatabase:
     ) -> int:
         """Bulk insert. Rows go in chunks of at most 10,000 (a chunk never crosses a commit), one crossing per chunk. A chunk of rows with the same keys whose columns each hold one
         value type (ints, floats, bools, strings, equal-length float lists for an ``ARRAY_OF_FLOATS`` property; None is a null) goes as
-        columns by address (``arcadedb_n_insert_colp``, no JSON text); any other chunk goes as one JSON text (``arcadedb_n_insert_rows``:
+        columns by address (``arcadedbpy_insert_colp``, no JSON text); any other chunk goes as one JSON text (``arcadedbpy_insert_rows``:
         a newDocument/set/save loop inside the image, as ``DocumentBatcher.insertManyJson`` on the JPype path). A ``datetime`` (also
         ``pandas.Timestamp`` and ``numpy.datetime64``), ``date``, ``Decimal``, ``bytes``/``bytearray``, numpy scalar, ``pandas.NA`` or
         ``pandas.NaT`` sitting directly in a row crosses in that text as a tagged value (``{"\\u0001": [kind, payload]}``, decoded by
@@ -1546,7 +1546,7 @@ class NativeDatabase:
     def _insert_rows_json(self, type_name: str, payload: str, narrow: bool) -> None:
         reply = json.loads(
             lib.call(
-                "arcadedb_n_insert_rows",
+                "arcadedbpy_insert_rows",
                 self._h,
                 lib.b(type_name),
                 lib.b(payload),
@@ -1577,7 +1577,7 @@ class NativeDatabase:
 
     def _insert_chunk_per_row(self, sql: str, rows) -> None:
         if lib.EXEC_MANY:
-            # the same statement per row, but all rows in one crossing (arcadedb_n_exec_many), not one call per row
+            # the same statement per row, but all rows in one crossing (arcadedbpy_exec_many), not one call per row
             self._command_many("sql", sql, [{"row": row} for row in rows])
             return
         for row in rows:
@@ -1591,7 +1591,7 @@ class NativeDatabase:
         payload = json.dumps([_prep_row(r) for r in rows], default=row_default)
         reply = json.loads(
             lib.call(
-                "arcadedb_n_exec_many",
+                "arcadedbpy_exec_many",
                 self._h,
                 lib.b(language),
                 lib.b(command),
@@ -1961,7 +1961,7 @@ class NativeDatabase:
         self, type_name, columns, commit_every: int = 10_000, parallel: bool = False
     ) -> int:
         """Bulk insert from whole columns (dict of name -> numpy array or list): columns the buffers can carry cross in one call
-        (``arcadedb_n_insert_colp``), any other column set goes as rows through :meth:`insert_many`. With ``parallel=True`` the
+        (``arcadedbpy_insert_colp``), any other column set goes as rows through :meth:`insert_many`. With ``parallel=True`` the
         same one call hands the records to the async writers (no transaction, ``commit_every`` does not apply, the call waits for the
         writers and raises when a record failed), as ``insert_many(parallel=True)`` does for rows.
         """
@@ -2327,7 +2327,7 @@ class NativeDatabaseFactory:
 
     def create(self) -> NativeDatabase:
         return NativeDatabase._opened(
-            _call("Failed to create database", "arcadedb_n_open", lib.b(self._path), 0)[
+            _call("Failed to create database", "arcadedbpy_open", lib.b(self._path), 0)[
                 "h"
             ]
         )
@@ -2336,14 +2336,14 @@ class NativeDatabaseFactory:
         mode = 2 if read_only else 1
         return NativeDatabase._opened(
             _call(
-                "Failed to open database", "arcadedb_n_open", lib.b(self._path), mode
+                "Failed to open database", "arcadedbpy_open", lib.b(self._path), mode
             )["h"]
         )
 
     def exists(self) -> bool:
         return _call(
             "Failed to check if database exists",
-            "arcadedb_n_open",
+            "arcadedbpy_open",
             lib.b(self._path),
             3,
         )["exists"]

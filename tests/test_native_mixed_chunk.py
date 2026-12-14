@@ -1,8 +1,8 @@
-"""Native backend: ``insert_many`` keeps a chunk on the JSON bulk entry (``arcadedb_n_insert_rows``) when its rows hold a date-time, date,
+"""Native backend: ``insert_many`` keeps a chunk on the JSON bulk entry (``arcadedbpy_insert_rows``) when its rows hold a date-time, date,
 Decimal, bytes, a numpy scalar, a pandas NA or NaT, or a null.
 
 Before, one such value made ``json.dumps`` raise and the whole 10,000-row chunk went through ``INSERT INTO t CONTENT :row`` for each row
-(``arcadedb_n_exec_many``). ``Json.java`` already decodes the tagged values the Python side writes, so the rows now cross in the text as
+(``arcadedbpy_exec_many``). ``Json.java`` already decodes the tagged values the Python side writes, so the rows now cross in the text as
 tagged values. Each test stores the same rows through that statement (``_command_many``, what the chunk used to take) and through
 ``insert_many`` and compares the stored values and their types; a spy on ``lib.call`` proves which entry ran. A row with a value the text
 still cannot carry (NaN, an integer beyond 64 bits, a date-time inside a list or map, a lone surrogate, a ``time``) goes through the
@@ -23,9 +23,9 @@ import arcadedb
 from arcadedb._native import lib
 
 ROWS, MANY, COLP = (
-    "arcadedb_n_insert_rows",
-    "arcadedb_n_exec_many",
-    "arcadedb_n_insert_colp",
+    "arcadedbpy_insert_rows",
+    "arcadedbpy_exec_many",
+    "arcadedbpy_insert_colp",
 )
 UTC9 = dt.timezone(dt.timedelta(hours=9))
 
@@ -251,7 +251,7 @@ def test_an_uncarriable_value_sends_its_own_row_to_the_statement_not_the_chunk(
         db.insert_many("Bulk", rows)
         assert spy.count(MANY) == 1, "one statement run for the one uncarriable row"
         # the rows before and after it stay on the bulk entry; its columnar form carries the date-time column now, so each run
-        # crosses on arcadedb_n_insert_colp (before it was the JSON entry, arcadedb_n_insert_rows)
+        # crosses on arcadedbpy_insert_colp (before it was the JSON entry, arcadedbpy_insert_rows)
         assert (
             spy.count(COLP) == 2 and spy.count(ROWS) == 0
         ), "the rows before and after it stay on the bulk entry"

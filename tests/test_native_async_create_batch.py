@@ -1,6 +1,6 @@
 """``create_record`` on the native async executor stores what the per-record op stored, and every record keeps its own callbacks.
 
-Records of one type go to the library as one columnar frame (``arcadedb_n_async_bin``, op ``create_records``) with the callback ids of
+Records of one type go to the library as one columnar frame (``arcadedbpy_async_bin``, op ``create_records``) with the callback ids of
 each record. Here the real library runs: the stored values of a batch are compared with the ones the per-record JSON op stores (a batch
 of one, so one ``create_record`` op per record), the callbacks are the records' own and in the order of the calls, and a record that an
 async writer refuses in the middle of a batch reaches its own error callback while the others are stored. The counts are crossings.
@@ -33,7 +33,7 @@ class _Crossings:
         real = lib.call
 
         def counting(name, *args):
-            if name in ("arcadedb_n_async", "arcadedb_n_async_bin"):
+            if name in ("arcadedbpy_async", "arcadedbpy_async_bin"):
                 self.calls.append(
                     (name, args[1].decode() if isinstance(args[1], bytes) else args[1])
                 )

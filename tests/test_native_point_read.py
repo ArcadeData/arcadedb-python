@@ -1,7 +1,7 @@
 """The short call path of a point read on the native build (conftest.py collects this file on the native backend only).
 
 ``query("sql", "SELECT FROM T WHERE id = ?", v).first()`` is the call a key-value style workload makes a million times. Its Python part
-is short on purpose: one int or str parameter is written as JSON text directly (``codec.encode_params``), ``arcadedb_n_exec`` is called
+is short on purpose: one int or str parameter is written as JSON text directly (``codec.encode_params``), ``arcadedbpy_exec`` is called
 without the by-name lookup (``lib.exec_query``), ``first()`` takes the row that is already in the first batch, and a row is wrapped as a
 record without an import statement. These tests pin that every result is the one the long path gives (the oracle is the general encoder,
 the iterator and ``to_list()``), that every other parameter kind and every other shape of result still takes the long path, and that the
@@ -304,7 +304,7 @@ def test_a_point_read_takes_the_short_path_and_other_calls_do_not(temp_db, monke
     vec = np.arange(16, dtype=np.float32)
     db.query("sql", "SELECT FROM P WHERE vec = ?", vec).first()
     assert calls == [
-        "arcadedb_n_exec_bin"
+        "arcadedbpy_exec_bin"
     ]  # a float array parameter travels in the side buffer: the long path
 
 
@@ -315,7 +315,7 @@ def test_exec_query_replies_as_call_bin_does(temp_db):
         text, _, _ = codec.encode_params((6,), True)
         short = lib.exec_query(db._h, flags, lib.bc("sql"), sql, lib.b(text), 256)
         long = lib.call_bin(
-            "arcadedb_n_exec", db._h, flags, b"sql", sql, lib.b(text), 256
+            "arcadedbpy_exec", db._h, flags, b"sql", sql, lib.b(text), 256
         )
         a, b = codec.loads(*short), codec.loads(*long)
         for reply in (a, b):

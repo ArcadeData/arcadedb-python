@@ -1,9 +1,9 @@
 """The native wheel spends the fewest library crossings a transaction needs, and each one is a single foreign call.
 
-Every ``arcadedb_n_tx`` call is one trip into the native library. It used to return a malloc'd JSON text (about 60 bytes) that the
-caller then read with ``strlen``, a copy into a ``str`` and ``arcadedb_n_free``: four foreign calls per crossing, twelve for
+Every ``arcadedbpy_tx`` call is one trip into the native library. It used to return a malloc'd JSON text (about 60 bytes) that the
+caller then read with ``strlen``, a copy into a ``str`` and ``arcadedbpy_free``: four foreign calls per crossing, twelve for
 ``with db.transaction()``. It now returns the transaction state as one integer (bit 0 ``active``, bits 1 to 31 ``depth``, bits 32 to
-62 ``commits``, -1 for an error whose text ``lib.last_error`` holds), the way ``arcadedb_n_cmd`` returns a cursor id: one foreign
+62 ``commits``, -1 for an error whose text ``lib.last_error`` holds), the way ``arcadedbpy_cmd`` returns a cursor id: one foreign
 call, no reply text, no free, no JSON decode. The reply of begin, commit and rollback carries the whole state, so a caller that
 needs the state right after one of these calls must not ask for it again with a mark.
 
@@ -36,7 +36,7 @@ _DEPTH_MASK = 0x7FFFFFFF
 
 
 def _fields(state):
-    """``(active, depth, commits)`` of the integer ``arcadedb_n_tx`` returns (the layout is pinned here, not read from the wheel)."""
+    """``(active, depth, commits)`` of the integer ``arcadedbpy_tx`` returns (the layout is pinned here, not read from the wheel)."""
     return bool(state & 1), (state >> 1) & _DEPTH_MASK, state >> 32
 
 
@@ -71,8 +71,8 @@ class _ForeignCalls:
     """Every foreign (ctypes) call the transaction path can make, by name, while it is installed.
 
     The entry points of the library are counted through a proxy of the loaded library object, and the two helpers that turn a reply
-    text into a ``str`` (``strlen`` and ``PyUnicode_FromStringAndSize``) by name. ``arcadedb_n_free`` is an entry point, so a reply
-    text that is read and released shows up as ``arcadedb_n_tx``, ``_strlen``, ``_str_from_utf8``, ``arcadedb_n_free``.
+    text into a ``str`` (``strlen`` and ``PyUnicode_FromStringAndSize``) by name. ``arcadedbpy_free`` is an entry point, so a reply
+    text that is read and released shows up as ``arcadedbpy_tx``, ``_strlen``, ``_str_from_utf8``, ``arcadedbpy_free``.
     """
 
     def __init__(self, monkeypatch):
@@ -106,7 +106,7 @@ class _ForeignCalls:
     @property
     def entries(self):
         # a batched cursor close that an earlier statement left waiting runs before a commit: it belongs to that statement
-        return [n for n in self.names if n != "arcadedb_n_rs_close_many"]
+        return [n for n in self.names if n != "arcadedbpy_rs_close_many"]
 
     def reset(self):
         del self.names[:]
@@ -208,10 +208,10 @@ def test_run_in_transaction_retry_costs_one_unwind_and_one_attempt(db, crossings
 
 
 def test_with_transaction_is_three_foreign_calls(db, foreign):
-    # was twelve: each of the three crossings (mark, begin, commit) was the entry, strlen, the copy into a str and arcadedb_n_free
+    # was twelve: each of the three crossings (mark, begin, commit) was the entry, strlen, the copy into a str and arcadedbpy_free
     with db.transaction():
         pass
-    assert foreign.entries == ["arcadedb_n_tx"] * 3
+    assert foreign.entries == ["arcadedbpy_tx"] * 3
 
 
 def test_each_transaction_call_is_one_foreign_call_and_frees_nothing(db, foreign):
@@ -226,14 +226,14 @@ def test_each_transaction_call_is_one_foreign_call_and_frees_nothing(db, foreign
     ):
         foreign.reset()
         call()
-        assert foreign.entries == ["arcadedb_n_tx"], call.__name__
+        assert foreign.entries == ["arcadedbpy_tx"], call.__name__
 
 
 def test_a_transaction_that_raises_is_three_foreign_calls(db, foreign):
     with pytest.raises(ValueError):
         with db.transaction():
             raise ValueError("boom")
-    assert foreign.entries == ["arcadedb_n_tx"] * 3
+    assert foreign.entries == ["arcadedbpy_tx"] * 3
 
 
 def test_a_transaction_never_reads_a_reply_text(db, monkeypatch):

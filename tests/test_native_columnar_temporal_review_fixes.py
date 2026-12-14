@@ -21,7 +21,7 @@ from arcadedb.exceptions import ArcadeDBError
 
 pa = pytest.importorskip("pyarrow")
 
-COLP = "arcadedb_n_insert_colp"
+COLP = "arcadedbpy_insert_colp"
 DAY_MS = 86_400_000
 LDT_MIN_SECONDS, LDT_MAX_SECONDS = -31_557_014_167_219_200, 31_556_889_864_403_199
 NO_TYPES = columnar.Declared(known={})

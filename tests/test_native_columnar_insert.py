@@ -1,4 +1,4 @@
-"""The native backend's columnar bulk insert stores what the JSON path stores (``arcadedb_n_insert_colp`` against ``arcadedb_n_insert_rows``).
+"""The native backend's columnar bulk insert stores what the JSON path stores (``arcadedbpy_insert_colp`` against ``arcadedbpy_insert_rows``).
 
 Needs the native library, so conftest.py collects this file on the native backend only (a skip elsewhere would fail
 scripts/check_test_skips.py). Each test loads the same data through the JSON path (``bulk._ENABLED`` off) and through the columnar entry and
@@ -20,9 +20,9 @@ from arcadedb._native import bulk, columnar, lib  # noqa: E402
 from arcadedb.exceptions import ArcadeDBError  # noqa: E402
 
 COLP, ROWS, MANY = (
-    "arcadedb_n_insert_colp",
-    "arcadedb_n_insert_rows",
-    "arcadedb_n_exec_many",
+    "arcadedbpy_insert_colp",
+    "arcadedbpy_insert_rows",
+    "arcadedbpy_exec_many",
 )
 
 

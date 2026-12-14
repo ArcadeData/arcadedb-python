@@ -6,7 +6,7 @@ dozen ``isinstance`` tests and one array copy per row), the rows were walked by 
 (the 29 to 31 percent prep share of the e2 and l3d loads in the untimed ingest profile of 26.11.1). Now ``take_vector_columns`` stacks each
 float32 column once, ``codec.encode_vertex_args`` writes the other properties with one ``json.dumps`` (no hook when they are plain scalars)
 and the matrices cross as the front of the side buffer, described by one ``"vecs"`` entry, which the library
-(``NativeExtras.withVectors``) turns into one ``float[]`` per row. One ``arcadedb_n_gb_bin`` crossing per chunk, as before.
+(``NativeExtras.withVectors``) turns into one ``float[]`` per row. One ``arcadedbpy_gb_bin`` crossing per chunk, as before.
 
 Needs the native library, so conftest.py collects this file on the native backend only. The stored values are in test_vertex_vector_loads.py
 (both wheels) and test_native_graph_batch_binary_vectors.py.
@@ -34,11 +34,11 @@ class _Spy:
 
         def call(name, *args):
             if (
-                name in ("arcadedb_n_gb", "arcadedb_n_gb_bin")
+                name in ("arcadedbpy_gb", "arcadedbpy_gb_bin")
                 and args[1] == b"create_vertices"
             ):
-                buf = args[3] if name == "arcadedb_n_gb_bin" else None
-                count = args[4] if name == "arcadedb_n_gb_bin" else 0
+                buf = args[3] if name == "arcadedbpy_gb_bin" else None
+                count = args[4] if name == "arcadedbpy_gb_bin" else 0
                 self.crossings.append((name, args[2].decode(), buf, count))
             return real_call(name, *args)
 
@@ -80,8 +80,8 @@ def spy(monkeypatch):
 
 @pytest.fixture
 def db(temp_db, monkeypatch):
-    # this file pins the vector-matrix route of arcadedb_n_gb_bin ("vecs"), which the chunks that the columnar entry cannot carry still take; a
-    # plain vector load takes arcadedb_n_gb_colp now (test_native_graph_batch_frame*.py), so the columnar route is off here
+    # this file pins the vector-matrix route of arcadedbpy_gb_bin ("vecs"), which the chunks that the columnar entry cannot carry still take; a
+    # plain vector load takes arcadedbpy_gb_colp now (test_native_graph_batch_frame*.py), so the columnar route is off here
     monkeypatch.setattr(lib, "GB_COLP", False)
     for name in ("Declared", "Free"):
         temp_db.command("sql", f"CREATE VERTEX TYPE {name}")
@@ -113,7 +113,7 @@ def test_a_float32_column_is_one_matrix_with_no_hook_call_per_row(db, spy, type_
     with db.graph_batch(commit_every=CHUNK) as gb:
         rids, used, crossed = spy.around(lambda: gb.create_vertices(type_name, rows))
     assert len(rids) == ROWS
-    assert spy.entries() == ["arcadedb_n_gb_bin"] * 3  # one crossing per chunk of 100
+    assert spy.entries() == ["arcadedbpy_gb_bin"] * 3  # one crossing per chunk of 100
     # no per-row hook: the per-row hooks of the old path are never called, and nothing is called more than once per crossing
     assert used["gb_default"] == 0 and used["default"] == 0, used
     assert used["prep"] <= crossed, used  # the old path called it for every row
@@ -150,7 +150,7 @@ def test_two_columns_and_a_date_time_keep_the_buffer_layout(db, spy):
     ]
     with db.graph_batch(commit_every=CHUNK) as gb:
         gb.create_vertices("Free", rows)
-    assert spy.entries() == ["arcadedb_n_gb_bin"] * 3
+    assert spy.entries() == ["arcadedbpy_gb_bin"] * 3
     first = json.loads(spy.crossings[0][1])
     assert first["vecs"] == {
         "names": ["embedding", "second"],
@@ -171,7 +171,7 @@ def test_a_float32_array_that_does_not_qualify_follows_the_matrices_in_the_buffe
     rows = [{"id": i, "embedding": x[i], "short": x[i][: 2 + i % 2]} for i in range(60)]
     with db.graph_batch(commit_every=CHUNK) as gb:
         gb.create_vertices("Free", rows)
-    assert spy.entries() == ["arcadedb_n_gb_bin"]
+    assert spy.entries() == ["arcadedbpy_gb_bin"]
     text, count = spy.crossings[0][1], spy.crossings[0][3]
     assert json.loads(text)["vecs"]["offs"] == [0]
     assert json.loads(text)["rows"][0]["short"] == {"\u0001": ["B", 60 * DIM, 2]}
@@ -193,7 +193,7 @@ def test_a_float64_or_list_column_keeps_the_text_entry(db, spy):
         gb.create_vertices(
             "Declared", [{"id": i, "embedding": x[i].tolist()} for i in range(30)]
         )
-    assert spy.entries() == ["arcadedb_n_gb"] * 2
+    assert spy.entries() == ["arcadedbpy_gb"] * 2
     assert all('"vecs"' not in c[1] for c in spy.crossings)
     _assert_bit_equal(_stored(db, "Declared"), x)
 
@@ -203,7 +203,7 @@ def test_a_library_without_the_entry_keeps_the_text_path(db, spy, monkeypatch):
     x = _x(30)
     with db.graph_batch(commit_every=CHUNK) as gb:
         gb.create_vertices("Free", [{"id": i, "embedding": x[i]} for i in range(30)])
-    assert spy.entries() == ["arcadedb_n_gb"]
+    assert spy.entries() == ["arcadedbpy_gb"]
     assert '"F"' in spy.crossings[0][1] and '"vecs"' not in spy.crossings[0][1]
     _assert_bit_equal(_stored(db, "Free"), x)
 
@@ -221,7 +221,7 @@ def test_a_vector_column_outside_the_side_buffer_is_refused(db):
         buf = x.tobytes()  # 4 vectors of 16 floats: offset 8 leaves room for 56, not 64
         reply = json.loads(
             lib.call(
-                "arcadedb_n_gb_bin",
+                "arcadedbpy_gb_bin",
                 gb._gb,
                 b"create_vertices",
                 text.encode(),

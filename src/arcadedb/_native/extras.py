@@ -1,6 +1,6 @@
 """Native backend coverage beyond the DSL core: GraphBatch, the async executor, database settings, import/export and Python
-functions in SQL, over the ``arcadedb_n_gb*``, ``arcadedb_n_async``, ``arcadedb_n_dbset``, ``arcadedb_n_import``,
-``arcadedb_n_export`` and ``arcadedb_n_cb`` entry points (``NativeExtras.java``).
+functions in SQL, over the ``arcadedbpy_gb*``, ``arcadedbpy_async``, ``arcadedbpy_dbset``, ``arcadedbpy_import``,
+``arcadedbpy_export`` and ``arcadedbpy_cb`` entry points (``NativeExtras.java``).
 
 Callbacks (async completions, error handlers, Python functions called from SQL) go through ONE ctypes function pointer that
 ``_ensure_upcall`` registers with the library: the engine thread (or an async writer thread) calls ``_dispatch(id, json)``,
@@ -61,7 +61,7 @@ def _dispatch(cid, raw, out):
     whatever the return register held, here the pointer of an earlier reply, which Java had already freed: an abort in
     ``free()``. That is what happens when a Ctrl-C is raised as this function is entered, before its ``try``. Through ``*out``
     the engine sees NULL then, fails the statement, and the error becomes a KeyboardInterrupt (``interrupts.convert``).
-    The memory comes from the library (``arcadedb_n_alloc``): Java copies the text and frees it, so it must be nothing else.
+    The memory comes from the library (``arcadedbpy_alloc``): Java copies the text and frees it, so it must be nothing else.
     """
     try:
         fn = _callbacks.get(cid)
@@ -85,7 +85,7 @@ def _ensure_upcall() -> None:
     if _upcall_ref is not None:
         return
     lib.call_void(
-        "arcadedb_n_set_upcall", ctypes.cast(_make_pointer(), ctypes.c_void_p)
+        "arcadedbpy_set_upcall", ctypes.cast(_make_pointer(), ctypes.c_void_p)
     )
 
 
@@ -162,7 +162,7 @@ class NativeGraphBatch(_BaseGraphBatch):
         try:
             reply = _call(
                 "Failed to create GraphBatch",
-                "arcadedb_n_gb_create",
+                "arcadedbpy_gb_create",
                 database._h,
                 lib.b(_enc(given)),
             )
@@ -186,15 +186,15 @@ class NativeGraphBatch(_BaseGraphBatch):
             if buf is not None:
                 return _call(
                     prefix,
-                    "arcadedb_n_gb_bin",
+                    "arcadedbpy_gb_bin",
                     self._gb,
                     lib.b(op),
                     lib.b(text),
                     buf,
                     count,
                 )
-            return _call(prefix, "arcadedb_n_gb", self._gb, lib.b(op), lib.b(text))
-        return _call(prefix, "arcadedb_n_gb", self._gb, lib.b(op), lib.b(_enc(args)))
+            return _call(prefix, "arcadedbpy_gb", self._gb, lib.b(op), lib.b(text))
+        return _call(prefix, "arcadedbpy_gb", self._gb, lib.b(op), lib.b(_enc(args)))
 
     def _create_chunk(
         self, prefix: str, type_name: str, rows: list, declared=None
@@ -231,7 +231,7 @@ class NativeGraphBatch(_BaseGraphBatch):
         text, buf, count = encode_vertex_args(type_name, rest, names, matrices)
         return _call(
             prefix,
-            "arcadedb_n_gb_bin",
+            "arcadedbpy_gb_bin",
             self._gb,
             lib.b("create_vertices"),
             lib.b(text),
@@ -632,7 +632,7 @@ class NativeAsyncExecutor:
     def _op_raw(self, op: str, **args) -> dict:
         return _call(
             "Async executor failed",
-            "arcadedb_n_async",
+            "arcadedbpy_async",
             self._db._h,
             lib.b(op),
             lib.b(_enc(args)),
@@ -892,7 +892,7 @@ class NativeAsyncExecutor:
         return None
 
     def _send_frame(self, type_name, kind, part):
-        """The records of ``part`` as one columnar frame (``arcadedb_n_async_bin``, op ``create_records``), or None when a column
+        """The records of ``part`` as one columnar frame (``arcadedbpy_async_bin``, op ``create_records``), or None when a column
         cannot be sent that way. The reply says how many records the library handed over and, when it stopped, the error of the next one.
         """
         columns = columnar.rows_to_columns([entry[0] for entry in part])
@@ -916,7 +916,7 @@ class NativeAsyncExecutor:
         }
         return _call(
             "Async executor failed",
-            "arcadedb_n_async_bin",
+            "arcadedbpy_async_bin",
             self._db._h,
             b"create_records",
             lib.b(_enc(header)),
@@ -1050,7 +1050,7 @@ class NativeAsyncExecutor:
                 cols.append("d" if array.dtype.kind == "f" else "q")
         _call(
             "Async executor failed",
-            "arcadedb_n_async_bin",
+            "arcadedbpy_async_bin",
             self._db._h,
             lib.b("append_samples"),
             lib.b(
@@ -1282,7 +1282,7 @@ def insert_parallel(database, type_name: str, rows, narrow: bool = False) -> dic
     """
     return _call(
         "Failed to bulk-insert",
-        "arcadedb_n_async",
+        "arcadedbpy_async",
         database._h,
         b"insert_parallel",
         lib.b(_enc({"type": type_name, "rows": rows, "narrow": narrow})),
@@ -1295,7 +1295,7 @@ def failure_token(database) -> int:
     """
     return _call(
         "Failed to make a failure token",
-        "arcadedb_n_async",
+        "arcadedbpy_async",
         database._h,
         b"token",
         lib.b(_enc({})),
@@ -1305,7 +1305,7 @@ def failure_token(database) -> int:
 def failures(database, token: int) -> dict:
     return _call(
         "Failed to read the parallel writers",
-        "arcadedb_n_async",
+        "arcadedbpy_async",
         database._h,
         b"failures",
         lib.b(_enc({"fid": token})),
@@ -1317,7 +1317,7 @@ def failures(database, token: int) -> dict:
 
 def db_set(database, op: str, value: str = "") -> dict:
     return _call(
-        f"Failed to set {op}", "arcadedb_n_dbset", database._h, lib.b(op), lib.b(value)
+        f"Failed to set {op}", "arcadedbpy_dbset", database._h, lib.b(op), lib.b(value)
     )
 
 
@@ -1328,7 +1328,7 @@ def import_documents(database, settings: dict) -> Optional[dict]:
     from ..importer import _stringify_import_setting
 
     text = json.dumps({k: _stringify_import_setting(v) for k, v in settings.items()})
-    return _call("Failed to import", "arcadedb_n_import", database._h, lib.b(text))[
+    return _call("Failed to import", "arcadedbpy_import", database._h, lib.b(text))[
         "stats"
     ]
 
@@ -1362,7 +1362,7 @@ def export_database(
 ) -> dict:
     return _call(
         "Database export failed",
-        "arcadedb_n_export",
+        "arcadedbpy_export",
         database._h,
         lib.b(path),
         lib.b(fmt),
@@ -1448,7 +1448,7 @@ class NativeEventHandle(_BaseEventHandle):
         try:
             _call(
                 f"Failed to remove '{self.event}' callback",
-                "arcadedb_n_cb",
+                "arcadedbpy_cb",
                 lib.b("ev_remove"),
                 lib.b(json.dumps({"h": self._java_handle})),
             )
@@ -1460,7 +1460,7 @@ class Registrations:
     """The Python functions and event callbacks one ``NativeDatabase`` registered, to remove them when it closes.
 
     The engine keeps functions for the whole process, so each database removes its own; the checks and the replies are those
-    of the JPype backend (``arcadedb.callbacks``), the engine side is ``arcadedb_n_cb`` in ``NativeExtras.java``.
+    of the JPype backend (``arcadedb.callbacks``), the engine side is ``arcadedbpy_cb`` in ``NativeExtras.java``.
     """
 
     def __init__(self, database):
@@ -1471,7 +1471,7 @@ class Registrations:
         self._events: set = set()
 
     def _cb(self, prefix: str, op: str, **args) -> dict:
-        reply = _call(prefix, "arcadedb_n_cb", lib.b(op), lib.b(json.dumps(args)))
+        reply = _call(prefix, "arcadedbpy_cb", lib.b(op), lib.b(json.dumps(args)))
         if "refused" in reply:
             raise ArcadeDBError(reply["refused"])
         return reply

@@ -42,7 +42,7 @@ final class BulkOps {
   static final int SLOTS = 6;
 
   /**
-   * The original single-buffer form (arcadedb_n_insert_cols): the columns of kind q, d, b or f lie back to back in one buffer, in
+   * The original single-buffer form (arcadedbpy_insert_cols): the columns of kind q, d, b or f lie back to back in one buffer, in
    * header order. The address table of the pointer form is derived from the layout, so one loop builds the documents for both.
    */
   @SuppressWarnings("unchecked")
@@ -72,9 +72,9 @@ final class BulkOps {
   }
 
   /**
-   * The pointer form (arcadedb_n_insert_colp): the table holds SLOTS longs per column, see {@link #insertColumns(Database, String, Map, long[], ErrorCallback)}.
+   * The pointer form (arcadedbpy_insert_colp): the table holds SLOTS longs per column, see {@link #insertColumns(Database, String, Map, long[], ErrorCallback)}.
    * Returns the reply text {"ok":true,"n":rows}. A header with "parallel":true must also carry "fid", a failure token that the caller made
-   * with the "token" operation of arcadedb_n_async: the records go to the database's async executor, the call does not wait for the writers
+   * with the "token" operation of arcadedbpy_async: the records go to the database's async executor, the call does not wait for the writers
    * and neither opens, commits nor rolls back a transaction ("commit" does not apply), exactly as insert_parallel does for rows. The
    * caller waits for the writers and reads (and so removes) the token with the "failures" operation, also when this call throws or never
    * returns to it: the token is the caller's, so this call never drops it.
@@ -90,9 +90,9 @@ final class BulkOps {
   }
 
   /**
-   * The records of a frame for the async writers, each with its own callbacks (the "create_records" operation of arcadedb_n_async_bin):
+   * The records of a frame for the async writers, each with its own callbacks (the "create_records" operation of arcadedbpy_async_bin):
    * as the "parallel" form above, but record i goes to {@link NativeExtras.RecordHooks#submit} instead of one shared error callback. The
-   * header is the one of arcadedb_n_insert_colp ("n", "commit", "cols"); the frame is checked before the first record is handed over.
+   * header is the one of arcadedbpy_insert_colp ("n", "commit", "cols"); the frame is checked before the first record is handed over.
    * A failure after that is thrown as an IllegalStateException "after handing k of n rows", and hooks.handed is k.
    */
   static long handColumns(final Database db, final String type, final Map<String, Object> header, final long[] spec,

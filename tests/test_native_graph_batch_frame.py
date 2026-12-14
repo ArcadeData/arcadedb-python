@@ -1,7 +1,7 @@
 """Native GraphBatch.create_vertices: the vertices that the columnar route stores are the ones the JSON route stores (ArcadeData/arcadedb-python #388, rank 7).
 
-The same rows are loaded into two vertex types of one schema, once with ``lib.GB_COLP`` on (``arcadedb_n_gb_colp``: columns by address, the
-RIDs back in an int64 buffer) and once with it off (the JSON text of ``arcadedb_n_gb``), and every stored record is compared: the property
+The same rows are loaded into two vertex types of one schema, once with ``lib.GB_COLP`` on (``arcadedbpy_gb_colp``: columns by address, the
+RIDs back in an int64 buffer) and once with it off (the JSON text of ``arcadedbpy_gb``), and every stored record is compared: the property
 order, the type and the value of each property (``None`` and ``NaN`` included), and the RIDs the call returned (a ``list`` of ``str`` in row
 order). A shape the columns cannot carry must come out the same because it takes the JSON route; the entry that each shape crossed is checked
 too, so a shape cannot move from one route to the other unseen. Needs the native library, so conftest.py collects this file on the native
@@ -18,7 +18,7 @@ import pytest
 
 from arcadedb._native import lib
 
-COLP = "arcadedb_n_gb_colp"
+COLP = "arcadedbpy_gb_colp"
 
 
 @pytest.fixture
@@ -234,7 +234,7 @@ def test_a_failing_chunk_stores_nothing_of_itself_and_keeps_the_chunks_before_it
 def test_the_paper_shaped_loads_take_the_columnar_route_end_to_end(
     temp_db, monkeypatch
 ):
-    """l2 (Person rows in chunks) and e2 (Product rows with a float32 vector): every chunk is one arcadedb_n_gb_colp crossing, no create_vertices
+    """l2 (Person rows in chunks) and e2 (Product rows with a float32 vector): every chunk is one arcadedbpy_gb_colp crossing, no create_vertices
     crossing of the JSON entries, no codec hook; the vertices and the vectors are stored, the RIDs come back as a list of str.
     """
     from arcadedb._native import codec
@@ -247,7 +247,7 @@ def test_the_paper_shaped_loads_take_the_columnar_route_end_to_end(
 
     def spy(name, *args):
         calls.append(
-            (name, args[1] if name in ("arcadedb_n_gb", "arcadedb_n_gb_bin") else None)
+            (name, args[1] if name in ("arcadedbpy_gb", "arcadedbpy_gb_bin") else None)
         )
         return real_call(name, *args)
 

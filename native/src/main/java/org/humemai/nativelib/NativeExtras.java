@@ -5,8 +5,8 @@
  * database settings, import and export, and the Java->Python upcall (async callbacks, Python functions in SQL).
  * Same reply convention as ArcadeNative: a malloc'd JSON text, {"ok":true,...} or {"ok":false,"error":..,"cls":..,"chain":..}.
  *
- * Upcalls. Python registers ONE ctypes function pointer with arcadedb_n_set_upcall: void fn(long id, CCharPointer json, void **out).
- * `id` names a Python-side callback, `json` is the message, the JSON reply is written to *out as memory from arcadedb_n_alloc
+ * Upcalls. Python registers ONE ctypes function pointer with arcadedbpy_set_upcall: void fn(long id, CCharPointer json, void **out).
+ * `id` names a Python-side callback, `json` is the message, the JSON reply is written to *out as memory from arcadedbpy_alloc
  * (left NULL for no reply); Java copies the text and frees it. The call is a transition-to-native C function pointer call, so the
  * isolate can run a safepoint or a GC while the Python callback holds the GIL and calls back into the library on its thread.
  * ctypes takes the GIL itself (PyGILState_Ensure) when a foreign Java thread (an async writer) or the engine thread inside a
@@ -99,7 +99,7 @@ public final class NativeExtras {
 
   private static volatile long upcallPointer;
 
-  @CEntryPoint(name = "arcadedb_n_set_upcall")
+  @CEntryPoint(name = "arcadedbpy_set_upcall")
   public static void setUpcall(final IsolateThread thread, final PyCallback fn) {
     upcallPointer = fn.rawValue();
   }
@@ -108,7 +108,7 @@ public final class NativeExtras {
   static String upcall(final long id, final String json) {
     final long raw = upcallPointer;
     if (raw == 0)
-      throw new IllegalStateException("no Python callback is registered (arcadedb_n_set_upcall)");
+      throw new IllegalStateException("no Python callback is registered (arcadedbpy_set_upcall)");
     final PyCallback fn = WordFactory.pointer(raw);
     // The reply comes back through *out, which is zeroed here, never through the return value of the call: a callback that
     // fails before it writes (a Ctrl-C raised as Python enters it) leaves a NULL, where a C return value would be whatever the
@@ -123,7 +123,7 @@ public final class NativeExtras {
       try {
         return CTypeConversion.toJavaString(reply);
       } finally {
-        UnmanagedMemory.free(reply); // memory of arcadedb_n_alloc, the only kind Python writes into *out
+        UnmanagedMemory.free(reply); // memory of arcadedbpy_alloc, the only kind Python writes into *out
       }
     } finally {
       UnmanagedMemory.free(out);
@@ -135,7 +135,7 @@ public final class NativeExtras {
    * its own memory: a callback on a Java thread (an async writer) ends its Python thread state when it returns, and that frees
    * what the state held before Java has read the text.
    */
-  @CEntryPoint(name = "arcadedb_n_alloc")
+  @CEntryPoint(name = "arcadedbpy_alloc")
   public static CCharPointer alloc(final IsolateThread thread, final long size) {
     return UnmanagedMemory.malloc(WordFactory.unsigned(size));
   }
@@ -329,7 +329,7 @@ public final class NativeExtras {
 
   // ---- database settings: op wal_flush | read_your_writes | auto_transaction ; value "" reads (where the engine can)
 
-  @CEntryPoint(name = "arcadedb_n_dbset")
+  @CEntryPoint(name = "arcadedbpy_dbset")
   public static CCharPointer dbSet(final IsolateThread thread, final long h, final CCharPointer op, final CCharPointer value) {
     try {
       final Database db = ArcadeNative.db(h);
@@ -359,7 +359,7 @@ public final class NativeExtras {
    * reply, as on the JVM build: IllegalArgumentException when no LSM_TREE or HASH index of the type or a supertype is on exactly those
    * properties, SchemaException when the type does not exist.
    */
-  @CEntryPoint(name = "arcadedb_n_lookup")
+  @CEntryPoint(name = "arcadedbpy_lookup")
   public static CCharPointer lookup(final IsolateThread thread, final long dbh, final CCharPointer type, final CCharPointer argsJson) {
     try {
       final Database db = ArcadeNative.db(dbh);
@@ -382,9 +382,9 @@ public final class NativeExtras {
    * ops: metadata {type, prop} | approximate {type, prop, vector, k, allowed} | build {type, prop}. The index is the one the type has on the
    * property; its bucket indexes are searched in turn (the caller merges). metadata describes the first bucket index, as the JPype wrapper does.
    * build rebuilds the graph of every bucket index now (buildVectorGraphNow), as the JPype wrapper's build_graph_now() does (#162).
-   * approximate has a binary twin, arcadedb_n_vindex_bin (below); this one stays for the queries that entry cannot carry.
+   * approximate has a binary twin, arcadedbpy_vindex_bin (below); this one stays for the queries that entry cannot carry.
    */
-  @CEntryPoint(name = "arcadedb_n_vindex")
+  @CEntryPoint(name = "arcadedbpy_vindex")
   @SuppressWarnings("unchecked")
   public static CCharPointer vindex(final IsolateThread thread, final long dbh, final CCharPointer op, final CCharPointer argsJson) {
     try {
@@ -474,7 +474,7 @@ public final class NativeExtras {
   }
 
   /**
-   * The "approximate" op of arcadedb_n_vindex with no JSON on either side: no number text for the query, no hit text for the answer.
+   * The "approximate" op of arcadedbpy_vindex with no JSON on either side: no number text for the query, no hit text for the answer.
    * type and prop are C strings. The query is `dims` float32 values at `query` (the engine narrows the JSON route's numbers to float32
    * as well, so the search sees the same floats). `allowed` holds `allowedPairs` (bucket, position) pairs of int64, or is NULL with 0
    * for no filter. `out` has room for `capHits` hits of three int64 words each: the RID's bucket, its position, and the score as the bits of
@@ -482,10 +482,10 @@ public final class NativeExtras {
    * Double.parseDouble: the shortest decimal of the float), so a caller reads the same bits from either route.
    *
    * Returns the number of hits n >= 0. When n <= capHits the n hits are in `out`; when n is larger nothing is written, and the caller calls
-   * again with room for n. -1 is an error, its text is read with arcadedb_n_last_error on the same thread (no reply text: no malloc, no
-   * arcadedb_n_free and no JSON decode in the caller).
+   * again with room for n. -1 is an error, its text is read with arcadedbpy_last_error on the same thread (no reply text: no malloc, no
+   * arcadedbpy_free and no JSON decode in the caller).
    */
-  @CEntryPoint(name = "arcadedb_n_vindex_bin")
+  @CEntryPoint(name = "arcadedbpy_vindex_bin")
   public static long vindexBin(final IsolateThread thread, final long dbh, final CCharPointer type, final CCharPointer prop, final int k,
       final CFloatPointer query, final long dims, final CCharPointer allowed, final long allowedPairs, final CCharPointer out,
       final long capHits) {
@@ -536,7 +536,7 @@ public final class NativeExtras {
   private static final Map<Long, BatchEntry> BATCHES = new ConcurrentHashMap<>();
 
   /** options: the Python keyword names of Database.graph_batch (absent = engine default). */
-  @CEntryPoint(name = "arcadedb_n_gb_create")
+  @CEntryPoint(name = "arcadedbpy_gb_create")
   public static CCharPointer gbCreate(final IsolateThread thread, final long dbh, final CCharPointer options) {
     try {
       final Database db = ArcadeNative.db(dbh);
@@ -578,30 +578,30 @@ public final class NativeExtras {
    * new_edges {src:[..], type, dst:[..], props:[..]|null}; check_endpoints {src, dst} (';'-joined RIDs, before the new_edges calls); flush;
    * close; stats.
    */
-  @CEntryPoint(name = "arcadedb_n_gb")
+  @CEntryPoint(name = "arcadedbpy_gb")
   public static CCharPointer gb(final IsolateThread thread, final long h, final CCharPointer op, final CCharPointer argsJson) {
     return gbImpl(h, op, argsJson, 0L, 0);
   }
 
   /**
-   * Same as arcadedb_n_gb plus a float32 side buffer (pointer + count of floats) that values {"\u0001":["B",offset,count]} in argsJson read
-   * from, as arcadedb_n_exec_bin does: a float[] property of create_vertices rows or new_edges props, with no number text.
+   * Same as arcadedbpy_gb plus a float32 side buffer (pointer + count of floats) that values {"\u0001":["B",offset,count]} in argsJson read
+   * from, as arcadedbpy_exec_bin does: a float[] property of create_vertices rows or new_edges props, with no number text.
    */
-  @CEntryPoint(name = "arcadedb_n_gb_bin")
+  @CEntryPoint(name = "arcadedbpy_gb_bin")
   public static CCharPointer gbBin(final IsolateThread thread, final long h, final CCharPointer op, final CCharPointer argsJson,
       final CFloatPointer buf, final long bufFloats) {
     return gbImpl(h, op, argsJson, buf.rawValue(), bufFloats);
   }
 
   /**
-   * create_vertices from columns, by pointer, as arcadedb_n_insert_colp takes them (see BulkOps.Table): header JSON {"n":rows,"cols":[[name,
+   * create_vertices from columns, by pointer, as arcadedbpy_insert_colp takes them (see BulkOps.Table): header JSON {"n":rows,"cols":[[name,
    * kind, dim],..],"last":[names]} (the columns stored after the others, see BulkOps.vertexRows) and an address table of nspec longs (BulkOps.SLOTS per column). The rows are built from the columns (BulkOps.vertexRows:
-   * the objects, and the property order, that the JSON rows of arcadedb_n_gb give) and go to the same GraphBatch.createVertices(type,
+   * the objects, and the property order, that the JSON rows of arcadedbpy_gb give) and go to the same GraphBatch.createVertices(type,
    * Object[][]), so the transaction, the retries and the commit are the engine's and nothing differs from the JSON route but the transport.
    * The RIDs do not come back as text: rids points at ridLongs int64 slots of the caller's (at least 2 per row), and row i gets bucket id
    * at slot 2i and position at slot 2i + 1. Returns {"ok":true,"n":rows}. The caller keeps every buffer alive until the call returns.
    */
-  @CEntryPoint(name = "arcadedb_n_gb_colp")
+  @CEntryPoint(name = "arcadedbpy_gb_colp")
   public static CCharPointer gbColp(final IsolateThread thread, final long h, final CCharPointer type, final CCharPointer header,
       final CCharPointer spec, final int nspec, final CCharPointer rids, final long ridLongs) {
     try {
@@ -800,7 +800,7 @@ public final class NativeExtras {
     }
   }
 
-  /** The address table of arcadedb_n_async_bin as a long[] of BulkOps.SLOTS entries per column (the layout of arcadedb_n_insert_colp). */
+  /** The address table of arcadedbpy_async_bin as a long[] of BulkOps.SLOTS entries per column (the layout of arcadedbpy_insert_colp). */
   private static long[] columnTable(final long table, final int nTable) {
     if (table == 0 || nTable <= 0 || nTable % BulkOps.SLOTS != 0)
       throw new IllegalArgumentException("address table of " + nTable + " entries is not a multiple of " + BulkOps.SLOTS);
@@ -882,26 +882,26 @@ public final class NativeExtras {
 
   /**
    * ops: get | set {key,value} | wait {timeout_ms} | kill | create_record {type, kind, props, cb, err} | create_records {type, kind, n, commit,
-   * cols, cbs, errs} (arcadedb_n_async_bin only: a frame) | command / query {lang, text, params, cb, err} | on_ok {cb} | on_error {cb} | append_samples {type, ts, cols} | insert_parallel {type, rows} | failures {fid}.
+   * cols, cbs, errs} (arcadedbpy_async_bin only: a frame) | command / query {lang, text, params, cb, err} | on_ok {cb} | on_error {cb} | append_samples {type, ts, cols} | insert_parallel {type, rows} | failures {fid}.
    */
-  @CEntryPoint(name = "arcadedb_n_async")
+  @CEntryPoint(name = "arcadedbpy_async")
   public static CCharPointer async(final IsolateThread thread, final long dbh, final CCharPointer op, final CCharPointer argsJson) {
     return asyncImpl(dbh, op, argsJson, 0L, 0);
   }
 
   /**
-   * Same as arcadedb_n_async plus an address table (pointer and count of longs, TS_SLOTS per slot: data address, element count) that the
-   * append_samples arguments point into, as arcadedb_n_insert_colp reads its columns: "ts" and every entry of "cols" is either a JSON array
-   * of values, as for arcadedb_n_async, or the kind of a column in the table, "q" (int64) or "d" (float64), slot 0 being the timestamps and
+   * Same as arcadedbpy_async plus an address table (pointer and count of longs, TS_SLOTS per slot: data address, element count) that the
+   * append_samples arguments point into, as arcadedbpy_insert_colp reads its columns: "ts" and every entry of "cols" is either a JSON array
+   * of values, as for arcadedbpy_async, or the kind of a column in the table, "q" (int64) or "d" (float64), slot 0 being the timestamps and
    * slot 1 + i the column i. "n" is the number of samples. The caller keeps every buffer alive and unchanged until the call returns.
    */
-  @CEntryPoint(name = "arcadedb_n_async_bin")
+  @CEntryPoint(name = "arcadedbpy_async_bin")
   public static CCharPointer asyncBin(final IsolateThread thread, final long dbh, final CCharPointer op, final CCharPointer argsJson,
       final CCharPointer table, final int nTable) {
     return asyncImpl(dbh, op, argsJson, table.rawValue(), nTable);
   }
 
-  /** Longs per slot of the address table of arcadedb_n_async_bin: the data address and the element count. */
+  /** Longs per slot of the address table of arcadedbpy_async_bin: the data address and the element count. */
   private static final int TS_SLOTS = 2;
 
   /** The data address of a table slot, checked to hold n elements of the kind: "q" for the timestamps, "q" or "d" for a column. */
@@ -1213,7 +1213,7 @@ public final class NativeExtras {
   }
 
   /** settings: {key: string} as the Python importer builds them; the reply is {"ok":true,"stats":{..}|null}. */
-  @CEntryPoint(name = "arcadedb_n_import")
+  @CEntryPoint(name = "arcadedbpy_import")
   public static CCharPointer importDocuments(final IsolateThread thread, final long dbh, final CCharPointer settingsJson) {
     try {
       final Database db = ArcadeNative.db(dbh);
@@ -1236,7 +1236,7 @@ public final class NativeExtras {
     }
   }
 
-  @CEntryPoint(name = "arcadedb_n_export")
+  @CEntryPoint(name = "arcadedbpy_export")
   public static CCharPointer exportDatabase(final IsolateThread thread, final long dbh, final CCharPointer path, final CCharPointer format,
       final int overwrite, final CCharPointer settingsJson) {
     try {
@@ -1258,7 +1258,7 @@ public final class NativeExtras {
     }
   }
 
-  // ---- Python functions in SQL and record events: arcadedb_n_cb(op, json)
+  // ---- Python functions in SQL and record events: arcadedbpy_cb(op, json)
 
   /*
    * One entry point for the callback registry of the Python side (functions and record events), JSON in and out like the
@@ -1505,7 +1505,7 @@ public final class NativeExtras {
     return ((Number) v).longValue();
   }
 
-  @CEntryPoint(name = "arcadedb_n_cb")
+  @CEntryPoint(name = "arcadedbpy_cb")
   public static CCharPointer callbackRegistry(final IsolateThread thread, final CCharPointer op, final CCharPointer json) {
     try {
       final Map<String, Object> a = args(json);

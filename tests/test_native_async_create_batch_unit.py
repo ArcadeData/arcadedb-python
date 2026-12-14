@@ -2,7 +2,7 @@
 
 ``NativeAsyncExecutor.create_record`` used to send one JSON op (``{type, kind, props, cb, err}``) per record: one crossing, one
 ``json.dumps`` and one JSON parse in the image per record. It now buffers the records of one type and kind and hands a batch over
-as one columnar frame (``arcadedb_n_async_bin`` with the ``create_records`` op, the layout of ``arcadedb_n_insert_colp``) plus the
+as one columnar frame (``arcadedbpy_async_bin`` with the ``create_records`` op, the layout of ``arcadedbpy_insert_colp``) plus the
 callback ids of each record. These tests pin what must not change: nothing is ever lost or reordered (every other call on the
 executor, ``wait_completion``, ``close`` and ``kill`` hand the buffer over first), a record changed after ``create_record`` returned
 is stored as it was at the call, a shape the frame cannot carry keeps the per-record op, and a record that the image refuses in the
@@ -59,7 +59,7 @@ class _Library:
     def __call__(self, prefix, name, handle, op, text, *rest):
         args = json.loads(text)
         op = op.decode() if isinstance(op, bytes) else op
-        if name == "arcadedb_n_async_bin":
+        if name == "arcadedbpy_async_bin":
             self.log.append(("bin", op, args, rest[1]))
             if self.raise_on_batch is not None:
                 raise self.raise_on_batch

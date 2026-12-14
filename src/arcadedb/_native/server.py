@@ -51,7 +51,7 @@ class NativeServer:
         )
         try:
             self._h = _call(
-                "Failed to start server", "arcadedb_n_server_start", lib.b(body)
+                "Failed to start server", "arcadedbpy_server_start", lib.b(body)
             )["h"]
         except ArcadeDBError:
             raise
@@ -60,7 +60,7 @@ class NativeServer:
     def stop(self):
         if not self._started:
             return
-        _call("Failed to stop server", "arcadedb_n_server_stop", self._h)
+        _call("Failed to stop server", "arcadedbpy_server_stop", self._h)
         self._started = False
 
     def __del__(self):
@@ -76,7 +76,7 @@ class NativeServer:
         return NativeDatabase._opened(
             _call(
                 f"Failed to get database '{name}'",
-                "arcadedb_n_server_db",
+                "arcadedbpy_server_db",
                 self._h,
                 lib.b(name),
                 0,
@@ -90,7 +90,7 @@ class NativeServer:
         return NativeDatabase._opened(
             _call(
                 f"Failed to create database '{name}'",
-                "arcadedb_n_server_db",
+                "arcadedbpy_server_db",
                 self._h,
                 lib.b(name),
                 1,
