@@ -1,7 +1,7 @@
 """Native GraphBatch.create_vertices sends a chunk of rows as columns and gets the RIDs back in an int64 buffer (ArcadeData/arcadedb-python #388, rank 7).
 
 The route is ``bulk.create_vertices_columns``: ``columnar.rows_to_columns`` and ``columnar.pack`` lay the rows out as the columns of
-``arcadedb_n_insert_colp``, one crossing of ``arcadedb_n_gb_colp`` per chunk, and the library writes ``(bucket, position)`` as two int64 per
+``arcadedbpy_insert_colp``, one crossing of ``arcadedbpy_gb_colp`` per chunk, and the library writes ``(bucket, position)`` as two int64 per
 row into a buffer that Python hands over; no JSON text goes out and none comes back. A chunk the columns cannot carry (rows with other keys or
 the same keys in another order, a nested list or map, a column of mixed types, a set, a NaT, a numpy scalar, an integer past 64 bits, a lone
 surrogate, an empty chunk) keeps the JSON route it had, so nothing is lost or changed.
@@ -22,8 +22,8 @@ import pytest
 
 from arcadedb._native import bulk, codec, columnar, extras, lib
 
-COLP = "arcadedb_n_gb_colp"
-OLD = ("arcadedb_n_gb", "arcadedb_n_gb_bin")
+COLP = "arcadedbpy_gb_colp"
+OLD = ("arcadedbpy_gb", "arcadedbpy_gb_bin")
 BASE = 2**40  # a position that needs more than 32 bits
 
 
@@ -46,7 +46,7 @@ class _Library:
         self.crossings, self.columns, self.next = [], [], 0
         monkeypatch.setattr(lib, "call", self.call)
         monkeypatch.setattr(
-            lib, "_lib", SimpleNamespace(arcadedb_n_insert_colp=1, arcadedb_n_gb_colp=1)
+            lib, "_lib", SimpleNamespace(arcadedbpy_insert_colp=1, arcadedbpy_gb_colp=1)
         )
         monkeypatch.setattr(lib, "GB_COLP", True)
         monkeypatch.setattr(
@@ -268,7 +268,7 @@ def test_the_switches_turn_the_route_off(library, monkeypatch, switch):
     elif switch == "bulk":
         monkeypatch.setattr(bulk, "_ENABLED", False)
     else:
-        monkeypatch.setattr(lib, "_lib", SimpleNamespace(arcadedb_n_insert_colp=1))
+        monkeypatch.setattr(lib, "_lib", SimpleNamespace(arcadedbpy_insert_colp=1))
         monkeypatch.setattr(
             lib, "GB_COLP", False
         )  # what lib._load sets for a library without the entry

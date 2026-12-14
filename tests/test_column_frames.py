@@ -1,6 +1,6 @@
 """The column frame decoder both wheels share (``arcadedb._columnar``), and the columnar readers that use it (refs #312).
 
-The first half builds frames by hand, in the layout of ``ColumnBatcher`` (JVM wheel) and ``arcadedb_n_next_col`` (native wheel), and
+The first half builds frames by hand, in the layout of ``ColumnBatcher`` (JVM wheel) and ``arcadedbpy_next_col`` (native wheel), and
 decodes them: no database, so a decoder change is checked on its own. The second half reads one stored table through ``to_arrow``,
 ``to_columns``, ``to_dataframe`` and ``to_polars`` and compares each value with what was stored, on whichever wheel runs the tests:
 nulls kept in Arrow, one type per column whatever the batch size, a result of more than one frame, column subsets, an empty result,

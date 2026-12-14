@@ -1,4 +1,4 @@
-"""Native wheel: ``find_nearest_approximate`` through ``arcadedb_n_vindex_bin`` against the JSON route it replaces.
+"""Native wheel: ``find_nearest_approximate`` through ``arcadedbpy_vindex_bin`` against the JSON route it replaces.
 
 The query vector used to cross as a JSON list of d numbers and the hits came back as a JSON list of ``[rid, score]``. Now a float32 query
 crosses by address and the hits come back in one buffer. The answer must be the same list: the same records in the same order, the same
@@ -78,7 +78,7 @@ class _Calls:
             return n
 
         def call(name, *args):
-            if name == "arcadedb_n_vindex" and args[1] == b"approximate":
+            if name == "arcadedbpy_vindex" and args[1] == b"approximate":
                 self.text.append(args)
             return real_call(name, *args)
 

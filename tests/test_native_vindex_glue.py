@@ -1,7 +1,7 @@
 """The Python half of the binary approximate search of the native wheel: which queries cross by address, what the library is handed, and
-how its answer is read (``arcadedb_n_vindex_bin``, ``find_nearest_approximate``).
+how its answer is read (``arcadedbpy_vindex_bin``, ``find_nearest_approximate``).
 
-Before, the query vector crossed as a JSON list of d numbers (``arcadedb_n_vindex``, op ``approximate``) and the hits came back as a JSON
+Before, the query vector crossed as a JSON list of d numbers (``arcadedbpy_vindex``, op ``approximate``) and the hits came back as a JSON
 list of ``[rid, score]``. Now a query that float32 carries goes by address (a float32 array and its count), a filter goes as int64
 (bucket, position) pairs, and the library writes the hits into a buffer of int64 words that Python hands it: three words per hit, the
 bucket, the position and the score as the bits of a double. Anything the entry cannot carry keeps the JSON route.
@@ -40,7 +40,7 @@ class _Db:
 
 
 class _Library:
-    """What the library does with the arguments of ``arcadedb_n_vindex_bin``, and what ``arcadedb_n_vindex`` gets as JSON text."""
+    """What the library does with the arguments of ``arcadedbpy_vindex_bin``, and what ``arcadedbpy_vindex`` gets as JSON text."""
 
     def __init__(self, hits, growth=0):
         self.hits = hits  # (bucket, position, score) in the order the engine finds them
@@ -82,7 +82,7 @@ class _Library:
         return len(hits)
 
     def call(self, name, *args):
-        assert name == "arcadedb_n_vindex"
+        assert name == "arcadedbpy_vindex"
         self.json_calls.append((args[1], json.loads(args[2])))
         return json.dumps(
             {"ok": True, "hits": [[f"#{b}:{p}", s] for b, p, s in self.hits]}

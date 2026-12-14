@@ -14,7 +14,7 @@ from .codec import _np
 
 _PROPERTY = re.compile(r"name: (.+?), type: ([A-Z_]+)")
 
-# find_nearest_approximate crosses in arcadedb_n_vindex_bin. The answer buffer is sized for this many bucket indexes of the type at
+# find_nearest_approximate crosses in arcadedbpy_vindex_bin. The answer buffer is sized for this many bucket indexes of the type at
 # first (each answers with up to k hits); a type with more of them costs one more crossing, and the larger size is remembered.
 _VINDEX_PARTS = 8
 # an answer buffer larger than this is not asked for: the JSON route answers
@@ -140,7 +140,7 @@ class _IndexShim:
 
             info = self._engine_info = _call(
                 "Failed to read the vector index metadata",
-                "arcadedb_n_vindex",
+                "arcadedbpy_vindex",
                 self._db._h,
                 lib.b("metadata"),
                 lib.b(_enc({"type": self._type, "prop": self._prop})),
@@ -181,7 +181,7 @@ class _IndexShim:
 
         _call(
             "Failed to rebuild vector graph",
-            "arcadedb_n_vindex",
+            "arcadedbpy_vindex",
             self._db._h,
             lib.b("build"),
             lib.b(_enc({"type": self._type, "prop": self._prop})),
@@ -194,7 +194,7 @@ def _rid_text(value) -> str:
 
 
 def _vindex_query(query_vector):
-    """The query of an approximate search as a contiguous float32 array, for ``arcadedb_n_vindex_bin``; None when the JSON route must
+    """The query of an approximate search as a contiguous float32 array, for ``arcadedbpy_vindex_bin``; None when the JSON route must
     carry it.
 
     The engine searches with float32 whatever it is given: the JSON route sends doubles and Java narrows them with ``floatValue()``, which
@@ -433,7 +433,7 @@ class NativeVectorIndex(_BaseVectorIndex):
         return self._sort_results(out)[:k]
 
     def _approximate_packed(self, vector, k, allowed):
-        """``[(rid text, score)]`` from ``arcadedb_n_vindex_bin``, or None when the JSON route has to carry the call (a k that is not a C
+        """``[(rid text, score)]`` from ``arcadedbpy_vindex_bin``, or None when the JSON route has to carry the call (a k that is not a C
         int, a filter that is not plain ``#bucket:position`` texts, an answer buffer of more than a gibibyte, or one that the engine keeps
         outgrowing). The library fills one buffer of int64 words, three per hit, and answers with their number; the query, the filter and
         the buffer are numpy arrays that live until the call returns.
@@ -485,7 +485,7 @@ class NativeVectorIndex(_BaseVectorIndex):
         return None
 
     def _approximate_json(self, query_vector, k, allowed):
-        """``[(rid text, score)]`` through the JSON text of ``arcadedb_n_vindex``: the route for every call the binary entry cannot carry."""
+        """``[(rid text, score)]`` through the JSON text of ``arcadedbpy_vindex``: the route for every call the binary entry cannot carry."""
         from . import lib
         from .extras import _call, _enc
 
@@ -496,7 +496,7 @@ class NativeVectorIndex(_BaseVectorIndex):
         )
         reply = _call(
             "Approximate search failed",
-            "arcadedb_n_vindex",
+            "arcadedbpy_vindex",
             self._database._h,
             lib.b("approximate"),
             lib.b(

@@ -1,7 +1,7 @@
 """Query results across the native boundary. The reply text (and the float32 tail of a reply with vectors) the image hands to Python is
 copied out of the image in bulk, not one byte at a time, and the batches after the first carry float arrays of 8 or more elements in a
-float32 tail (arcadedb_n_next_bin), not as number text. Every value has to come back exactly as it went in, for replies of every size:
-tiny, several batches (arcadedb_n_exec returns the first 256 rows, arcadedb_n_next or arcadedb_n_next_bin the following 2048 at a time)
+float32 tail (arcadedbpy_next_bin), not as number text. Every value has to come back exactly as it went in, for replies of every size:
+tiny, several batches (arcadedbpy_exec returns the first 256 rows, arcadedbpy_next or arcadedbpy_next_bin the following 2048 at a time)
 and single rows of about a megabyte of multi-byte text. The tests use the public API only: ARCADEDB_NATIVE_NEXT_BIN=0 runs them over the
 number-text path of the later batches.
 """
@@ -95,7 +95,7 @@ def test_empty_and_one_row_replies(temp_db):
     assert db.query("sql", "SELECT 1 AS x").first().get("x") == 1
 
 
-# ---- vectors on every batch (first reply and arcadedb_n_next batches), bit-exact, with short, empty and missing vectors
+# ---- vectors on every batch (first reply and arcadedbpy_next batches), bit-exact, with short, empty and missing vectors
 
 SPECIAL = [
     float("inf"),

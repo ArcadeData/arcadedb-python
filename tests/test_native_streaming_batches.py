@@ -3,7 +3,7 @@
 It used to drain the whole result into dicts, convert every row, and only then cut the list into batches, so ``batch_size`` bounded nothing:
 the peak held every row of the result. Now at most one reply of the cursor (``_NEXT_BATCH`` rows) and one output batch are held, and the
 cursor is read when the next batch is asked for. The rows, their order, the batch boundaries and the types are those of ``to_json_list``
-(compared here on a result of several replies: ``arcadedb_n_exec`` returns the first 256 rows, ``arcadedb_n_next`` the following 2048 at a
+(compared here on a result of several replies: ``arcadedbpy_exec`` returns the first 256 rows, ``arcadedbpy_next`` the following 2048 at a
 time). conftest.py collects this file on the native backend only: it observes the result set's buffer, which the JVM build does not have.
 """
 

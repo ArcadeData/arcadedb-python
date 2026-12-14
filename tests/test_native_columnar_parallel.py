@@ -1,7 +1,7 @@
 """Native ``insert_columns(parallel=True)`` takes the columnar entry and stores what the row path of ``insert_many(parallel=True)`` stores.
 
 Before, a parallel call skipped the columnar fast path: the columns became one dict per row, then one JSON text per chunk of 10,000
-rows for ``arcadedb_n_async insert_parallel``. Now the same ``arcadedb_n_insert_colp`` crossing that the synchronous call uses carries
+rows for ``arcadedbpy_async insert_parallel``. Now the same ``arcadedbpy_insert_colp`` crossing that the synchronous call uses carries
 ``"parallel": true`` and the image hands the records to the async writers, as ``DocumentBatcher.insertColumnsParallel`` does on the
 JVM wheel. Needs the native library, so conftest.py collects this file on the native backend only. Each test loads the same data
 through the row path (the private reference: ``insert_many(parallel=True)`` with dict rows) and through the columns, compares the
@@ -17,7 +17,7 @@ import pytest
 from arcadedb._native import bulk, extras, lib  # noqa: E402
 from arcadedb.exceptions import ArcadeDBError  # noqa: E402
 
-COLP, ROWS = "arcadedb_n_insert_colp", "arcadedb_n_insert_rows"
+COLP, ROWS = "arcadedbpy_insert_colp", "arcadedbpy_insert_rows"
 
 
 class Spy:

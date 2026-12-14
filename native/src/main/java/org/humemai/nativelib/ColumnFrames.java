@@ -1,7 +1,7 @@
 /*
  * SPDX-License-Identifier: Apache-2.0
  *
- * Result rows as one column frame for the Python native backend (arcadedb_n_next_col): the layout the JVM wheel's ColumnBatcher
+ * Result rows as one column frame for the Python native backend (arcadedbpy_next_col): the layout the JVM wheel's ColumnBatcher
  * writes, so one Python decoder (arcadedb/_columnar.py) reads both. A frame is
  *
  *   int32 LE header length, header JSON, then for each column its null bitmap and its buffer

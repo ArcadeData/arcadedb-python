@@ -206,7 +206,7 @@ def test_lookup_by_key_makes_one_crossing(temp_db, monkeypatch):
     )
     db.lookup_by_key("P", ["id"], [3])
     db.lookup_by_key("P", ["id"], [-3])
-    assert calls == ["arcadedb_n_lookup"] * 2
+    assert calls == ["arcadedbpy_lookup"] * 2
 
 
 def test_lookup_by_key_records_hold_their_own_properties(temp_db):

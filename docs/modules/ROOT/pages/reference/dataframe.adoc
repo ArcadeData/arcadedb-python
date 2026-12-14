@@ -17,7 +17,7 @@ refuses to run inside a transaction the caller opened, as ``GraphBatch`` does).
 The native backend (the ``arcadedb`` wheel) shares everything but the
 last step: the checks, the type mapping, the batching and the error wording are
 the same code. A batch of documents or vertices goes over by address through
-the columnar entry (``arcadedb_n_insert_colp``) when every column can cross as
+the columnar entry (``arcadedbpy_insert_colp``) when every column can cross as
 memory (numbers, bools, strings, float vectors, date-times, dates, decimals and bytes),
 else as one JSON text through ``Database.insert_many`` (one crossing per 10,000 rows),
 where a value JSON cannot carry (a date-time, a decimal, bytes) travels as a tagged

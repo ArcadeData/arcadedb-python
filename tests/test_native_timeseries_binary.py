@@ -1,9 +1,9 @@
 """``append_samples`` on the native build sends numpy columns by address, not as ``.tolist()`` and one JSON text per chunk.
 
-A one-dimensional numpy int, float or bool column, and an int or ``datetime64[ns]`` timestamp array, go through ``arcadedb_n_async_bin``:
+A one-dimensional numpy int, float or bool column, and an int or ``datetime64[ns]`` timestamp array, go through ``arcadedbpy_async_bin``:
 the JSON of the call holds a kind marker per such column ("q" int64, "d" float64) and the sample count, and the data crosses in an address
-table, as ``arcadedb_n_insert_colp`` does for a bulk insert. Everything else (the host tag column of strings, lists, a float array as
-timestamps, a column of another length) keeps the text of ``arcadedb_n_async``. The stored samples do not change: the Java side builds the
+table, as ``arcadedbpy_insert_colp`` does for a bulk insert. Everything else (the host tag column of strings, lists, a float array as
+timestamps, a column of another length) keeps the text of ``arcadedbpy_async``. The stored samples do not change: the Java side builds the
 same ``long[]`` and boxed ``Object[]`` columns the text gave and calls the same ``appendSamples``. A library without the entry
 (``lib.TS_BIN`` false) keeps the text path; ``primitive=True`` is the same length check as before.
 
@@ -37,7 +37,7 @@ class _Calls:
         real = lib.call
 
         def spy(name, *args):
-            if name in ("arcadedb_n_async", "arcadedb_n_async_bin"):
+            if name in ("arcadedbpy_async", "arcadedbpy_async_bin"):
                 self.calls.append((name, args[1].decode(), args[2].decode(), args[3:]))
                 if stub and args[1] == b"append_samples":
                     return '{"ok":true}'
@@ -102,7 +102,7 @@ def test_the_lane_shape_takes_the_binary_entry_and_stores_the_source(
         ex.append_samples("Lane", ts[s], host[s], *[c[s] for c in cols], primitive=True)
     ex.wait_completion()
     assert lib.TS_BIN is True  # the loaded library has the entry and the default is on
-    assert calls.entries() == ["arcadedb_n_async_bin"] * chunks
+    assert calls.entries() == ["arcadedbpy_async_bin"] * chunks
     for k, text in enumerate(calls.texts()):
         assert text["n"] == chunk and text["ts"] == "q"
         assert text["cols"][1:] == [
@@ -187,7 +187,7 @@ def test_every_numeric_dtype_is_stored_as_the_text_path_stored_it(temp_db, monke
     _type(temp_db, "Bin", _FIELDS)
     ex.append_samples("Bin", ts, host, *cols)
     ex.wait_completion()
-    assert calls.entries() == ["arcadedb_n_async_bin"]
+    assert calls.entries() == ["arcadedbpy_async_bin"]
     assert calls.texts()[0]["cols"][1:] == [
         "d",
         "d",
@@ -205,7 +205,7 @@ def test_every_numeric_dtype_is_stored_as_the_text_path_stored_it(temp_db, monke
     _type(temp_db, "Txt", _FIELDS)
     ex.append_samples("Txt", ts, host, *cols)
     ex.wait_completion()
-    assert calls.entries() == ["arcadedb_n_async"]
+    assert calls.entries() == ["arcadedbpy_async"]
     binary, text = _rows(temp_db, "Bin", _NAMES), _rows(temp_db, "Txt", _NAMES)
     assert len(binary) == n == len(text)
     assert binary == text
@@ -234,7 +234,7 @@ def test_timestamp_arrays_are_stored_as_the_text_path_stored_them(
     _type(temp_db, "TsBin", "d1 DOUBLE")
     ex.append_samples("TsBin", ts, ["a"] * 50, vals)
     ex.wait_completion()
-    assert calls.entries() == ["arcadedb_n_async_bin"] and calls.texts()[0]["ts"] == "q"
+    assert calls.entries() == ["arcadedbpy_async_bin"] and calls.texts()[0]["ts"] == "q"
     monkeypatch.setattr(lib, "TS_BIN", False)
     _type(temp_db, "TsTxt", "d1 DOUBLE")
     ex.append_samples("TsTxt", ts, ["a"] * 50, vals)
@@ -255,7 +255,7 @@ def test_a_non_contiguous_and_a_big_endian_column_are_stored_as_values(
     _type(temp_db, "Odd", "d1 DOUBLE, l1 LONG")
     ex.append_samples("Odd", ts, ["a"] * n, strided, big)
     ex.wait_completion()
-    assert calls.entries() == ["arcadedb_n_async_bin"]
+    assert calls.entries() == ["arcadedbpy_async_bin"]
     got = temp_db.query("sql", "SELECT ts, d1, l1 FROM Odd ORDER BY ts").to_list()
     assert [float(r["d1"]) for r in got] == [float(x) for x in strided]
     assert [int(r["l1"]) for r in got] == [5 * i for i in range(n)]
@@ -272,7 +272,7 @@ def test_lists_keep_the_text_entry(temp_db, monkeypatch):
         "Lists", [BASE, BASE + 1], ["a", "b"], [1.0, 2.0], [3.0, 4.0], [5.0, 6.0]
     )
     ex.wait_completion()
-    assert calls.entries() == ["arcadedb_n_async"]
+    assert calls.entries() == ["arcadedbpy_async"]
     assert _count_sums(temp_db, "Lists", ["d1", "d2", "d3"]) == [2, 3.0, 7.0, 11.0]
 
 
@@ -286,7 +286,7 @@ def test_a_timestamp_list_with_numpy_columns_sends_the_timestamps_as_text(
     ex = temp_db.async_executor()
     ex.append_samples("MixedTs", ts, ["a"] * 20, d, d, d)
     ex.wait_completion()
-    assert calls.entries() == ["arcadedb_n_async_bin"]
+    assert calls.entries() == ["arcadedbpy_async_bin"]
     text = calls.texts()[0]
     assert text["ts"] == ts and text["cols"][1:] == ["d", "d", "d"]
     assert _count_sums(temp_db, "MixedTs", ["d1"]) == [20, float(d.sum())]
@@ -301,10 +301,10 @@ def test_float_timestamps_keep_the_text_path_and_the_columns_still_go_by_address
         np.arange(5, dtype=np.float64) + BASE
     )  # int() truncates float timestamps on the text path
     ex.append_samples("T", ts, ["a"] * 5, [1.0] * 5)
-    assert calls.entries() == ["arcadedb_n_async"]
+    assert calls.entries() == ["arcadedbpy_async"]
     assert calls.texts()[0]["ts"] == [BASE + i for i in range(5)]
     ex.append_samples("T", ts + 0.7, ["a"] * 5, np.ones(5))
-    assert calls.entries() == ["arcadedb_n_async", "arcadedb_n_async_bin"]
+    assert calls.entries() == ["arcadedbpy_async", "arcadedbpy_async_bin"]
     text = calls.texts()[1]
     assert text["ts"] == [BASE + i for i in range(5)] and text["cols"][1] == "d"
 
@@ -325,7 +325,7 @@ def test_a_column_of_another_length_keeps_the_text_path(temp_db, monkeypatch):
     )
     (text,) = calls.texts()
     assert calls.entries() == [
-        "arcadedb_n_async_bin"
+        "arcadedbpy_async_bin"
     ]  # the timestamps and the column of 10 go by address, the column of 9 is text
     assert (
         text["cols"][0] == ["a"] * 10
@@ -336,7 +336,7 @@ def test_a_column_of_another_length_keeps_the_text_path(temp_db, monkeypatch):
     ex.append_samples(
         "T", [1, 2, 3], ["a"] * 3, np.zeros(2)
     )  # no column of the call's length and the timestamps a list
-    assert calls.entries() == ["arcadedb_n_async"]
+    assert calls.entries() == ["arcadedbpy_async"]
 
 
 def test_primitive_true_keeps_its_length_check_and_takes_the_same_entry(
@@ -355,12 +355,12 @@ def test_primitive_true_keeps_its_length_check_and_takes_the_same_entry(
         "T", np.arange(10, dtype=np.int64), ["a"] * 10, np.zeros(10), primitive=True
     )
     ex.append_samples("T", np.arange(10, dtype=np.int64), ["a"] * 10, np.zeros(10))
-    assert calls.entries() == ["arcadedb_n_async_bin"] * 2
+    assert calls.entries() == ["arcadedbpy_async_bin"] * 2
     assert calls.texts()[0] == calls.texts()[1]
 
 
 def test_a_library_without_the_entry_keeps_the_text_path(temp_db, monkeypatch):
-    # the probe flag as the loader leaves it for a library built before arcadedb_n_async_bin
+    # the probe flag as the loader leaves it for a library built before arcadedbpy_async_bin
     monkeypatch.setattr(lib, "TS_BIN", False)
     calls = _Calls(monkeypatch)
     _type(temp_db, "Old")
@@ -371,7 +371,7 @@ def test_a_library_without_the_entry_keeps_the_text_path(temp_db, monkeypatch):
         "Old", BASE + np.arange(n, dtype=np.int64), ["a"] * n, d, d, d, primitive=True
     )
     ex.wait_completion()
-    assert calls.entries() == ["arcadedb_n_async"]
+    assert calls.entries() == ["arcadedbpy_async"]
     assert _count_sums(temp_db, "Old", ["d1", "d2", "d3"]) == [n] + [float(d.sum())] * 3
 
 
@@ -456,7 +456,7 @@ def test_sample_array_picks_the_columns_whose_tolist_it_reproduces(
 def _bin(db, text, table, count):
     return native_extras._call(
         "append_samples",
-        "arcadedb_n_async_bin",
+        "arcadedbpy_async_bin",
         db._h,
         lib.b("append_samples"),
         lib.b(json.dumps(text)),

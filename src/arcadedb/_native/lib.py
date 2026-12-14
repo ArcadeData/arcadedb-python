@@ -25,28 +25,28 @@ _LIB_NAMES = {
 BINARY_PARAMS = os.environ.get("ARCADEDB_NATIVE_BINARY", "1") != "0"
 
 # phase 8 switches (each defaults on when the library has the entry point; 0 turns one off, for A/B runs in one image):
-# ARCADEDB_NATIVE_CMD: commands go through arcadedb_n_cmd (cursor id back as a long: no reply text, no free, no JSON decode)
+# ARCADEDB_NATIVE_CMD: commands go through arcadedbpy_cmd (cursor id back as a long: no reply text, no free, no JSON decode)
 # ARCADEDB_NATIVE_CLOSE_BATCH: result sets closed by Python are closed 64 at a time in one crossing (0: one crossing each)
 # ARCADEDB_NATIVE_FASTENC: positional parameters of plain scalars are encoded by the cached json encoder, no default hook
 CMD_PATH = os.environ.get("ARCADEDB_NATIVE_CMD", "1") != "0"
 CLOSE_BATCH = int(os.environ.get("ARCADEDB_NATIVE_CLOSE_BATCH", "64"))
 FAST_ENCODE = os.environ.get("ARCADEDB_NATIVE_FASTENC", "1") != "0"
 INSERT_ROWS = os.environ.get("ARCADEDB_NATIVE_INSERT_ROWS", "1") != "0"
-# ARCADEDB_NATIVE_EXEC_MANY: the rows of an insert_many chunk that JSON text cannot carry unchanged go in one crossing (arcadedb_n_exec_many), not one call each
+# ARCADEDB_NATIVE_EXEC_MANY: the rows of an insert_many chunk that JSON text cannot carry unchanged go in one crossing (arcadedbpy_exec_many), not one call each
 EXEC_MANY = os.environ.get("ARCADEDB_NATIVE_EXEC_MANY", "1") != "0"
-# ARCADEDB_NATIVE_NEXT_BIN: the batches after the first read through arcadedb_n_next_bin, float arrays of 8 or more elements in a float32 tail (as flag 4 of arcadedb_n_exec does for the first batch), not as number text
+# ARCADEDB_NATIVE_NEXT_BIN: the batches after the first read through arcadedbpy_next_bin, float arrays of 8 or more elements in a float32 tail (as flag 4 of arcadedbpy_exec does for the first batch), not as number text
 NEXT_BIN = os.environ.get("ARCADEDB_NATIVE_NEXT_BIN", "1") != "0"
-# ARCADEDB_NATIVE_TS_BIN: the numpy int and float columns (and an integer timestamp array) of append_samples cross by address in arcadedb_n_async_bin, not as .tolist() and JSON text
+# ARCADEDB_NATIVE_TS_BIN: the numpy int and float columns (and an integer timestamp array) of append_samples cross by address in arcadedbpy_async_bin, not as .tolist() and JSON text
 TS_BIN = os.environ.get("ARCADEDB_NATIVE_TS_BIN", "1") != "0"
 
-# ARCADEDB_NATIVE_GB_BIN: the float32 vectors of a GraphBatch op (create_vertices rows, new_edges props) go through arcadedb_n_gb_bin in a float32 side buffer, not as number text
+# ARCADEDB_NATIVE_GB_BIN: the float32 vectors of a GraphBatch op (create_vertices rows, new_edges props) go through arcadedbpy_gb_bin in a float32 side buffer, not as number text
 GB_BIN = os.environ.get("ARCADEDB_NATIVE_GB_BIN", "1") != "0"
-# ARCADEDB_NATIVE_GB_COLP: the rows of a GraphBatch create_vertices chunk cross as columns by address (arcadedb_n_gb_colp, the layout of
-# arcadedb_n_insert_colp) and the RIDs come back in an int64 buffer, not as JSON text both ways; a chunk the columns cannot carry keeps the JSON route
+# ARCADEDB_NATIVE_GB_COLP: the rows of a GraphBatch create_vertices chunk cross as columns by address (arcadedbpy_gb_colp, the layout of
+# arcadedbpy_insert_colp) and the RIDs come back in an int64 buffer, not as JSON text both ways; a chunk the columns cannot carry keeps the JSON route
 GB_COLP = os.environ.get("ARCADEDB_NATIVE_GB_COLP", "1") != "0"
 # ARCADEDB_NATIVE_COLP_LISTS: insert_many sends ragged lists of ints and floats (the sparse-vector token and weight columns) in
-# arcadedb_n_insert_colp as int32 offsets plus one buffer of elements (kinds I Q E R), not inside the JSON text of the chunk; 0 keeps them on
-# the JSON path, as does a library without arcadedb_n_colp_lists, so one wheel can run both arms of a measurement
+# arcadedbpy_insert_colp as int32 offsets plus one buffer of elements (kinds I Q E R), not inside the JSON text of the chunk; 0 keeps them on
+# the JSON path, as does a library without arcadedbpy_colp_lists, so one wheel can run both arms of a measurement
 COLP_LISTS = os.environ.get("ARCADEDB_NATIVE_COLP_LISTS", "1") != "0"
 # ARCADEDB_NATIVE_GB_COLP_MIN_ROWS: a create_vertices chunk of fewer rows than this takes the JSON route of 26.11.1.post3, whatever the columns could carry (0: no floor).
 # The columnar entry has a fixed cost (a header, the column specs, the buffers) that a handful of rows does not repay: the laptop A/B of this change measured a single row
@@ -55,7 +55,7 @@ COLP_LISTS = os.environ.get("ARCADEDB_NATIVE_COLP_LISTS", "1") != "0"
 # 64 rows takes the post3 path and cannot be slower. 64 to 99 rows were measured in the micro only (not in the pre-registered A/B, which has sizes 1 and 100).
 GB_COLP_MIN_ROWS = int(os.environ.get("ARCADEDB_NATIVE_GB_COLP_MIN_ROWS", "64"))
 
-# ARCADEDB_NATIVE_VINDEX_BIN: the query vector of find_nearest_approximate crosses as a float32 array by address and the hits come back in one packed buffer (arcadedb_n_vindex_bin), not as a JSON list of numbers and a JSON list of [rid, score]
+# ARCADEDB_NATIVE_VINDEX_BIN: the query vector of find_nearest_approximate crosses as a float32 array by address and the hits come back in one packed buffer (arcadedbpy_vindex_bin), not as a JSON list of numbers and a JSON list of [rid, score]
 VINDEX_BIN = os.environ.get("ARCADEDB_NATIVE_VINDEX_BIN", "1") != "0"
 
 # the directory the engine log, logging.properties and the crash files go to (None until the library is loaded)
@@ -245,56 +245,56 @@ def _load():
         # C long is 32 bits on Windows), N = c_int (integer), S = c_char_p (string).
         P, L, N, S = ctypes.c_void_p, ctypes.c_longlong, ctypes.c_int, ctypes.c_char_p
         sigs = {
-            "arcadedb_n_open": [P, S, N],
-            "arcadedb_n_close": [P, L, N],
-            "arcadedb_n_info": [P, L],
-            "arcadedb_n_tx": [P, L, N],
-            "arcadedb_n_exec": [P, L, N, S, S, S, N],
-            "arcadedb_n_exec_bin": [P, L, N, S, S, S, N, S, L],
-            "arcadedb_n_insert_cols": [P, L, S, S, S, L],
-            "arcadedb_n_insert_colp": [P, L, S, S, P, N],
-            "arcadedb_n_next": [P, L, N],
-            "arcadedb_n_next_bin": [P, L, N],
-            "arcadedb_n_next_col": [P, L, N, S, N],
-            "arcadedb_n_rs_close": [P, L],
-            "arcadedb_n_facets": [P, L],
-            "arcadedb_n_count": [P, L],
-            "arcadedb_n_cmd": [P, L, N, S, S, S, S, L, N],
-            "arcadedb_n_last_error": [P],
-            "arcadedb_n_rs_close_many": [P, P, N],
-            "arcadedb_n_exec_many": [P, L, S, S, S],
-            "arcadedb_n_insert_rows": [P, L, S, S, N],
-            "arcadedb_n_server_start": [P, S],
-            "arcadedb_n_server_stop": [P, L],
-            "arcadedb_n_server_db": [P, L, S, N],
-            "arcadedb_n_diag": [P],
-            "arcadedb_n_sample_dump": [P],
-            "arcadedb_n_dbset": [P, L, S, S],
-            "arcadedb_n_lookup": [P, L, S, S],
-            "arcadedb_n_gb_create": [P, L, S],
-            "arcadedb_n_gb": [P, L, S, S],
-            "arcadedb_n_gb_bin": [P, L, S, S, S, L],
-            "arcadedb_n_gb_colp": [P, L, S, S, P, N, P, L],
-            "arcadedb_n_colp_lists": [P],
-            "arcadedb_n_async": [P, L, S, S],
-            "arcadedb_n_async_bin": [P, L, S, S, P, N],
-            "arcadedb_n_vindex": [P, L, S, S],
-            "arcadedb_n_vindex_bin": [P, L, S, S, N, P, L, P, L, P, L],
-            "arcadedb_n_import": [P, L, S],
-            "arcadedb_n_export": [P, L, S, S, N, S],
-            "arcadedb_n_cb": [P, S, S],
-            "arcadedb_n_alloc": [P, L],
-            "arcadedb_n_set_upcall": [P, P],
-            "arcadedb_free": [P, P],
+            "arcadedbpy_open": [P, S, N],
+            "arcadedbpy_close": [P, L, N],
+            "arcadedbpy_info": [P, L],
+            "arcadedbpy_tx": [P, L, N],
+            "arcadedbpy_exec": [P, L, N, S, S, S, N],
+            "arcadedbpy_exec_bin": [P, L, N, S, S, S, N, S, L],
+            "arcadedbpy_insert_cols": [P, L, S, S, S, L],
+            "arcadedbpy_insert_colp": [P, L, S, S, P, N],
+            "arcadedbpy_next": [P, L, N],
+            "arcadedbpy_next_bin": [P, L, N],
+            "arcadedbpy_next_col": [P, L, N, S, N],
+            "arcadedbpy_rs_close": [P, L],
+            "arcadedbpy_facets": [P, L],
+            "arcadedbpy_count": [P, L],
+            "arcadedbpy_cmd": [P, L, N, S, S, S, S, L, N],
+            "arcadedbpy_last_error": [P],
+            "arcadedbpy_rs_close_many": [P, P, N],
+            "arcadedbpy_exec_many": [P, L, S, S, S],
+            "arcadedbpy_insert_rows": [P, L, S, S, N],
+            "arcadedbpy_server_start": [P, S],
+            "arcadedbpy_server_stop": [P, L],
+            "arcadedbpy_server_db": [P, L, S, N],
+            "arcadedbpy_diag": [P],
+            "arcadedbpy_sample_dump": [P],
+            "arcadedbpy_dbset": [P, L, S, S],
+            "arcadedbpy_lookup": [P, L, S, S],
+            "arcadedbpy_gb_create": [P, L, S],
+            "arcadedbpy_gb": [P, L, S, S],
+            "arcadedbpy_gb_bin": [P, L, S, S, S, L],
+            "arcadedbpy_gb_colp": [P, L, S, S, P, N, P, L],
+            "arcadedbpy_colp_lists": [P],
+            "arcadedbpy_async": [P, L, S, S],
+            "arcadedbpy_async_bin": [P, L, S, S, P, N],
+            "arcadedbpy_vindex": [P, L, S, S],
+            "arcadedbpy_vindex_bin": [P, L, S, S, N, P, L, P, L, P, L],
+            "arcadedbpy_import": [P, L, S],
+            "arcadedbpy_export": [P, L, S, S, N, S],
+            "arcadedbpy_cb": [P, S, S],
+            "arcadedbpy_alloc": [P, L],
+            "arcadedbpy_set_upcall": [P, P],
+            "arcadedbpy_free": [P, P],
         }
-        # the entry points that answer with a number, not with the address of a reply text: a cursor id (arcadedb_n_cmd), the
-        # transaction state (arcadedb_n_tx), a row count (arcadedb_n_count) and the hit count of arcadedb_n_vindex_bin; -1 is an error for
-        # all of them, its text is read with arcadedb_n_last_error
+        # the entry points that answer with a number, not with the address of a reply text: a cursor id (arcadedbpy_cmd), the
+        # transaction state (arcadedbpy_tx), a row count (arcadedbpy_count) and the hit count of arcadedbpy_vindex_bin; -1 is an error for
+        # all of them, its text is read with arcadedbpy_last_error
         returns_long = (
-            "arcadedb_n_cmd",
-            "arcadedb_n_tx",
-            "arcadedb_n_count",
-            "arcadedb_n_vindex_bin",
+            "arcadedbpy_cmd",
+            "arcadedbpy_tx",
+            "arcadedbpy_count",
+            "arcadedbpy_vindex_bin",
         )
         for name, argtypes in sigs.items():
             fn = getattr(lib, name, None)
@@ -305,47 +305,47 @@ def _load():
                 None
                 if name
                 in (
-                    "arcadedb_free",
-                    "arcadedb_n_rs_close_many",
-                    "arcadedb_n_set_upcall",
+                    "arcadedbpy_free",
+                    "arcadedbpy_rs_close_many",
+                    "arcadedbpy_set_upcall",
                 )
                 else ctypes.c_longlong if name in returns_long else ctypes.c_void_p
             )
         global BINARY_PARAMS, CMD_PATH, CLOSE_BATCH, INSERT_ROWS, EXEC_MANY, NEXT_BIN, GB_BIN, GB_COLP, TS_BIN, VINDEX_BIN, COLP_LISTS
         if not hasattr(
-            lib, "arcadedb_n_exec_bin"
+            lib, "arcadedbpy_exec_bin"
         ):  # a library built before the binary path
             BINARY_PARAMS = False
-        if not hasattr(lib, "arcadedb_n_cmd"):  # a library built before phase 8
+        if not hasattr(lib, "arcadedbpy_cmd"):  # a library built before phase 8
             CMD_PATH = False
-        if not hasattr(lib, "arcadedb_n_rs_close_many"):
+        if not hasattr(lib, "arcadedbpy_rs_close_many"):
             CLOSE_BATCH = 0
-        if not hasattr(lib, "arcadedb_n_insert_rows"):
+        if not hasattr(lib, "arcadedbpy_insert_rows"):
             INSERT_ROWS = False
-        if not hasattr(lib, "arcadedb_n_exec_many"):
+        if not hasattr(lib, "arcadedbpy_exec_many"):
             EXEC_MANY = False
         if not hasattr(
-            lib, "arcadedb_n_next_bin"
+            lib, "arcadedbpy_next_bin"
         ):  # a library built before the binary tail of later batches
             NEXT_BIN = False
         if not hasattr(
-            lib, "arcadedb_n_gb_bin"
+            lib, "arcadedbpy_gb_bin"
         ):  # a library built before the side buffer of GraphBatch ops
             GB_BIN = False
         if not hasattr(
-            lib, "arcadedb_n_gb_colp"
+            lib, "arcadedbpy_gb_colp"
         ):  # a library built before the columnar vertex load of GraphBatch
             GB_COLP = False
         if not hasattr(
-            lib, "arcadedb_n_colp_lists"
-        ):  # a library built before the ragged list kinds of arcadedb_n_insert_colp
+            lib, "arcadedbpy_colp_lists"
+        ):  # a library built before the ragged list kinds of arcadedbpy_insert_colp
             COLP_LISTS = False
         if not hasattr(
-            lib, "arcadedb_n_async_bin"
+            lib, "arcadedbpy_async_bin"
         ):  # a library built before the address table of append_samples
             TS_BIN = False
         if not hasattr(
-            lib, "arcadedb_n_vindex_bin"
+            lib, "arcadedbpy_vindex_bin"
         ):  # a library built before the binary approximate search
             VINDEX_BIN = False
         _isolate = isolate
@@ -426,7 +426,7 @@ def _take(lib, th, ptr, tail: bool):
                     end = start + i + 1
         return _str_from_utf8(ptr, end), floats
     finally:
-        lib.arcadedb_free(th, ptr)
+        lib.arcadedbpy_free(th, ptr)
 
 
 def call(name: str, *args) -> dict:
@@ -437,7 +437,7 @@ def call(name: str, *args) -> dict:
 
 
 def call_bin(name: str, *args):
-    """Like :func:`call` for a reply that may carry a float32 tail (``arcadedb_n_exec*`` with flag 4): returns ``(text, floats)``,
+    """Like :func:`call` for a reply that may carry a float32 tail (``arcadedbpy_exec*`` with flag 4): returns ``(text, floats)``,
     floats a float32 numpy array (an ``array.array`` of float32 where NumPy is not installed) or None. The JSON ends with ``,"bin":N}`` and the N
     floats follow its NUL, 4-byte aligned.
     """
@@ -447,20 +447,20 @@ def call_bin(name: str, *args):
 
 
 def call_frame(rs_id: int, max_rows: int, spec: bytes, flags: int) -> bytes:
-    """One column frame of an open cursor (``arcadedb_n_next_col``): its bytes, in the layout ``arcadedb._columnar`` reads.
+    """One column frame of an open cursor (``arcadedbpy_next_col``): its bytes, in the layout ``arcadedb._columnar`` reads.
 
     The reply is an int64 byte count and the frame. A negative count is the negated length of an error JSON: it is raised as
     :class:`ColumnFrameError` with the decoded reply (the cursor is already closed on the Java side then). ``max_rows`` is a C int:
     callers clamp it (``arcadedb._columnar.frame_rows``).
     """
     lib = _lib or _load()
-    if getattr(lib, "arcadedb_n_next_col", None) is None:
+    if getattr(lib, "arcadedbpy_next_col", None) is None:
         raise ArcadeDBError(
-            "The native library is older than this wheel: it has no arcadedb_n_next_col entry point, which to_arrow, to_columns, "
+            "The native library is older than this wheel: it has no arcadedbpy_next_col entry point, which to_arrow, to_columns, "
             "to_dataframe and to_polars need. Reinstall the arcadedb wheel (a library and its Python files ship together)."
         )
     th = _thread_handle()
-    ptr = lib.arcadedb_n_next_col(th, rs_id, max_rows, spec, flags)
+    ptr = lib.arcadedbpy_next_col(th, rs_id, max_rows, spec, flags)
     if not ptr:
         raise ArcadeDBError(
             "The native library returned no reply to a column frame request"
@@ -471,11 +471,11 @@ def call_frame(rs_id: int, max_rows: int, spec: bytes, flags: int) -> bytes:
             raise ColumnFrameError(json.loads(ctypes.string_at(ptr + 8, -n)))
         return ctypes.string_at(ptr + 8, n)
     finally:
-        lib.arcadedb_free(th, ptr)
+        lib.arcadedbpy_free(th, ptr)
 
 
 class ColumnFrameError(Exception):
-    """The error reply (the dict ``errorJson`` writes) of a failed ``arcadedb_n_next_col``."""
+    """The error reply (the dict ``errorJson`` writes) of a failed ``arcadedbpy_next_col``."""
 
     def __init__(self, reply: dict):
         super().__init__(reply.get("error"))
@@ -483,17 +483,17 @@ class ColumnFrameError(Exception):
 
 
 def alloc(size: int):
-    """Memory from the library's allocator (``arcadedb_n_alloc``), for the reply of a callback.
+    """Memory from the library's allocator (``arcadedbpy_alloc``), for the reply of a callback.
 
     Java copies the text and frees the memory, so it must come from here and from nowhere else; it also outlives the callback's
     Python thread state (a callback on an async writer thread ends that state as it returns).
     """
     lib = _lib or _load()
-    return lib.arcadedb_n_alloc(_thread_handle(), size)
+    return lib.arcadedbpy_alloc(_thread_handle(), size)
 
 
 def exec_query(handle, flags, language, command, params, count):
-    """``arcadedb_n_exec`` for a statement whose parameters need no float side buffer: the same ``(text, floats)`` as :func:`call_bin`
+    """``arcadedbpy_exec`` for a statement whose parameters need no float side buffer: the same ``(text, floats)`` as :func:`call_bin`
     returns for it (keep the two reply readers in step). The entry point is not looked up by name per call, the isolate thread is read
     without a function call and no argument tuple is built.
     """
@@ -503,13 +503,13 @@ def exec_query(handle, flags, language, command, params, count):
     return _take(
         lib,
         th,
-        lib.arcadedb_n_exec(th, handle, flags, language, command, params, count),
+        lib.arcadedbpy_exec(th, handle, flags, language, command, params, count),
         True,
     )
 
 
 def call_void(name: str, *args) -> None:
-    """Run an entry point that returns nothing (``arcadedb_n_set_upcall``)."""
+    """Run an entry point that returns nothing (``arcadedbpy_set_upcall``)."""
     lib = _lib or _load()
     getattr(lib, name)(_thread_handle(), *args)
 
@@ -542,17 +542,17 @@ def bc(value: str) -> bytes:
 
 
 def cmd(handle, flags, language, command, params, buf, count, first) -> int:
-    """``arcadedb_n_cmd``: the cursor id (> 0), 0 for no cursor, -1 for an error (read it with :func:`last_error`)."""
+    """``arcadedbpy_cmd``: the cursor id (> 0), 0 for no cursor, -1 for an error (read it with :func:`last_error`)."""
     lib = _lib or _load()
     t = _local.__dict__.get("thread")
     th = t.handle if t is not None else _thread_handle()
-    return lib.arcadedb_n_cmd(
+    return lib.arcadedbpy_cmd(
         th, handle, flags, language, command, params, buf, count, first
     )
 
 
 def tx(handle, op) -> int:
-    """``arcadedb_n_tx``: op 0 begin, 1 commit, 2 rollback, 3 mark. Returns the transaction state after the call as one int (bit 0
+    """``arcadedbpy_tx``: op 0 begin, 1 commit, 2 rollback, 3 mark. Returns the transaction state after the call as one int (bit 0
     ``active``, bits 1 to 31 ``depth``, bits 32 to 62 ``commits``, as ``ArcadeNative.tx`` writes it), or -1 for an error (read it
     with :func:`last_error`). One foreign call: no reply text to copy, free or decode. Ops 4 and 5 remember and read the context
     of a block that begins inside a transaction (see ``ArcadeNative.tx``).
@@ -560,23 +560,23 @@ def tx(handle, op) -> int:
     lib = _lib or _load()
     t = _local.__dict__.get("thread")
     th = t.handle if t is not None else _thread_handle()
-    return lib.arcadedb_n_tx(th, handle, op)
+    return lib.arcadedbpy_tx(th, handle, op)
 
 
 def count(rs_id: int) -> int:
-    """``arcadedb_n_count``: the number of rows the cursor still holds (it is drained and closed in the library), or -1 for an error (read
+    """``arcadedbpy_count``: the number of rows the cursor still holds (it is drained and closed in the library), or -1 for an error (read
     it with :func:`last_error`; the cursor is closed then too). One foreign call: no reply text to copy, free or decode, no row encoded.
     """
     lib = _lib or _load()
     t = _local.__dict__.get("thread")
     th = t.handle if t is not None else _thread_handle()
-    return lib.arcadedb_n_count(th, rs_id)
+    return lib.arcadedbpy_count(th, rs_id)
 
 
 def vindex_bin(
     handle, type_name, prop, k, query, dims, allowed, pairs, out, cap
 ) -> int:
-    """``arcadedb_n_vindex_bin``: the approximate search of a vector index with no JSON on either side.
+    """``arcadedbpy_vindex_bin``: the approximate search of a vector index with no JSON on either side.
 
     ``type_name`` and ``prop`` are bytes; ``query`` is the address of ``dims`` float32 values; ``allowed`` is the address of ``pairs``
     (bucket, position) int64 pairs, or 0 with 0 pairs for no filter; ``out`` is the address of room for ``cap`` hits of three int64
@@ -587,14 +587,14 @@ def vindex_bin(
     lib = _lib or _load()
     t = _local.__dict__.get("thread")
     th = t.handle if t is not None else _thread_handle()
-    return lib.arcadedb_n_vindex_bin(
+    return lib.arcadedbpy_vindex_bin(
         th, handle, type_name, prop, k, query, dims, allowed, pairs, out, cap
     )
 
 
 def last_error() -> str:
     """The error of the last failed :func:`cmd`, :func:`tx`, :func:`count` or :func:`vindex_bin` on this thread, as the JSON text of an error reply."""
-    return call("arcadedb_n_last_error")
+    return call("arcadedbpy_last_error")
 
 
 # --- result sets closed in batches (one crossing for CLOSE_BATCH cursors)
@@ -604,7 +604,7 @@ _pending_lock = threading.Lock()
 
 def close_rs(rs_id: int) -> None:
     if CLOSE_BATCH <= 0:
-        call("arcadedb_n_rs_close", rs_id)
+        call("arcadedbpy_rs_close", rs_id)
         return
     _pending.append(rs_id)
     if len(_pending) >= CLOSE_BATCH:
@@ -621,10 +621,10 @@ def flush_closes() -> None:
         if ids:
             arr = (ctypes.c_long * len(ids))(
                 *ids
-            )  # arcadedb_n_rs_close_many takes a C `long *` (CLongPointer): c_long on every platform
-            _lib.arcadedb_n_rs_close_many(_thread_handle(), arr, len(ids))
+            )  # arcadedbpy_rs_close_many takes a C `long *` (CLongPointer): c_long on every platform
+            _lib.arcadedbpy_rs_close_many(_thread_handle(), arr, len(ids))
 
 
 def diag() -> dict:
     """Runtime facts of the image: Java version, jdk.incubator.vector present, CPUs, max heap, jvector provider classes."""
-    return json.loads(call("arcadedb_n_diag"))
+    return json.loads(call("arcadedbpy_diag"))

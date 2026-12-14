@@ -1,4 +1,4 @@
-"""Native: a vertex type loaded by ``insert_dataframe`` or ``insert_arrow`` crosses as columns (``arcadedb_n_insert_colp``), one crossing
+"""Native: a vertex type loaded by ``insert_dataframe`` or ``insert_arrow`` crosses as columns (``arcadedbpy_insert_colp``), one crossing
 per batch, with no GraphBatch crossing and no JSON text (ArcadeData/arcadedb-python #319). The stored vertices are compared with the old
 route in ``tests/test_vertex_load_columnar.py``, which runs on both wheels. Needs the native library, so conftest.py collects this file on
 the native backend only.
@@ -11,9 +11,9 @@ import pyarrow as pa
 from arcadedb._native import lib  # noqa: E402
 
 COLP, ROWS, MANY = (
-    "arcadedb_n_insert_colp",
-    "arcadedb_n_insert_rows",
-    "arcadedb_n_exec_many",
+    "arcadedbpy_insert_colp",
+    "arcadedbpy_insert_rows",
+    "arcadedbpy_exec_many",
 )
 
 

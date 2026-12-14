@@ -1,9 +1,9 @@
 """GraphBatch float32 vectors cross the native library in a binary side buffer, not as number text.
 
-``create_vertices`` rows and ``new_edges`` props that hold a float32 ``ndarray`` go through ``arcadedb_n_gb_bin`` (the float32 buffer is
-read in Java through the ``["B", offset, count]`` tag, as ``arcadedb_n_exec_bin`` reads query parameters; a ``create_vertices`` column of
+``create_vertices`` rows and ``new_edges`` props that hold a float32 ``ndarray`` go through ``arcadedbpy_gb_bin`` (the float32 buffer is
+read in Java through the ``["B", offset, count]`` tag, as ``arcadedbpy_exec_bin`` reads query parameters; a ``create_vertices`` column of
 float32 arrays of one length crosses as one matrix described by ``"vecs"`` instead, see test_native_vertex_vector_crossings.py); everything else keeps the text
-of ``arcadedb_n_gb``: a vector given as a list, a float64 array, a row with no vector. The stored values do not change: the same float32
+of ``arcadedbpy_gb``: a vector given as a list, a float64 array, a row with no vector. The stored values do not change: the same float32
 as the ``"F"``-tagged text gave, bit for bit. A library without the entry (``lib.GB_BIN`` false) keeps the text path.
 
 The calls are observed through ``lib.call`` (the ctypes door of the native library, as in test_native_tx_crossings.py).
@@ -23,8 +23,8 @@ N = 30
 
 @pytest.fixture
 def db(temp_db, monkeypatch):
-    # this file pins the side-buffer route of arcadedb_n_gb_bin, which the chunks that the columnar entry cannot carry still take; a plain
-    # vector load takes arcadedb_n_gb_colp now (test_native_graph_batch_frame*.py), so the columnar route is off here
+    # this file pins the side-buffer route of arcadedbpy_gb_bin, which the chunks that the columnar entry cannot carry still take; a plain
+    # vector load takes arcadedbpy_gb_colp now (test_native_graph_batch_frame*.py), so the columnar route is off here
     monkeypatch.setattr(lib, "GB_COLP", False)
     temp_db.command("sql", "CREATE VERTEX TYPE Vx")
     temp_db.command("sql", "CREATE PROPERTY Vx.id LONG")
@@ -43,8 +43,8 @@ class _Calls:
         real = lib.call
 
         def spy(name, *args):
-            if name in ("arcadedb_n_gb", "arcadedb_n_gb_bin"):
-                count = args[4] if name == "arcadedb_n_gb_bin" else 0
+            if name in ("arcadedbpy_gb", "arcadedbpy_gb_bin"):
+                count = args[4] if name == "arcadedbpy_gb_bin" else 0
                 self.calls.append((name, args[1].decode(), args[2].decode(), count))
             return real(name, *args)
 
@@ -96,7 +96,7 @@ def test_float32_vectors_take_the_binary_entry_and_are_stored_bit_equal(db, call
         )
     assert len(rids) == N
     assert lib.GB_BIN is True  # the loaded library has the entry and the default is on
-    assert calls.entries("create_vertices") == ["arcadedb_n_gb_bin"]
+    assert calls.entries("create_vertices") == ["arcadedbpy_gb_bin"]
     _, _, text, count = next(c for c in calls.calls if c[1] == "create_vertices")
     assert count == N * dim
     assert (
@@ -120,7 +120,7 @@ def test_the_binary_path_stores_what_the_text_path_stored(db, calls, monkeypatch
     del calls.calls[:]
     with db.graph_batch() as gb:
         gb.create_vertices("Vx", rows)
-    assert calls.entries("create_vertices") == ["arcadedb_n_gb"]
+    assert calls.entries("create_vertices") == ["arcadedbpy_gb"]
     text = next(c for c in calls.calls if c[1] == "create_vertices")[2]
     assert '"F"' in text and '"B"' not in text
     for i in range(N):
@@ -131,13 +131,13 @@ def test_the_binary_path_stores_what_the_text_path_stored(db, calls, monkeypatch
 
 
 def test_a_library_without_the_entry_keeps_the_text_path(db, calls, monkeypatch):
-    # the probe flag as the loader leaves it for a library built before arcadedb_n_gb_bin
+    # the probe flag as the loader leaves it for a library built before arcadedbpy_gb_bin
     monkeypatch.setattr(lib, "GB_BIN", False)
     x = _vectors(64)
     with db.graph_batch() as gb:
         gb.create_vertices("Vx", [{"id": i, "embedding": x[i]} for i in range(N)])
         gb.create_vertex("Vx", id=N, embedding=x[0])
-    assert set(c[0] for c in calls.calls) == {"arcadedb_n_gb"}
+    assert set(c[0] for c in calls.calls) == {"arcadedbpy_gb"}
     stored = _stored(db, "Vx")
     assert stored.pop(N).view(np.uint32).tolist() == x[0].view(np.uint32).tolist()
     _assert_bit_equal(stored, x)
@@ -155,7 +155,7 @@ def test_rows_without_a_float32_array_keep_the_text_entry(db, calls):
     ]
     with db.graph_batch() as gb:
         gb.create_vertices("Free", rows)
-    assert calls.entries("create_vertices") == ["arcadedb_n_gb"]
+    assert calls.entries("create_vertices") == ["arcadedbpy_gb"]
     got = {
         r["id"]: r["embedding"]
         for r in db.query("sql", "SELECT id, embedding FROM Free").to_list()
@@ -175,7 +175,7 @@ def test_none_and_list_vectors_store_as_without_the_binary_entry(
     rows[5] = {"id": 5, "embedding": None}
     with db.graph_batch() as gb:
         gb.create_vertices("Vx", rows)
-    assert calls.entries("create_vertices") == ["arcadedb_n_gb"]
+    assert calls.entries("create_vertices") == ["arcadedbpy_gb"]
     with_flag = _stored_or_none(db)
     with db.transaction():
         db.command("sql", "DELETE FROM Vx")
@@ -210,7 +210,7 @@ def test_a_mix_of_vector_and_other_rows_keeps_every_offset(db, calls):
             rows.append({"id": i, "embedding": x[i], "other": x[i][:3]})
     with db.graph_batch() as gb:
         gb.create_vertices("Vx", rows)
-    assert calls.entries("create_vertices") == ["arcadedb_n_gb_bin"]
+    assert calls.entries("create_vertices") == ["arcadedbpy_gb_bin"]
     stored = _stored_or_none(db)
     for i in range(9):
         if i % 3 == 0:
@@ -228,7 +228,7 @@ def test_every_chunk_of_a_load_has_its_own_buffer(db, calls):
             "Vx", [{"id": i, "embedding": x[i]} for i in range(len(x))]
         )
     assert len(rids) == len(x)
-    assert calls.entries("create_vertices") == ["arcadedb_n_gb_bin"] * 3
+    assert calls.entries("create_vertices") == ["arcadedbpy_gb_bin"] * 3
     assert [c[3] for c in calls.calls if c[1] == "create_vertices"] == [
         64000,
         64000,
@@ -245,9 +245,9 @@ def test_edge_props_with_a_float32_vector_take_the_binary_entry(db, calls):
             rids[:2], "Ex", rids[2:], [{"embedding": x[0]}, {"embedding": x[1]}]
         )
         gb.new_edge(rids[0], "Ex", rids[3], embedding=x[2])
-    assert calls.entries("new_edges") == ["arcadedb_n_gb_bin"]
-    assert calls.entries("new_edge") == ["arcadedb_n_gb_bin"]
-    assert calls.entries("create_vertices") == ["arcadedb_n_gb"]  # a count, no rows
+    assert calls.entries("new_edges") == ["arcadedbpy_gb_bin"]
+    assert calls.entries("new_edge") == ["arcadedbpy_gb_bin"]
+    assert calls.entries("create_vertices") == ["arcadedbpy_gb"]  # a count, no rows
     got = sorted(
         np.array(r["embedding"], dtype=np.float32).view(np.uint32).tolist()
         for r in db.query("sql", "SELECT embedding FROM Ex").to_list()
@@ -267,7 +267,7 @@ def test_a_tag_outside_the_side_buffer_is_refused(db):
         buf = np.zeros(10, dtype=np.float32).tobytes()
         reply = json.loads(
             lib.call(
-                "arcadedb_n_gb_bin",
+                "arcadedbpy_gb_bin",
                 gb._gb,
                 b"create_vertices",
                 text.encode(),

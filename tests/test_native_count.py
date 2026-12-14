@@ -1,9 +1,9 @@
 """``count()`` on the native build counts the rows in the library and builds nothing for them (#388, #315).
 
 ``NativeResultSet.count()`` used to walk the whole result with ``for _ in self``: every batch past the first reply crossed into the
-library as a JSON text (``arcadedb_n_next_bin``), Java encoded every row into it, Python parsed it into one dict per row, and one
+library as a JSON text (``arcadedbpy_next_bin``), Java encoded every row into it, Python parsed it into one dict per row, and one
 ``NativeResult`` was built per row just to be thrown away. It now takes the rows already held in the first reply as ``len`` and asks
-the library for the rest in one crossing, ``arcadedb_n_count``, which returns a long: the cursor is drained and closed on the Java side
+the library for the rest in one crossing, ``arcadedbpy_count``, which returns a long: the cursor is drained and closed on the Java side
 and no row is encoded. A result with nothing left in the library makes no crossing at all.
 
 The counts here are crossings and objects built, not seconds: deterministic. The behaviour tests pin what ``count()`` is for (the
@@ -229,10 +229,10 @@ def test_count_of_a_result_with_rows_in_the_library_is_one_foreign_call(db, fore
     assert len(rs._buf) == database._FIRST_BATCH and rs._more
     foreign.reset()
     assert rs.count() == ROWS
-    assert foreign.names == ["arcadedb_n_count"]
+    assert foreign.names == ["arcadedbpy_count"]
     lib.flush_closes()
     assert (
-        "arcadedb_n_rs_close_many" not in foreign.names
+        "arcadedbpy_rs_close_many" not in foreign.names
     )  # the library closed the cursor: no second close is queued
 
 
@@ -241,7 +241,7 @@ def test_count_of_a_command_cursor_is_one_foreign_call(db, foreign):
         rs = db.command("sql", "UPDATE R SET touched = 1 RETURN AFTER WHERE id < 3000")
         foreign.reset()
         assert rs.count() == 3000
-        assert foreign.names == ["arcadedb_n_count"]
+        assert foreign.names == ["arcadedbpy_count"]
 
 
 def test_count_of_a_result_the_first_reply_holds_in_full_makes_no_crossing(db, foreign):
@@ -313,7 +313,7 @@ def test_count_then_facets_of_a_facets_query_returns_the_facets(db, foreign):
     )  # rows still in the library
     foreign.reset()
     assert rs.count() == ROWS
-    assert "arcadedb_n_count" not in foreign.names  # the statement was read row by row
+    assert "arcadedbpy_count" not in foreign.names  # the statement was read row by row
     assert rs.facets == expected
 
 
@@ -323,7 +323,7 @@ def test_a_statement_that_mentions_facets_is_counted_row_by_row(db, foreign):
     assert rs._more
     foreign.reset()
     assert rs.count() == ROWS
-    assert "arcadedb_n_count" not in foreign.names
+    assert "arcadedbpy_count" not in foreign.names
     assert rs._closed and rs._exhausted
 
 
@@ -333,4 +333,4 @@ def test_a_statement_without_the_word_facets_still_uses_the_counting_entry(db, f
         assert rs._more and not rs._may_have_facets
         foreign.reset()
         assert rs.count() == ROWS
-        assert foreign.names == ["arcadedb_n_count"]
+        assert foreign.names == ["arcadedbpy_count"]

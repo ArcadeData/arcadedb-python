@@ -63,7 +63,7 @@ class _Spy:
     def __init__(self, monkeypatch):
         self.created = (
             []
-        )  # the option dicts that went to arcadedb_n_gb_create (and every other call that encodes a dict)
+        )  # the option dicts that went to arcadedbpy_gb_create (and every other call that encodes a dict)
         self.vertex_calls = (
             []
         )  # the row or vertex count of each create_vertices crossing
@@ -88,7 +88,7 @@ class _Spy:
         real_columns = bulk.create_vertices_columns
 
         def columns(gb, type_name, rows, declared, prefix):
-            # plain rows now cross as columns (arcadedb_n_gb_colp), not through _op: the rows per crossing are read here, same numbers
+            # plain rows now cross as columns (arcadedbpy_gb_colp), not through _op: the rows per crossing are read here, same numbers
             rids = real_columns(gb, type_name, rows, declared, prefix)
             if rids is not None:
                 self.vertex_calls.append(len(rows))

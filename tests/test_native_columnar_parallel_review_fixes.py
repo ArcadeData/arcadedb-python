@@ -18,7 +18,7 @@ from arcadedb._native import database as native_database
 from arcadedb._native import extras
 from arcadedb.exceptions import ArcadeDBError
 
-COLP = "arcadedb_n_insert_colp"
+COLP = "arcadedbpy_insert_colp"
 
 
 def _count(db, name):

@@ -1,7 +1,7 @@
 """Native: a column of date-times, dates, Decimals or bytes stays on the columnar entry and stores what the row path stores (#316).
 
 Before, one such column made ``columnar.pack`` return None, so every column of the batch went through one dict per row and a JSON text
-with tagged values. Now the kinds T, D, n and x of ``arcadedb_n_insert_colp`` carry them and the image builds the same objects
+with tagged values. Now the kinds T, D, n and x of ``arcadedbpy_insert_colp`` carry them and the image builds the same objects
 (``LocalDateTime``, ``LocalDate``, ``BigDecimal``, ``byte[]``) that ``Json.decodeTag`` builds for the tagged values. Each test loads the
 same data through the row path (the private reference: the columnar path switched off, so the chunk goes as tagged JSON) and through
 the columns, compares every stored value and its type, and spies on the entry points so a silent fall back cannot pass. Needs the
@@ -16,9 +16,9 @@ import pytest
 from arcadedb._native import bulk, columnar, lib  # noqa: E402
 
 COLP, ROWS, MANY = (
-    "arcadedb_n_insert_colp",
-    "arcadedb_n_insert_rows",
-    "arcadedb_n_exec_many",
+    "arcadedbpy_insert_colp",
+    "arcadedbpy_insert_rows",
+    "arcadedbpy_exec_many",
 )
 UTC9 = dt.timezone(dt.timedelta(hours=9))
 
@@ -179,7 +179,7 @@ def test_pandas_timestamps_keep_microseconds_as_the_json_path_does(
         ([dt.datetime(2020, 1, 1), dt.date(2020, 1, 1)], 0),  # a date-time and a date
         # A non-finite Decimal: the column is refused (BigDecimal("NaN") would throw mid-batch in the image), so the NaN row goes to the
         # statement on its own, as before. The row around it is a run of carriable rows: it goes in bulk, and the columnar entry
-        # carries a finite Decimal now, so that one run crosses on arcadedb_n_insert_colp (before, it was the JSON entry).
+        # carries a finite Decimal now, so that one run crosses on arcadedbpy_insert_colp (before, it was the JSON entry).
         ([decimal.Decimal("1.5"), decimal.Decimal("NaN")], 1),
         ([b"a", "b"], 0),  # bytes and text
     ],

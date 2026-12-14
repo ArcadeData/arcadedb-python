@@ -177,7 +177,7 @@ def _query_vector(value):
 
 
 def encode_params(args, binary=False):
-    """The ``params`` text for ``arcadedb_n_exec``: '' for none, else ``{"named":{..}}`` or ``{"pos":[..]}``.
+    """The ``params`` text for ``arcadedbpy_exec``: '' for none, else ``{"named":{..}}`` or ``{"pos":[..]}``.
 
     Same selection as the JPype path: a lone list/tuple is the positional list itself, a lone mapping (also alone in
     a list) is the named map, anything else is positional.
@@ -227,7 +227,7 @@ def encode_params(args, binary=False):
 
 
 def encode_lookup(keys, values):
-    """The JSON text ``arcadedb_n_lookup`` takes, ``{"keys": [..], "values": [..]}`` in the tagged encoding of query parameters
+    """The JSON text ``arcadedbpy_lookup`` takes, ``{"keys": [..], "values": [..]}`` in the tagged encoding of query parameters
     (the text ``json.dumps(_prep(obj), default=_default)`` gives). Plain values are written by the cached encoder: for them
     ``_prep`` returns its argument and the hook is never called."""
     obj = {"keys": [str(k) for k in keys], "values": list(values)}
@@ -266,8 +266,8 @@ def _gb_default(value, state):
 
 
 def encode_gb_args(args):
-    """The ``args`` of ``arcadedb_n_gb_bin``: ``(text, float32 side buffer bytes or None, float count)``, text as :func:`_prep` and
-    :func:`_default` write it for ``arcadedb_n_gb`` except that the float32 vectors of the rows and props are in the buffer.
+    """The ``args`` of ``arcadedbpy_gb_bin``: ``(text, float32 side buffer bytes or None, float count)``, text as :func:`_prep` and
+    :func:`_default` write it for ``arcadedbpy_gb`` except that the float32 vectors of the rows and props are in the buffer.
     """
     state = [[], 0]
     text = json.dumps(_prep(args), default=lambda v: _gb_default(v, state))
@@ -293,7 +293,7 @@ def _plain_rows(rows):
 
 
 def _side_buffer(flat):
-    """The float32 array `flat` as the side-buffer argument of ``arcadedb_n_gb_bin``: a ctypes view of its memory (no copy), or its bytes
+    """The float32 array `flat` as the side-buffer argument of ``arcadedbpy_gb_bin``: a ctypes view of its memory (no copy), or its bytes
     when the array is read-only or not contiguous."""
     try:
         return (ctypes.c_char * flat.nbytes).from_buffer(flat)
@@ -302,7 +302,7 @@ def _side_buffer(flat):
 
 
 def encode_vertex_args(type_name, rows, names, matrices):
-    """The ``args`` of ``arcadedb_n_gb_bin`` for ``create_vertices`` whose vectors are float32 matrices: ``(text, side buffer, float count)``.
+    """The ``args`` of ``arcadedbpy_gb_bin`` for ``create_vertices`` whose vectors are float32 matrices: ``(text, side buffer, float count)``.
 
     `rows` hold the properties other than `names`; matrices[c] is the ``(len(rows), dim)`` float32 array of the property names[c], one
     row of it per vertex. The matrices are the front of the side buffer, back to back, and the text carries their names, dimensions and
@@ -340,7 +340,7 @@ _INT64_MAX = 2**63 - 1
 
 
 def sample_array(values, timestamps=False):
-    """The int64 or float64 array that stands for a column of ``append_samples`` in the address table of ``arcadedb_n_async_bin``, or
+    """The int64 or float64 array that stands for a column of ``append_samples`` in the address table of ``arcadedbpy_async_bin``, or
     None when the column keeps the JSON text it has always had. It is the array whose ``.tolist()`` the text path writes, value for
     value: an int, uint (uint64 only inside the int64 range) or bool array is int64, a float array narrower than long double is float64
     (a float32 widens exactly), and, for the timestamps only, a ``datetime64[ns]`` array without NaT is its int64 count (what ``.tolist()``

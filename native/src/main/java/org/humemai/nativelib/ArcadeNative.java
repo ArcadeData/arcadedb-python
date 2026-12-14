@@ -2,9 +2,9 @@
  * SPDX-License-Identifier: Apache-2.0
  *
  * Phase 2: the C entry points behind the Python native backend (arcadedb/_native). Most functions return a
- * malloc'd UTF-8 JSON text that the caller releases with arcadedb_free: {"ok":true,...} or
+ * malloc'd UTF-8 JSON text that the caller releases with arcadedbpy_free: {"ok":true,...} or
  * {"ok":false,"error":msg,"cls":java class,"chain":[[class,msg],..],"retry":"need_retry"|"duplicated_key"|null,"retry_ms":n}.
- * arcadedb_n_cmd and arcadedb_n_tx return a long (-1 for an error, whose text in that form arcadedb_n_last_error returns).
+ * arcadedbpy_cmd and arcadedbpy_tx return a long (-1 for an error, whose text in that form arcadedbpy_last_error returns).
  * Databases, result sets and servers are long handles. Any thread attached to the isolate may call any function; a
  * transaction belongs to the (Java) thread that began it, as in the embedded API.
  */
@@ -53,7 +53,7 @@ public final class ArcadeNative {
   /**
    * Per thread, the context that a begin inside a transaction pushed, by database handle and depth ({@link #blockKey}). A commit
    * pops that context, so its commit count, which tells whether the block committed part of its work
-   * (ArcadeData/arcadedb-python#504), can only be read from here. Written by op 4 of arcadedb_n_tx, read and removed by op 5.
+   * (ArcadeData/arcadedb-python#504), can only be read from here. Written by op 4 of arcadedbpy_tx, read and removed by op 5.
    */
   private static final ThreadLocal<Map<Long, TransactionContext>> NESTED_BLOCKS = ThreadLocal.withInitial(HashMap::new);
 
@@ -79,7 +79,7 @@ public final class ArcadeNative {
 
   // ---- phase 6: stack-sampling profiler (ARCADEDB_NATIVE_SAMPLE=<ms>, a CPU profile of the image without perf/JFR). A daemon thread
   // takes Thread.getAllStackTraces every <ms>, counts the top frame per runnable thread ("self") and every distinct frame in the top
-  // 40 ("incl"); arcadedb_n_sample_dump returns the counts as JSON. Safepoint-biased, like any Java sampler: a direction, not a measurement.
+  // 40 ("incl"); arcadedbpy_sample_dump returns the counts as JSON. Safepoint-biased, like any Java sampler: a direction, not a measurement.
   private static final Map<String, long[]> SELF = new ConcurrentHashMap<>(), INCL = new ConcurrentHashMap<>();
   private static volatile long samples;
 
@@ -113,7 +113,7 @@ public final class ArcadeNative {
     }
   }
 
-  @CEntryPoint(name = "arcadedb_n_sample_dump")
+  @CEntryPoint(name = "arcadedbpy_sample_dump")
   public static CCharPointer sampleDump(final IsolateThread thread) {
     final StringBuilder sb = new StringBuilder("{\"ok\":true,\"samples\":").append(samples);
     for (final String which : new String[] { "self", "incl" }) {
@@ -135,7 +135,7 @@ public final class ArcadeNative {
   // ---- databases
 
   /** mode 0 create, 1 open read-write, 2 open read-only, 3 exists. */
-  @CEntryPoint(name = "arcadedb_n_open")
+  @CEntryPoint(name = "arcadedbpy_open")
   public static CCharPointer open(final IsolateThread thread, final CCharPointer path, final int mode) {
     try {
       final DatabaseFactory factory = new DatabaseFactory(str(path));
@@ -159,7 +159,7 @@ public final class ArcadeNative {
   }
 
   /** drop 0: close, 1: drop (close and delete the files). A database owned by a server reports its refusal. */
-  @CEntryPoint(name = "arcadedb_n_close")
+  @CEntryPoint(name = "arcadedbpy_close")
   public static CCharPointer close(final IsolateThread thread, final long h, final int drop) {
     try {
       final Database db = db(h);
@@ -181,7 +181,7 @@ public final class ArcadeNative {
     }
   }
 
-  @CEntryPoint(name = "arcadedb_n_info")
+  @CEntryPoint(name = "arcadedbpy_info")
   public static CCharPointer info(final IsolateThread thread, final long h) {
     try {
       final Database db = db(h);
@@ -206,10 +206,10 @@ public final class ArcadeNative {
    * dropped; 0 when there is none). Ops 0 to 4 return the transaction state after the call as one non-negative long: bit 0 is
    * isTransactionActive, bits 1 to 31 the nesting depth, bits 32 to 62 the low 31 bits of the commit count of the thread's
    * transaction context (callers compare two counts for equality). -1 on error: the error text is then read with
-   * arcadedb_n_last_error on the same thread, as for arcadedb_n_cmd. No reply text, so no malloc, no arcadedb_free and no JSON
+   * arcadedbpy_last_error on the same thread, as for arcadedbpy_cmd. No reply text, so no malloc, no arcadedbpy_free and no JSON
    * decode in the caller.
    */
-  @CEntryPoint(name = "arcadedb_n_tx")
+  @CEntryPoint(name = "arcadedbpy_tx")
   public static long tx(final IsolateThread thread, final long h, final int op) {
     try {
       final Database db = db(h);
@@ -258,20 +258,20 @@ public final class ArcadeNative {
    * flags bit 0: command (else query). params: "" or {"named":{..}} or {"pos":[..]} (tagged values, see Json). Runs the
    * statement and returns its first batch of up to max rows; {"rs":id} is the open cursor (0 once drained and closed).
    */
-  @CEntryPoint(name = "arcadedb_n_exec")
+  @CEntryPoint(name = "arcadedbpy_exec")
   public static CCharPointer exec(final IsolateThread thread, final long h, final int flags, final CCharPointer language,
       final CCharPointer text, final CCharPointer params, final int max) {
     return execImpl(h, flags, language, text, params, max, WordFactory.nullPointer(), 0);
   }
 
-  /** Same as arcadedb_n_exec plus a float32 side buffer (pointer + count of floats) that params values {"\u0001":["B",offset,count]} read from. */
-  @CEntryPoint(name = "arcadedb_n_exec_bin")
+  /** Same as arcadedbpy_exec plus a float32 side buffer (pointer + count of floats) that params values {"\u0001":["B",offset,count]} read from. */
+  @CEntryPoint(name = "arcadedbpy_exec_bin")
   public static CCharPointer execBin(final IsolateThread thread, final long h, final int flags, final CCharPointer language,
       final CCharPointer text, final CCharPointer params, final int max, final CFloatPointer buf, final long bufFloats) {
     return execImpl(h, flags, language, text, params, max, buf, bufFloats);
   }
 
-  /** Timers (ns) of the exec path, read through arcadedb_n_diag: decode of the text arguments, JSON parse, engine call, reply encoding. */
+  /** Timers (ns) of the exec path, read through arcadedbpy_diag: decode of the text arguments, JSON parse, engine call, reply encoding. */
   static final long[] T = new long[5];
 
   @SuppressWarnings("unchecked")
@@ -318,7 +318,7 @@ public final class ArcadeNative {
     }
   }
 
-  @CEntryPoint(name = "arcadedb_n_next")
+  @CEntryPoint(name = "arcadedbpy_next")
   public static CCharPointer next(final IsolateThread thread, final long rsId, final int max) {
     ResultSet rs = null;
     try {
@@ -334,11 +334,11 @@ public final class ArcadeNative {
   }
 
   /**
-   * arcadedb_n_next with the float32 tail of arcadedb_n_exec flag 4: float[] values of 8 or more elements of the batch come back in a binary tail
+   * arcadedbpy_next with the float32 tail of arcadedbpy_exec flag 4: float[] values of 8 or more elements of the batch come back in a binary tail
    * ({"\u0001":["B",offset,count]} in the rows, ,"bin":total at the end of the JSON, the floats after its NUL), not as number text. Offsets are
-   * per reply. A reply without such a value is the same text arcadedb_n_next returns.
+   * per reply. A reply without such a value is the same text arcadedbpy_next returns.
    */
-  @CEntryPoint(name = "arcadedb_n_next_bin")
+  @CEntryPoint(name = "arcadedbpy_next_bin")
   public static CCharPointer nextBin(final IsolateThread thread, final long rsId, final int max) {
     ResultSet rs = null;
     try {
@@ -359,9 +359,9 @@ public final class ArcadeNative {
    * the negated byte count of the error JSON and that JSON. max: rows at most (a frame also ends at about 1 MiB of values). columns: a
    * JSON array of the column names to read, or "" for the union of the names of the rows. flags bit 0: datetimes as microseconds (the
    * to_dataframe form). The rows the cursor already gave out in a JSON reply are not in the frame. The frame that ends the rows closes the
-   * cursor. The reply is freed with arcadedb_free.
+   * cursor. The reply is freed with arcadedbpy_free.
    */
-  @CEntryPoint(name = "arcadedb_n_next_col")
+  @CEntryPoint(name = "arcadedbpy_next_col")
   @SuppressWarnings("unchecked")
   public static CCharPointer nextCol(final IsolateThread thread, final long rsId, final int max, final CCharPointer columns,
       final int flags) {
@@ -403,11 +403,11 @@ public final class ArcadeNative {
   /**
    * The number of rows an open cursor still holds, as one long: the cursor is drained here (the rows are pulled from the engine but
    * not encoded) and closed. Rows a cursor already gave out in an earlier reply are not counted. -1 on error: the error text is then
-   * read with arcadedb_n_last_error on the same thread, as for arcadedb_n_cmd, built by the same errorJson as the "rerr" of a JSON
+   * read with arcadedbpy_last_error on the same thread, as for arcadedbpy_cmd, built by the same errorJson as the "rerr" of a JSON
    * reply, so the exception the caller raises does not change. The cursor is closed on an error too. No reply text, so no malloc, no
-   * arcadedb_free and no JSON decode in the caller, and no row is built as text.
+   * arcadedbpy_free and no JSON decode in the caller, and no row is built as text.
    */
-  @CEntryPoint(name = "arcadedb_n_count")
+  @CEntryPoint(name = "arcadedbpy_count")
   public static long count(final IsolateThread thread, final long rsId) {
     ResultSet rs = null;
     try {
@@ -430,7 +430,7 @@ public final class ArcadeNative {
     }
   }
 
-  @CEntryPoint(name = "arcadedb_n_rs_close")
+  @CEntryPoint(name = "arcadedbpy_rs_close")
   public static CCharPointer rsClose(final IsolateThread thread, final long rsId) {
     closeQuietly(RESULT_SETS.remove(rsId));
     return OK();
@@ -481,7 +481,7 @@ public final class ArcadeNative {
    * matches the rows did not reach and ends the rows), or {"ok":true,"facets":null} and the cursor stays open when the statement has
    * no FACETS clause.
    */
-  @CEntryPoint(name = "arcadedb_n_facets")
+  @CEntryPoint(name = "arcadedbpy_facets")
   public static CCharPointer facets(final IsolateThread thread, final long rsId) {
     ResultSet rs = null;
     try {
@@ -516,7 +516,7 @@ public final class ArcadeNative {
    * config: {"settings":{"arcadedb.x.y":value,..},"host":"localhost"}: every listener host setting that defaults to all
    * interfaces and is absent from settings is set to host (the bindings never expose a listener unasked).
    */
-  @CEntryPoint(name = "arcadedb_n_server_start")
+  @CEntryPoint(name = "arcadedbpy_server_start")
   @SuppressWarnings("unchecked")
   public static CCharPointer serverStart(final IsolateThread thread, final CCharPointer configJson) {
     ArcadeDBServer server = null;
@@ -550,7 +550,7 @@ public final class ArcadeNative {
     }
   }
 
-  @CEntryPoint(name = "arcadedb_n_server_stop")
+  @CEntryPoint(name = "arcadedbpy_server_stop")
   public static CCharPointer serverStop(final IsolateThread thread, final long id) {
     try {
       final ArcadeDBServer server = SERVERS.remove(id);
@@ -563,7 +563,7 @@ public final class ArcadeNative {
   }
 
   /** create 0: getDatabase(name); 1: getDatabase(name, true, true). */
-  @CEntryPoint(name = "arcadedb_n_server_db")
+  @CEntryPoint(name = "arcadedbpy_server_db")
   public static CCharPointer serverDb(final IsolateThread thread, final long id, final CCharPointer name, final int create) {
     try {
       final ArcadeDBServer server = SERVERS.get(id);
@@ -577,7 +577,7 @@ public final class ArcadeNative {
   }
 
   /** Which vector math the image runs: jvector's VectorizationProvider and VectorUtilSupport classes (no logging needed). */
-  @CEntryPoint(name = "arcadedb_n_diag")
+  @CEntryPoint(name = "arcadedbpy_diag")
   public static CCharPointer diag(final IsolateThread thread) {
     try {
       final StringBuilder sb = new StringBuilder("{\"ok\":true,\"java\":");
@@ -660,7 +660,7 @@ public final class ArcadeNative {
   // ---- phase 7: lazy command rows, binary float reply, columnar insert (small and separate: BulkOps, Prefetched, NativeCodec.SINK)
 
   /**
-   * flags bit 1 (2): the statement has run and its first rows are pulled, but not encoded; arcadedb_n_next encodes them when
+   * flags bit 1 (2): the statement has run and its first rows are pulled, but not encoded; arcadedbpy_next encodes them when
    * read. Bit 2 (4): float[] values of 8 or more elements in the reply go to a float32 tail of the reply ({"\u0001":["B",off,n]},
    * the JSON ends with ,"bin":total and the floats follow the NUL, 4-byte aligned) instead of number text.
    */
@@ -704,7 +704,7 @@ public final class ArcadeNative {
   }
 
   /** Columnar insert (see BulkOps): header JSON, one buffer holding the columns back to back. Returns {"ok":true,"n":rows}. */
-  @CEntryPoint(name = "arcadedb_n_insert_cols")
+  @CEntryPoint(name = "arcadedbpy_insert_cols")
   public static CCharPointer insertCols(final IsolateThread thread, final long h, final CCharPointer type, final CCharPointer header,
       final CCharPointer buf, final long bufBytes) {
     try {
@@ -717,11 +717,11 @@ public final class ArcadeNative {
   /**
    * Columnar insert by pointer: no copy of the columns into one buffer. spec points at 6 longs per column (data address and bytes, aux
    * address and bytes, null-bitmap address and bytes, see BulkOps.insertColumns) and nspec is their count. Kinds q d b f as
-   * arcadedb_n_insert_cols, plus i (int32), e (float32) and s (Arrow UTF-8 string: int32 offsets and the bytes they index), and null bitmaps.
+   * arcadedbpy_insert_cols, plus i (int32), e (float32) and s (Arrow UTF-8 string: int32 offsets and the bytes they index), and null bitmaps.
    * The caller keeps every buffer alive and unchanged until the call returns. Returns {"ok":true,"n":rows}; with "parallel":true in the
    * header the records go to the async executor and the reply also carries "fid" (see BulkOps.insertColumnsReply).
    */
-  @CEntryPoint(name = "arcadedb_n_insert_colp")
+  @CEntryPoint(name = "arcadedbpy_insert_colp")
   public static CCharPointer insertColp(final IsolateThread thread, final long h, final CCharPointer type, final CCharPointer header,
       final CCharPointer spec, final int nspec) {
     try {
@@ -737,10 +737,10 @@ public final class ArcadeNative {
   }
 
   /**
-   * Probe: a library that has this entry decodes the ragged list kinds I Q E R of arcadedb_n_insert_colp (the Python side asks for the
+   * Probe: a library that has this entry decodes the ragged list kinds I Q E R of arcadedbpy_insert_colp (the Python side asks for the
    * symbol, it does not call it). An older library lacks the symbol and the Python side keeps such columns on the JSON path.
    */
-  @CEntryPoint(name = "arcadedb_n_colp_lists")
+  @CEntryPoint(name = "arcadedbpy_colp_lists")
   public static CCharPointer colpLists(final IsolateThread thread) {
     return out("{\"ok\":true,\"kinds\":\"IQER\"}");
   }
@@ -749,18 +749,18 @@ public final class ArcadeNative {
 
   private static final ThreadLocal<String> LAST_ERROR = new ThreadLocal<>();
 
-  /** Records the error of an entry point that answers with a long (-1), for arcadedb_n_last_error on the same thread. */
+  /** Records the error of an entry point that answers with a long (-1), for arcadedbpy_last_error on the same thread. */
   static void recordError(final Throwable t) {
     LAST_ERROR.set(errorJson(t));
   }
 
   /**
-   * A command (flags bit 0 selects command, else query) whose first rows are pulled but not encoded (as flags bit 1 of arcadedb_n_exec).
-   * Returns the cursor id (> 0, read with arcadedb_n_next, closed with arcadedb_n_rs_close or arcadedb_n_rs_close_many), 0 when the
-   * statement gave no cursor, -1 on error: the error text is then read with arcadedb_n_last_error on the same thread. No reply text, so
-   * no malloc, no arcadedb_free and no JSON decode in the caller.
+   * A command (flags bit 0 selects command, else query) whose first rows are pulled but not encoded (as flags bit 1 of arcadedbpy_exec).
+   * Returns the cursor id (> 0, read with arcadedbpy_next, closed with arcadedbpy_rs_close or arcadedbpy_rs_close_many), 0 when the
+   * statement gave no cursor, -1 on error: the error text is then read with arcadedbpy_last_error on the same thread. No reply text, so
+   * no malloc, no arcadedbpy_free and no JSON decode in the caller.
    */
-  @CEntryPoint(name = "arcadedb_n_cmd")
+  @CEntryPoint(name = "arcadedbpy_cmd")
   @SuppressWarnings("unchecked")
   public static long cmd(final IsolateThread thread, final long h, final int flags, final CCharPointer language, final CCharPointer text,
       final CCharPointer params, final CFloatPointer buf, final long bufFloats, final int max) {
@@ -810,21 +810,21 @@ public final class ArcadeNative {
     }
   }
 
-  /** The error of the last failed arcadedb_n_cmd on this thread, in the usual {"ok":false,...} form. */
-  @CEntryPoint(name = "arcadedb_n_last_error")
+  /** The error of the last failed arcadedbpy_cmd on this thread, in the usual {"ok":false,...} form. */
+  @CEntryPoint(name = "arcadedbpy_last_error")
   public static CCharPointer lastError(final IsolateThread thread) {
     final String e = LAST_ERROR.get();
     return out(e != null ? e : "{\"ok\":false,\"error\":\"no error recorded\",\"cls\":\"java.lang.IllegalStateException\",\"chain\":[],\"retry\":null,\"retry_ms\":0}");
   }
 
   /** Closes n cursors in one crossing (ids is an array of n longs). */
-  @CEntryPoint(name = "arcadedb_n_rs_close_many")
+  @CEntryPoint(name = "arcadedbpy_rs_close_many")
   public static void rsCloseMany(final IsolateThread thread, final CLongPointer ids, final int n) {
     try {
       for (int i = 0; i < n; i++)
         closeQuietly(RESULT_SETS.remove(ids.read(i)));
     } catch (final Throwable ignored) {
-      // closing is best effort, as in arcadedb_n_rs_close
+      // closing is best effort, as in arcadedbpy_rs_close
     }
   }
 
@@ -833,7 +833,7 @@ public final class ArcadeNative {
    * [[positional values],..] or [{named},..] (tagged values, see Json). The cursors are drained and closed. On a failure the reply is the
    * usual error plus "at": the index of the failed row; the rows before it stay done.
    */
-  @CEntryPoint(name = "arcadedb_n_exec_many")
+  @CEntryPoint(name = "arcadedbpy_exec_many")
   @SuppressWarnings("unchecked")
   public static CCharPointer execMany(final IsolateThread thread, final long h, final CCharPointer language, final CCharPointer text,
       final CCharPointer rowsJson) {
@@ -865,7 +865,7 @@ public final class ArcadeNative {
    * property and save, as DocumentBatcher.insertManyJson does on the JPype path; no transaction is opened or closed here.
    * narrow (not 0, which insert_many passes): a whole number that fits an int is stored as an Integer (BulkOps.narrowed).
    */
-  @CEntryPoint(name = "arcadedb_n_insert_rows")
+  @CEntryPoint(name = "arcadedbpy_insert_rows")
   public static CCharPointer insertRows(final IsolateThread thread, final long h, final CCharPointer type, final CCharPointer rowsJson,
       final int narrow) {
     try {
