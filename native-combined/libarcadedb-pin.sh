@@ -1,3 +1,4 @@
+# shellcheck shell=bash disable=SC2034
 # The libarcadedb release the combined image (native-combined/build.sh) compiles in: ArcadeData/libarcadedb, Apache-2.0.
 # TAG must equal the ArcadeDB release the image links (ARCADEDB_ENGINE_VERSION); SHA is what the tag points to (a tag can move).
 TAG=26.12.1

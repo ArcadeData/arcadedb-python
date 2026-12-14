@@ -12,7 +12,10 @@ set -euo pipefail
 HERE=$(cd "$(dirname "$0")" && pwd)
 REPO=$(cd "$HERE/.." && pwd)
 : "${GRAALVM_HOME_P5:?set GRAALVM_HOME_P5 to the GraalVM CE 25.4.4.1.1 home}"
-[ "$(uname -sm)" = "Linux x86_64" ] || { echo "the combined image builds on Linux x86_64 only for now, not $(uname -sm)" >&2; exit 1; }
+[ "$(uname -sm)" = "Linux x86_64" ] || {
+    echo "the combined image builds on Linux x86_64 only for now, not $(uname -sm)" >&2
+    exit 1
+}
 OUT=${1:?usage: build.sh OUTDIR}
 mkdir -p "$OUT"
 OUT=$(cd "$OUT" && pwd)
@@ -25,7 +28,10 @@ TAG=
 SHA=
 # shellcheck source=libarcadedb-pin.sh
 . "$HERE/libarcadedb-pin.sh"
-[ -n "$TAG" ] && [ -n "$SHA" ] || { echo "native-combined/libarcadedb-pin.sh has no TAG and SHA" >&2; exit 1; }
+[ -n "$TAG" ] && [ -n "$SHA" ] || {
+    echo "native-combined/libarcadedb-pin.sh has no TAG and SHA" >&2
+    exit 1
+}
 if [ "$TAG" != "$ENGINE" ]; then
     echo "version mismatch: the ArcadeDB release is $ENGINE but native-combined/libarcadedb-pin.sh names the libarcadedb tag $TAG" >&2
     exit 1
@@ -35,7 +41,10 @@ if [ ! -d "$SRC/.git" ]; then
     git clone --quiet --depth 1 --branch "$TAG" https://github.com/ArcadeData/libarcadedb.git "$SRC"
 fi
 GOT=$(git -C "$SRC" rev-parse HEAD)
-[ "$GOT" = "$SHA" ] || { echo "libarcadedb $TAG is $GOT, the pin says $SHA" >&2; exit 1; }
+[ "$GOT" = "$SHA" ] || {
+    echo "libarcadedb $TAG is $GOT, the pin says $SHA" >&2
+    exit 1
+}
 POMV=$(sed -n 's|^  <version>\(.*\)</version>$|\1|p' "$SRC/pom.xml" | head -1)
 POMA=$(sed -n 's|^ *<arcadedb.version>\(.*\)</arcadedb.version>$|\1|p' "$SRC/pom.xml" | head -1)
 [ "$POMV" = "$ENGINE" ] && [ "$POMA" = "$ENGINE" ] || {
@@ -59,7 +68,10 @@ mkdir -p "$W/src/main/java" "$W/src/main/resources/META-INF/native-image/com.arc
 cp -r "$SRC/src/main/java/com" "$W/src/main/java/"
 cp -r "$SRC/src/main/resources/META-INF/native-image/com.arcadedb/libarcadedb" "$W/src/main/resources/META-INF/native-image/com.arcadedb/"
 # the image is libarcadedb_core (the shim keeps the name libarcadedb); the anchor must match exactly once
-[ "$(grep -c '<imageName>libarcadedb</imageName>' "$W/pom.xml")" = 1 ] || { echo "native/pom.xml: <imageName>libarcadedb</imageName> is not there exactly once" >&2; exit 1; }
+[ "$(grep -c '<imageName>libarcadedb</imageName>' "$W/pom.xml")" = 1 ] || {
+    echo "native/pom.xml: <imageName>libarcadedb</imageName> is not there exactly once" >&2
+    exit 1
+}
 sed -i 's|<imageName>libarcadedb</imageName>|<imageName>libarcadedb_core</imageName>|' "$W/pom.xml"
 
 # 1. the shim object first: it does not depend on the image, so a C error fails fast
@@ -77,12 +89,17 @@ rm -f "$OUT/libarcadedb_core.so" "$OUT/libarcadedb.so"
 cp "$W/target/libarcadedb_core.so" "$OUT/"
 
 # 3. the shim library, linked against the image
+# $ORIGIN is for the dynamic linker, not the shell
+# shellcheck disable=SC2016
 cc -shared -o "$OUT/libarcadedb.so" "$OUT/shim.o" -L"$OUT" -larcadedb_core -Wl,-rpath,'$ORIGIN' -Wl,-soname,libarcadedb.so -lpthread
 
 # Highway (jvector's native library), next to the image as in the shipped build
 JAR="$HOME/.m2/repository/io/github/jbellis/jvector/4.0.2/jvector-4.0.2.jar"
 J=$(unzip -l "$JAR" | awk 'index($4, "libjvector-x86_64.so") {print $4}' | head -1)
-[ -n "$J" ] || { echo "libjvector-x86_64.so is not in $JAR" >&2; exit 1; }
+[ -n "$J" ] || {
+    echo "libjvector-x86_64.so is not in $JAR" >&2
+    exit 1
+}
 unzip -p "$JAR" "$J" > "$OUT/libjvector-x86_64.so"
 
 sha256sum "$OUT/libarcadedb_core.so" "$OUT/libarcadedb.so" "$OUT/libjvector-x86_64.so" > "$OUT/sha256.txt"

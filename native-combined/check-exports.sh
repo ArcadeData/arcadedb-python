@@ -12,14 +12,23 @@ LIBDIR=$(cd "${1:?usage: check-exports.sh LIBDIR}" && pwd)
 HEADER=$LIBDIR/libarcadedb-src/include/arcadedb.h
 SHIM=$LIBDIR/libarcadedb.so
 CORE=$LIBDIR/libarcadedb_core.so
-for f in "$HEADER" "$SHIM" "$CORE"; do [ -f "$f" ] || { echo "$f not found: run native-combined/build.sh first" >&2; exit 1; }; done
+for f in "$HEADER" "$SHIM" "$CORE"; do [ -f "$f" ] || {
+    echo "$f not found: run native-combined/build.sh first" >&2
+    exit 1
+}; done
 fail=0
-bad() { echo "FAIL: $*" >&2; fail=1; }
+bad() {
+    echo "FAIL: $*" >&2
+    fail=1
+}
 
 # declarations only: comments are stripped first, so a function named in prose does not count (the method of libarcadedb's scripts/check-exports.sh)
 DECLARED=$(perl -0pe 's{/\*.*?\*/}{}gs' "$HEADER" | grep -o -E 'arcadedb_[a-z_]*\(' | tr -d '(' | sort -u)
 COUNT=$(printf '%s\n' "$DECLARED" | grep -c .)
-[ "$COUNT" -ge 50 ] || { echo "only $COUNT function declarations found in $HEADER: the extraction no longer reaches the header's API" >&2; exit 1; }
+[ "$COUNT" -ge 50 ] || {
+    echo "only $COUNT function declarations found in $HEADER: the extraction no longer reaches the header's API" >&2
+    exit 1
+}
 exported() { nm -D --defined-only "$1" | awk '{print $3}' | grep -E '^arcadedb' | sort; }
 SHIM_SYMS=$(exported "$SHIM")
 CORE_SYMS=$(exported "$CORE")
@@ -55,8 +64,14 @@ fi
 
 # the ABI version of the loaded shim (it creates the isolate of the image and asks it)
 WANT=$(perl -0pe 's{/\*.*?\*/}{}gs' "$HEADER" | sed -n 's/^[[:space:]]*#define[[:space:]]\{1,\}ARCADEDB_ABI_VERSION[[:space:]]\{1,\}\([0-9]\{1,\}\).*/\1/p')
-[ -n "$WANT" ] || { echo "ARCADEDB_ABI_VERSION is not defined in $HEADER" >&2; exit 1; }
+[ -n "$WANT" ] || {
+    echo "ARCADEDB_ABI_VERSION is not defined in $HEADER" >&2
+    exit 1
+}
 GOT=$(uv run --no-project --python 3.12 python -I -c 'import ctypes, sys; print(ctypes.CDLL(sys.argv[1]).arcadedb_abi_version())' "$SHIM")
-[ "$GOT" = "$WANT" ] || { echo "arcadedb_abi_version() is $GOT, the header says ARCADEDB_ABI_VERSION $WANT" >&2; exit 1; }
+[ "$GOT" = "$WANT" ] || {
+    echo "arcadedb_abi_version() is $GOT, the header says ARCADEDB_ABI_VERSION $WANT" >&2
+    exit 1
+}
 
 echo "exports ok: $COUNT header functions once in the shim, $(printf '%s\n' "$OURS" | grep -c .) arcadedbpy_* and $(printf '%s\n' "$CORE_SYMS" | grep -c '^arcadedb__raw_') arcadedb__raw_* in the image, no name twice; ABI version $GOT"
