@@ -97,7 +97,7 @@ jobs:
           uv run --no-project --python 3.12 python native/wheel/build_wheel.py --lib-dir "$W" --version "$WHEEL_VERSION" --engine "$ENGINE" \
             --graalvm-home "$GRAALVM_HOME_P5" --skip-notices-check --out "$RUNNER_TEMP/wheel"
           ls -l "$RUNNER_TEMP"/wheel/dist
-          [ "$(ls "$RUNNER_TEMP"/wheel/dist/*.whl | wc -l)" = 1 ]
+          [ "$(find "$RUNNER_TEMP/wheel/dist" -maxdepth 1 -name '*.whl' | wc -l)" = 1 ]
 
       - name: Collect the record
         if: ${{ always() }}
