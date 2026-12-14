@@ -95,6 +95,19 @@ def _has_limits(db):
     return present
 
 
+def _facet_diagnostics(namespace):
+    """Which path answered a facet (issue #623: block 17 sometimes counts 3 of 6): the `n` facet's source, the meta, `t`'s source."""
+    facets = namespace.get("facets")
+    if not isinstance(facets, dict):
+        return "facets diagnostics: no `facets` dict in the namespace"
+    n = facets.get("n") or {}
+    t = facets.get("t") or {}
+    return (
+        f"facets diagnostics (#623): n.source={n.get('source')!r} "
+        f"meta={facets.get('meta')!r} t.source={t.get('source')!r}"
+    )
+
+
 def test_the_page_has_its_blocks():
     blocks = _blocks()
     assert len(blocks) >= 18
@@ -137,9 +150,10 @@ def test_every_block_runs_in_order_and_prints_what_the_page_says(temp_db):
         with contextlib.redirect_stdout(captured):
             exec(compiled, namespace)  # nosec B102 - the page of this repository
         if expected is not None:
-            assert (
-                captured.getvalue().strip() == expected.strip()
-            ), f"block {number} printed other text than the page shows:\n{code}"
+            assert captured.getvalue().strip() == expected.strip(), (
+                f"block {number} printed other text than the page shows:\n{code}\n"
+                f"{_facet_diagnostics(namespace)}"
+            )
         else:
             assert (
                 captured.getvalue() == ""
