@@ -20,8 +20,7 @@ updates:
   - package-ecosystem: "pip"
     directory: "/"
     schedule:
-      interval: cron
-      cronjob: "0 5 * * *"  # every day, weekends too (`daily` skips them)
+      interval: daily
     versioning-strategy: increase-if-necessary
     cooldown:
       default-days: 3
@@ -30,8 +29,7 @@ updates:
   - package-ecosystem: "github-actions"
     directory: "/"
     schedule:
-      interval: cron
-      cronjob: "0 5 * * *"  # every day, weekends too (`daily` skips them)
+      interval: daily
     cooldown:
       default-days: 3
     open-pull-requests-limit: 10
