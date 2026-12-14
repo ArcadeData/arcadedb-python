@@ -246,6 +246,10 @@ Issues 306, 355 and 359 hold timing studies of the vector index, and a timing of
 * `vector-parity.yml` runs every night at 06:10 UTC and by hand. It takes the linux wheel of the newest successful run of `test-jvm.yml` and of `test-native.yml` on `main`, runs the corpus in a throwaway environment for each, and compares the two answers. With the same engine build they must be equal id for id. With different engines (the native wheel is pinned to a release, the JVM wheel takes the newest image) the mean overlap must be at least 0.98 and no answer may share fewer than 8 of its 10 ids. The job takes about two minutes. A red run opens the issue "Full CI is red on main: Vector parity".
 * By hand, on a wheel you have: `uv run --no-project --with dist/<wheel> --with numpy python scripts/vector_parity.py run out.json`, then `compare a.json b.json`.
 
+== Combined image (prototype)
+
+`test-native-combined.yml` runs checks 1 to 3 of https://github.com/ArcadeData/arcadedb-python/issues/660[#660] on Linux x86_64: the image build from the engine, the libarcadedb sources and our entry points, the exported symbols, and the test suite in embedded mode on a test wheel that carries the image (four shards). It runs on a manual dispatch and on a pull request that changes `native-combined/` or the workflow only, because the organisation shares its runner cap with ArcadeData/arcadedb. It publishes nothing.
+
 == Native build
 
 The workflow `test-native.yml` builds the native image of the `arcadedb` package and runs the test suite against the installed wheel. It does not follow the table above. It never publishes; `release-native.yml` calls it on a version tag.

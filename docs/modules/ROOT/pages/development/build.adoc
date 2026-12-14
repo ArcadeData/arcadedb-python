@@ -26,4 +26,8 @@ ARCADEDB_TAG=26.12.1-SNAPSHOT ./scripts/build.sh    # pin the arcadedata/arcaded
 
 The native image is built from `native/` with GraalVM, and `native/wheel/build_wheel.py` packs the library and the Python files into the wheel. The workflow `test-native.yml` does this in CI, and it takes 5 to 30 minutes for each platform, so do not trigger it without need. The notes of the wheel are in `native/wheel/README.md`.
 
+== The combined image (prototype)
+
+`native-combined/build.sh` builds one native image from the engine and server jars of the pinned ArcadeDB release, the Java sources of the libarcadedb tag of the same version (`native-combined/libarcadedb-pin.sh`: tag and commit; ArcadeData/libarcadedb, Apache-2.0, its `LICENSE` and `NOTICE` are copied next to the output), and the `arcadedbpy_*` entry points of `native/`. It then builds libarcadedb's C shim against the image. The build fails when the tag and the engine release differ. `native-combined/check-exports.sh` checks the exported symbols. The wheel is not built from it yet; see https://github.com/ArcadeData/arcadedb-python/issues/660[#660] for the checks that come before.
+
 To run the tests on a wheel, see xref:development/testing.adoc[Testing].
