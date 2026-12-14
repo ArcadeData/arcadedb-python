@@ -1,7 +1,7 @@
 """The native wheel spends the fewest library crossings a transaction needs, and each one is a single foreign call.
 
 Every ``arcadedb_n_tx`` call is one trip into the native library. It used to return a malloc'd JSON text (about 60 bytes) that the
-caller then read with ``strlen``, a copy into a ``str`` and ``arcadedb_free``: four foreign calls per crossing, twelve for
+caller then read with ``strlen``, a copy into a ``str`` and ``arcadedb_n_free``: four foreign calls per crossing, twelve for
 ``with db.transaction()``. It now returns the transaction state as one integer (bit 0 ``active``, bits 1 to 31 ``depth``, bits 32 to
 62 ``commits``, -1 for an error whose text ``lib.last_error`` holds), the way ``arcadedb_n_cmd`` returns a cursor id: one foreign
 call, no reply text, no free, no JSON decode. The reply of begin, commit and rollback carries the whole state, so a caller that
@@ -71,8 +71,8 @@ class _ForeignCalls:
     """Every foreign (ctypes) call the transaction path can make, by name, while it is installed.
 
     The entry points of the library are counted through a proxy of the loaded library object, and the two helpers that turn a reply
-    text into a ``str`` (``strlen`` and ``PyUnicode_FromStringAndSize``) by name. ``arcadedb_free`` is an entry point, so a reply
-    text that is read and released shows up as ``arcadedb_n_tx``, ``_strlen``, ``_str_from_utf8``, ``arcadedb_free``.
+    text into a ``str`` (``strlen`` and ``PyUnicode_FromStringAndSize``) by name. ``arcadedb_n_free`` is an entry point, so a reply
+    text that is read and released shows up as ``arcadedb_n_tx``, ``_strlen``, ``_str_from_utf8``, ``arcadedb_n_free``.
     """
 
     def __init__(self, monkeypatch):
@@ -208,7 +208,7 @@ def test_run_in_transaction_retry_costs_one_unwind_and_one_attempt(db, crossings
 
 
 def test_with_transaction_is_three_foreign_calls(db, foreign):
-    # was twelve: each of the three crossings (mark, begin, commit) was the entry, strlen, the copy into a str and arcadedb_free
+    # was twelve: each of the three crossings (mark, begin, commit) was the entry, strlen, the copy into a str and arcadedb_n_free
     with db.transaction():
         pass
     assert foreign.entries == ["arcadedb_n_tx"] * 3

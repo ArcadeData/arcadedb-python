@@ -2,7 +2,7 @@
  * SPDX-License-Identifier: Apache-2.0
  *
  * Phase 2: the C entry points behind the Python native backend (arcadedb/_native). Most functions return a
- * malloc'd UTF-8 JSON text that the caller releases with arcadedb_free: {"ok":true,...} or
+ * malloc'd UTF-8 JSON text that the caller releases with arcadedb_n_free: {"ok":true,...} or
  * {"ok":false,"error":msg,"cls":java class,"chain":[[class,msg],..],"retry":"need_retry"|"duplicated_key"|null,"retry_ms":n}.
  * arcadedb_n_cmd and arcadedb_n_tx return a long (-1 for an error, whose text in that form arcadedb_n_last_error returns).
  * Databases, result sets and servers are long handles. Any thread attached to the isolate may call any function; a
@@ -206,7 +206,7 @@ public final class ArcadeNative {
    * dropped; 0 when there is none). Ops 0 to 4 return the transaction state after the call as one non-negative long: bit 0 is
    * isTransactionActive, bits 1 to 31 the nesting depth, bits 32 to 62 the low 31 bits of the commit count of the thread's
    * transaction context (callers compare two counts for equality). -1 on error: the error text is then read with
-   * arcadedb_n_last_error on the same thread, as for arcadedb_n_cmd. No reply text, so no malloc, no arcadedb_free and no JSON
+   * arcadedb_n_last_error on the same thread, as for arcadedb_n_cmd. No reply text, so no malloc, no arcadedb_n_free and no JSON
    * decode in the caller.
    */
   @CEntryPoint(name = "arcadedb_n_tx")
@@ -359,7 +359,7 @@ public final class ArcadeNative {
    * the negated byte count of the error JSON and that JSON. max: rows at most (a frame also ends at about 1 MiB of values). columns: a
    * JSON array of the column names to read, or "" for the union of the names of the rows. flags bit 0: datetimes as microseconds (the
    * to_dataframe form). The rows the cursor already gave out in a JSON reply are not in the frame. The frame that ends the rows closes the
-   * cursor. The reply is freed with arcadedb_free.
+   * cursor. The reply is freed with arcadedb_n_free.
    */
   @CEntryPoint(name = "arcadedb_n_next_col")
   @SuppressWarnings("unchecked")
@@ -405,7 +405,7 @@ public final class ArcadeNative {
    * not encoded) and closed. Rows a cursor already gave out in an earlier reply are not counted. -1 on error: the error text is then
    * read with arcadedb_n_last_error on the same thread, as for arcadedb_n_cmd, built by the same errorJson as the "rerr" of a JSON
    * reply, so the exception the caller raises does not change. The cursor is closed on an error too. No reply text, so no malloc, no
-   * arcadedb_free and no JSON decode in the caller, and no row is built as text.
+   * arcadedb_n_free and no JSON decode in the caller, and no row is built as text.
    */
   @CEntryPoint(name = "arcadedb_n_count")
   public static long count(final IsolateThread thread, final long rsId) {
@@ -758,7 +758,7 @@ public final class ArcadeNative {
    * A command (flags bit 0 selects command, else query) whose first rows are pulled but not encoded (as flags bit 1 of arcadedb_n_exec).
    * Returns the cursor id (> 0, read with arcadedb_n_next, closed with arcadedb_n_rs_close or arcadedb_n_rs_close_many), 0 when the
    * statement gave no cursor, -1 on error: the error text is then read with arcadedb_n_last_error on the same thread. No reply text, so
-   * no malloc, no arcadedb_free and no JSON decode in the caller.
+   * no malloc, no arcadedb_n_free and no JSON decode in the caller.
    */
   @CEntryPoint(name = "arcadedb_n_cmd")
   @SuppressWarnings("unchecked")

@@ -7,7 +7,7 @@ address in one copy, and only the last 40 bytes (the marker) and the float tail 
 The oracle is a private copy of the former reader (``_former``): every case is read by both, from two identical replies, and the text,
 the floats and the number of frees must agree. The copy counts are read from a spy on ``ctypes.string_at``: the former reader called it
 once with the whole reply, the new one never does for a text and asks only for the marker window and the tail. The free counts are read
-from a spy on ``arcadedb_free``: once, after the use, also when the decode or the tail fails. conftest.py collects this file on the
+from a spy on ``arcadedb_n_free``: once, after the use, also when the decode or the tail fails. conftest.py collects this file on the
 native backend only: it needs the native library.
 """
 
@@ -50,21 +50,21 @@ def _former(th, ptr):
                 floats = np.frombuffer(_string_at(ptr + off, 4 * n), dtype=np.float32)
                 raw = raw[:i] + b"}"
     finally:
-        lib._lib.arcadedb_free(th, ptr)
+        lib._lib.arcadedb_n_free(th, ptr)
     return raw.decode("utf-8"), floats
 
 
 @pytest.fixture
 def frees(temp_db, monkeypatch):
-    """Every pointer given to ``arcadedb_free``, in order."""
+    """Every pointer given to ``arcadedb_n_free``, in order."""
     seen = []
-    real = lib._lib.arcadedb_free
+    real = lib._lib.arcadedb_n_free
 
     def spy(th, ptr):
         seen.append(ptr)
         return real(th, ptr)
 
-    monkeypatch.setattr(lib._lib, "arcadedb_free", spy)
+    monkeypatch.setattr(lib._lib, "arcadedb_n_free", spy)
     return seen
 
 

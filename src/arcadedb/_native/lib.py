@@ -285,7 +285,7 @@ def _load():
             "arcadedb_n_cb": [P, S, S],
             "arcadedb_n_alloc": [P, L],
             "arcadedb_n_set_upcall": [P, P],
-            "arcadedb_free": [P, P],
+            "arcadedb_n_free": [P, P],
         }
         # the entry points that answer with a number, not with the address of a reply text: a cursor id (arcadedb_n_cmd), the
         # transaction state (arcadedb_n_tx), a row count (arcadedb_n_count) and the hit count of arcadedb_n_vindex_bin; -1 is an error for
@@ -305,7 +305,7 @@ def _load():
                 None
                 if name
                 in (
-                    "arcadedb_free",
+                    "arcadedb_n_free",
                     "arcadedb_n_rs_close_many",
                     "arcadedb_n_set_upcall",
                 )
@@ -426,7 +426,7 @@ def _take(lib, th, ptr, tail: bool):
                     end = start + i + 1
         return _str_from_utf8(ptr, end), floats
     finally:
-        lib.arcadedb_free(th, ptr)
+        lib.arcadedb_n_free(th, ptr)
 
 
 def call(name: str, *args) -> dict:
@@ -471,7 +471,7 @@ def call_frame(rs_id: int, max_rows: int, spec: bytes, flags: int) -> bytes:
             raise ColumnFrameError(json.loads(ctypes.string_at(ptr + 8, -n)))
         return ctypes.string_at(ptr + 8, n)
     finally:
-        lib.arcadedb_free(th, ptr)
+        lib.arcadedb_n_free(th, ptr)
 
 
 class ColumnFrameError(Exception):

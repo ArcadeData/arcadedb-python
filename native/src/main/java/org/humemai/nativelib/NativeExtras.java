@@ -483,7 +483,7 @@ public final class NativeExtras {
    *
    * Returns the number of hits n >= 0. When n <= capHits the n hits are in `out`; when n is larger nothing is written, and the caller calls
    * again with room for n. -1 is an error, its text is read with arcadedb_n_last_error on the same thread (no reply text: no malloc, no
-   * arcadedb_free and no JSON decode in the caller).
+   * arcadedb_n_free and no JSON decode in the caller).
    */
   @CEntryPoint(name = "arcadedb_n_vindex_bin")
   public static long vindexBin(final IsolateThread thread, final long dbh, final CCharPointer type, final CCharPointer prop, final int k,
