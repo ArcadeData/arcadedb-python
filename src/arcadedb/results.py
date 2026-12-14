@@ -1468,14 +1468,16 @@ class Result:
         This is the engine's own JSON of the row. For a record row (``SELECT
         FROM T``) it is the record's round-trip form, which ``fromJSON`` reads
         back: it carries the ``@rid``, ``@type`` and ``@cat`` metadata and writes
-        a top-level DATE as epoch DAYS (a DATETIME as epoch milliseconds, or as
-        text when its column keeps microseconds or nanoseconds). A DATE inside a
-        list or a map, and a DATE in a projection row (``SELECT a, b FROM T``),
-        is written as the epoch milliseconds of its UTC midnight, the form
-        ``ResultSet.to_json_list()`` uses everywhere; a DATETIME in a projection
-        row is written as text in the schema's date-time format. The engine's
-        JSON is not one encoding across row shapes, which is why
-        ``to_json_list()`` does not delegate to it.
+        a top-level DATE as epoch DAYS and a DATETIME as epoch milliseconds (as
+        text when its column keeps microseconds or nanoseconds). A DATE and a
+        DATETIME at the top level of an SQL projection row (``SELECT a, b FROM
+        T``) are written the same way, as epoch days and epoch milliseconds, and
+        so does the native build; a DATETIME_MICROS or DATETIME_NANOS of a
+        projection row is truncated to epoch milliseconds, as on the native
+        build. A DATE inside a list or a map is written as the epoch
+        milliseconds of its UTC midnight, the form ``ResultSet.to_json_list()``
+        uses everywhere. The engine's JSON is not one encoding across row
+        shapes, which is why ``to_json_list()`` does not delegate to it.
 
         An infinity or a NaN is ``null`` in a projection row and inside a list or
         a map, and the property is left out of a record row; a ``float[]``
@@ -1492,7 +1494,31 @@ class Result:
             {"name": "Alice", "age": 30, "email": "alice@example.com"}
         """
         self._check_open()
-        return str(self._java_result.toJSON())
+        java_result = self._java_result
+        json_object = java_result.toJSON()
+        # The engine writes a DATE of a projection row as epoch milliseconds and a DATETIME as text without the
+        # milliseconds, where a record row has epoch days and epoch milliseconds, and so has the native build (#453).
+        # A row that is not a plain record (an SQL projection, also ``SELECT *, 1 AS one``) is rewritten to the record
+        # form at the top level; a value inside a list or a map is the engine's own form on both builds. A column that
+        # keeps microseconds or nanoseconds is the engine's text in a record row and stays so where the schema says it.
+        local_date = _jpype.JClass("java.time.LocalDate")
+        local_date_time = _jpype.JClass("java.time.LocalDateTime")
+        utc = _jpype.JClass("java.time.ZoneOffset").UTC
+        element = java_result.getElement()
+        doc_type = element.get().getType() if element.isPresent() else None
+        for name in self._property_names_tuple():
+            value = java_result.getProperty(name)
+            if isinstance(value, local_date):
+                json_object.put(name, _jpype.JLong(value.toEpochDay()))
+            elif isinstance(value, local_date_time):
+                if doc_type is not None and doc_type.existsProperty(name):
+                    if str(doc_type.getProperty(name).getType().name()) in (
+                        "DATETIME_MICROS",
+                        "DATETIME_NANOS",
+                    ):
+                        continue
+                json_object.put(name, _jpype.JLong(value.toInstant(utc).toEpochMilli()))
+        return str(json_object)
 
     def __repr__(self) -> str:
         """String representation of the result."""

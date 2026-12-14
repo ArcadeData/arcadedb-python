@@ -50,6 +50,10 @@ The same holds for a `FLOAT` property and for a `float32` array inside a list or
 * `json.loads` of the old text of an infinity worked only because Python accepts `Infinity`; the new text is valid JSON for every parser. A program that read the infinity back from `to_json()` must read it from `to_list()` or `to_json_list()`, which keep the value on both packages.
 * A program that compared the text of an array with `to_json_list()` must compare the numbers after `json.loads`, as `float32` values.
 
+=== `{jvm-pkg-name}` writes a `DATE` and a `DATETIME` of a projection row in `Result.to_json()` as a record row
+
+Before, a `DATE` of a projection row (`SELECT day, ts FROM T`, also `SELECT *, 1 AS one FROM T`) was epoch milliseconds and a `DATETIME` was text without the milliseconds (`"2026-01-02 03:04:05"`). Now they are epoch days (`20455`) and epoch milliseconds (`1767323045678`), the form of a record row (`SELECT FROM T`) and the form `{native-pkg-name}` always wrote. There is no switch for the old form. A program that read a projected `DATE` as milliseconds or a projected `DATETIME` as text must read the numbers, or use `to_json_list()` or `to_list()`. A `DATE` or a `DATETIME` inside a list or a map is unchanged.
+
 === `{native-pkg-name}` stores a whole number from `insert_many` as `{jvm-pkg-name}` does
 
 Before, `{native-pkg-name}` stored every whole number that `insert_many` wrote as a `Long`. Now it stores an `Integer` when the number fits 32 bits, also inside a list or a dict, and a `Long` beyond that, as `{jvm-pkg-name}` does. A property that the type declares keeps its declared type, the values that Python reads back are the same, and records that are already stored do not change. Code that asks for the stored type, for example with the SQL method `type()`, can see `INTEGER` where it saw `LONG`. See xref:how-to/bulk-loads.adoc[Bulk loads and commit size].

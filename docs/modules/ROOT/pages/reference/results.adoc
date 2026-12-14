@@ -746,14 +746,16 @@ Convert result to JSON string.
 This is the engine's own JSON of the row. For a record row (``SELECT
 FROM T``) it is the record's round-trip form, which ``fromJSON`` reads
 back: it carries the ``@rid``, ``@type`` and ``@cat`` metadata and writes
-a top-level DATE as epoch DAYS (a DATETIME as epoch milliseconds, or as
-text when its column keeps microseconds or nanoseconds). A DATE inside a
-list or a map, and a DATE in a projection row (``SELECT a, b FROM T``),
-is written as the epoch milliseconds of its UTC midnight, the form
-``ResultSet.to_json_list()`` uses everywhere; a DATETIME in a projection
-row is written as text in the schema's date-time format. The engine's
-JSON is not one encoding across row shapes, which is why
-``to_json_list()`` does not delegate to it.
+a top-level DATE as epoch DAYS and a DATETIME as epoch milliseconds (as
+text when its column keeps microseconds or nanoseconds). A DATE and a
+DATETIME at the top level of an SQL projection row (``SELECT a, b FROM
+T``) are written the same way, as epoch days and epoch milliseconds, and
+so does the native build; a DATETIME_MICROS or DATETIME_NANOS of a
+projection row is truncated to epoch milliseconds, as on the native
+build. A DATE inside a list or a map is written as the epoch
+milliseconds of its UTC midnight, the form ``ResultSet.to_json_list()``
+uses everywhere. The engine's JSON is not one encoding across row
+shapes, which is why ``to_json_list()`` does not delegate to it.
 
 An infinity or a NaN is ``null`` in a projection row and inside a list or
 a map, and the property is left out of a record row; a ``float[]``

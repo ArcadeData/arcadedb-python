@@ -460,9 +460,9 @@ A query vector for `vectorNeighbors` can be a numpy array or a list. This sectio
 * `iter_json_batches(batch_size=10_000)` yields the rows as lists of JSON-native dicts, `batch_size` rows per list (the last may be shorter), with the same values as `to_json_list()`. On the native build `batch_size` bounds memory: the result set holds one reply of the cursor (2048 rows) and one batch at a time, and reads the next reply only when the next batch is asked for, so a large result is never held whole. On the JVM build a batch is serialised on the Java side one at a time. `to_list()`, `to_json_list()`, `to_dataframe()`, `to_columns()`, `to_arrow()` and `to_polars()` still hold the whole result, because they return it whole.
 +
 One laptop study on the native build, 1,000,000 rows read with `batch_size=10_000`, 10 clean pairs of this change against the previous behaviour; each figure is the ratio of the new value to the old one, so below 1 is lower. Peak RSS: 0.286 (95% interval 0.284 to 0.289). Time to the first batch: 0.010 (95% interval 0.009 to 0.010). Wall time of the whole read: 0.958 (95% interval 0.952 to 0.966). This is one machine and one result shape, not a speed promise.
-* `Result.to_json()` returns the text of one row. The two builds do not always write the same text, and for some dates and times they do not write the same value either (see the table below and https://github.com/ArcadeData/arcadedb-python/issues/453[#453]). A `float32` array (`ARRAY_OF_FLOATS`) is written as the shortest `float32` text of each element on both builds (`0.1`), and an infinity or a NaN is `null` in a projection row and inside a list or a map, and is left out of a record row, because `to_json()` is the engine's JSON. A scalar `FLOAT` is still the shortest `float32` text on `arcadedb-jvm` (`0.1`) and the exact `float64` that the `float32` widens to on `arcadedb` (`0.10000000149011612`); both read back as the same `float32`. Text in a string is written the same on both: a character outside ASCII as it is, and a `\u` escape only for control characters, U+2028 and U+2029. Parse the text with `json.loads` and compare the numbers, and do not hash, diff or measure the text itself across the two builds. `to_json_list()` and `to_list()` keep the float value on both builds: an infinity is `inf`, and a `float32` is the exact widening.
+* `Result.to_json()` returns the text of one row. The two builds do not always write the same text, and for a `DATETIME_MICROS` they do not write the same value either (see the table below). A `float32` array (`ARRAY_OF_FLOATS`) is written as the shortest `float32` text of each element on both builds (`0.1`), and an infinity or a NaN is `null` in a projection row and inside a list or a map, and is left out of a record row, because `to_json()` is the engine's JSON. A scalar `FLOAT` is still the shortest `float32` text on `arcadedb-jvm` (`0.1`) and the exact `float64` that the `float32` widens to on `arcadedb` (`0.10000000149011612`); both read back as the same `float32`. Text in a string is written the same on both: a character outside ASCII as it is, and a `\u` escape only for control characters, U+2028 and U+2029. Parse the text with `json.loads` and compare the numbers, and do not hash, diff or measure the text itself across the two builds. `to_json_list()` and `to_list()` keep the float value on both builds: an infinity is `inf`, and a `float32` is the exact widening.
 +
-How `to_json()` writes a date or a time depends on the kind of row and, in some cells, on the build. The table shows a `DATE` of 2026-01-02, a `DATETIME` of 2026-01-02 03:04:05.678 and a `DATETIME_MICROS` of 2026-01-02 03:04:05.678901. Where a cell names no build, both builds write the value shown. `20455` is days since 1970-01-01, and the 13-digit numbers are epoch milliseconds (for a `DATE`, those of its UTC midnight).
+How `to_json()` writes a date or a time depends on the kind of row and, for a `DATETIME_MICROS`, on the build. A `DATE` and a `DATETIME` at the top level of a projection are written as in a record row on both builds. The table shows a `DATE` of 2026-01-02, a `DATETIME` of 2026-01-02 03:04:05.678 and a `DATETIME_MICROS` of 2026-01-02 03:04:05.678901. Where a cell names no build, both builds write the value shown. `20455` is days since 1970-01-01, and the 13-digit numbers are epoch milliseconds (for a `DATE`, those of its UTC midnight).
 +
 [cols="2,3,3,3",options="header"]
 |===
@@ -473,21 +473,18 @@ How `to_json()` writes a date or a time depends on the kind of row and, in some 
 
 | `DATE`
 | `20455`
-| `arcadedb-jvm`: `1767312000000` +
-`arcadedb`: `20455`
+| `20455`
 | `+"2026-01-02"+`
 
 | `DATETIME`
 | `1767323045678`
-| `arcadedb-jvm`: `+"2026-01-02 03:04:05"+` +
-`arcadedb`: `1767323045678`
+| `1767323045678`
 | `+"2026-01-02T03:04:05.678"+`
 
 | `DATETIME_MICROS`
 | `arcadedb-jvm`: `+"2026-01-02 03:04:05.678901"+` +
 `arcadedb`: `1767323045678`
-| `arcadedb-jvm`: `+"2026-01-02 03:04:05"+` +
-`arcadedb`: `1767323045678`
+| `1767323045678` (the microseconds are dropped)
 | `+"2026-01-02T03:04:05.678901"+`
 
 | `DATE` in a list or a map
@@ -502,7 +499,7 @@ How `to_json()` writes a date or a time depends on the kind of row and, in some 
 | `1767323045678`
 |===
 +
-The text of a projected `DATETIME` on `arcadedb-jvm` follows the date-time format of the schema, and the default format, used here, has no fraction of a second. `SELECT *, 1 AS one` is a projection too and writes the same date and time values. On `arcadedb`, `to_json()` does not write the microseconds of a `DATETIME_MICROS` column in either SQL row. For both SQL rows, `to_json_list()` returns epoch milliseconds for every value in this table on both builds, so use it when a program must read these dates alike on the two. For the openCypher row, `to_json_list()` also returns ISO text for the top-level values, the same on both builds.
+`SELECT *, 1 AS one` is a projection too and writes the same `DATE` and `DATETIME` values. Only a `DATETIME` inside a list or a map still differs: `arcadedb-jvm` writes it as text in the date-time format of the schema (the default format has no fraction of a second), because that is the engine's own writer. On `arcadedb`, `to_json()` does not write the microseconds of a `DATETIME_MICROS` column in either SQL row. For both SQL rows, `to_json_list()` returns epoch milliseconds for every value in this table on both builds, so use it when a program must read these dates alike on the two. For the openCypher row, `to_json_list()` also returns ISO text for the top-level values, the same on both builds.
 
 On the JVM build, `Document.to_dict()`, `Result.to_dict()` and `get_property_names()` cross into the JVM once per record or row, not once per property, and stepping through a result set takes one crossing per row, not two. The values and their Python types are the same as before. This was timed on the `{jvm-pkg-name}` package, built with the change and without it, one fresh process per run. The time is per record or row, in microseconds, and the table gives the ratio of the time with the change to the time without it (median over 12 clean pairs, 95% interval). Below 1 means less time.
 
