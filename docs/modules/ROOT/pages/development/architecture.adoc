@@ -1,7 +1,7 @@
 = Architecture
-:description: How the two packages are built from one repository: the Python modules, the JVM build, the native build, and where each public call goes.
+:description: How the two packages are built from one repository: the Python modules, the JVM build, the native build, where each public call goes, and the related repositories.
 
-// Sources: CLAUDE.md of the repository, src/arcadedb/*, native/src/main/java/org/humemai/nativelib/*, native/wheel/README.md.
+// Sources: CLAUDE.md of the repository, src/arcadedb/*, native/src/main/java/org/humemai/nativelib/*, native/wheel/README.md, issues 656 and 660, ArcadeData/libarcadedb issue 19.
 
 This repository builds two distributions that both import as `arcadedb`: `arcadedb` (the native build) and `arcadedb-jvm` (the JVM build). They have the same public API. `arcadedb.__backend__` says which one is installed, and the tests branch on it only where the builds differ.
 
@@ -21,6 +21,27 @@ Calls that run often go through bridge classes written in Java, so that one Pyth
 == The native build
 
 The engine is compiled ahead of time into a shared library with GraalVM native image. Python loads it with `ctypes` (`arcadedb/_native/lib.py`), so there is no JVM and no JPype in the process. The Java side of the library is in `native/src/main/java/org/humemai/nativelib/`. Its codec writes a result as JSON in which each value that JSON cannot carry (a `Decimal`, a date, a set, a record id) is a tagged object, and the Python side restores it (`arcadedb/_native/codec.py`). The modules of `arcadedb/_native/` implement the same classes as the JVM build, on that library.
+
+== Related repositories
+
+[cols="2,2,5",options="header"]
+|===
+|Repository |Languages |Role
+
+|ArcadeData/arcadedb
+|Java
+|The engine and the server modules. Both builds use its released jars. Engine bugs and features go there, never code that only the wheels need.
+
+|ArcadeData/libarcadedb
+|Java, a small C shim and header
+|An embedded C API for the engine, for any language, built with GraalVM native image. Its owner releases it. It has no server and no Python code.
+
+|ArcadeData/arcadedb-python (this repository)
+|Python, Java, a little C
+|Both builds, the Python API, the tests, and the build pipeline.
+|===
+
+The native build is moving to one image that compiles libarcadedb's Java sources (the release tag of the same ArcadeDB version) together with the engine and server jars and the entry points of this repository that only Python needs: the in-process server and its database, columnar reads and bulk column inserts, the vector fast path, callbacks, and diagnostics. General calls then go through libarcadedb's C API, and general calls it lacks are proposed there one at a time. The plan is in issue 656 and ArcadeData/libarcadedb issue 19, and the checks that must pass before any call switches are in issue 660. The JVM build does not change.
 
 == One test suite for both
 
