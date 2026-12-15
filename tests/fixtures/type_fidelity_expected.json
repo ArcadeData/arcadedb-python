@@ -1,5 +1,5 @@
 {
-  "_": "Expected descriptions of scripts/type_fidelity.py on both wheels (ArcadeData/arcadedb-python#453, #358, #369, #324). `known` lists the cells where the wheels differ today, each with its issue: the list may only shrink. Regenerate nothing by hand: fix the cell or remove the entry.",
+  "_": "Expected descriptions of scripts/type_fidelity.py on both wheels (ArcadeData/arcadedb-python#453, #358, #369, #324). `known` lists the cells where the wheels differ today, each with its issue: the list may only shrink. Regenerate nothing by hand: fix the cell or remove the entry. `engine` holds the four conversions of the engine range of #655 (arcadedb PR 15005, 14990, 14890, 14787): for each cell the description on an engine up to 26.12.1 (`before`) and on the engine after it (`now`), the same on both wheels.",
   "expected": {
     "iter_dicts|d": "date:2026-01-02",
     "iter_dicts|dec": "Decimal:Decimal('1.50')",
@@ -109,5 +109,39 @@
     "v128": "list[float](128):4b4d2d1994",
     "v3": "list(float:0.08564916998147964, float:0.23681050539016724, float:0.8012744784355164)",
     "v768": "list[float](768):16194c7e84"
+  },
+  "engine": {
+    "binary_in_map_bytes": {
+      "before": "list(int:97, int:98, int:99)",
+      "now": "list(int:97, int:98, int:99)"
+    },
+    "binary_in_map_list": {
+      "before": "list(int:97, int:98, int:99)",
+      "now": "list(int:97, int:98, int:99)"
+    },
+    "convert_date": {
+      "before": "datetime:2026-01-02T00:00:00",
+      "now": "date:2026-01-02"
+    },
+    "list_map_datetime": {
+      "before": "list list(datetime:2026-01-02T03:04:05.678901) map dict(k: datetime:2026-01-02T03:04:05.678901)",
+      "now": "list list(datetime:2026-01-02T03:04:05.678000) map dict(k: datetime:2026-01-02T03:04:05.678000)"
+    },
+    "list_map_datetime_micros": {
+      "before": "list list(datetime:2026-01-02T03:04:05.678901) map dict(k: datetime:2026-01-02T03:04:05.678901)",
+      "now": "list list(datetime:2026-01-02T03:04:05.678901) map dict(k: datetime:2026-01-02T03:04:05.678901)"
+    },
+    "list_map_datetime_second": {
+      "before": "list list(datetime:2026-01-02T03:04:05.678901) map dict(k: datetime:2026-01-02T03:04:05.678901)",
+      "now": "list list(datetime:2026-01-02T03:04:05) map dict(k: datetime:2026-01-02T03:04:05)"
+    },
+    "update_list_element": {
+      "before": "raises ValidationError",
+      "now": "list(int:7, int:2)"
+    },
+    "update_map_value": {
+      "before": "raises ValidationError",
+      "now": "dict(a: int:8)"
+    }
   }
 }

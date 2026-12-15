@@ -166,6 +166,16 @@ ms 2021-02-03 04:05:06.123000
 us 2021-02-03 04:05:06.123456
 ----
 
+The same precision rule holds for the elements of a `LIST OF` or a `MAP OF` `DATETIME_SECOND`, `DATETIME`, or `DATETIME_MICROS` property from the engine after 26.12.1 (https://github.com/ArcadeData/arcadedb/pull/15005[ArcadeData/arcadedb#15005]): a `datetime` of `03:04:05.678901` in a `LIST OF DATETIME_SECOND` reads back as `03:04:05`, and in a `LIST OF DATETIME` as `03:04:05.678`. Engine 26.12.1 and earlier kept the microseconds of every element whatever the declared type.
+
+Other conversions that the engine after 26.12.1 does, and that engine 26.12.1 did not:
+
+* `UPDATE ... SET l[0] = '7'` and `SET m.a = '8'` convert the element to the declared `LIST OF` or `MAP OF` type (here `INTEGER`, so `7` and `8`), as an insert does (https://github.com/ArcadeData/arcadedb/pull/14990[ArcadeData/arcadedb#14990]). Engine 26.12.1 raised `ValidationError` for the same statement.
+* `d.convert('date')` of a `DATE` property answers a `date`, as reading a number as a `DATE` property does (https://github.com/ArcadeData/arcadedb/pull/14890[ArcadeData/arcadedb#14890]). Engine 26.12.1 answered a `datetime` at midnight.
+* A `BINARY` property takes a list of byte values, or `bytes`, nested in a map parameter, as in `INSERT INTO T CONTENT :c` with `{"c": {"b": [97, 98, 99]}}` (https://github.com/ArcadeData/arcadedb/pull/14787[ArcadeData/arcadedb#14787]). It reads back as the list `[97, 98, 99]`. The bindings send a nested list as a list and `bytes` as a byte array on every engine, so this needs nothing from you and gave the same result before.
+
+`tests/fixtures/type_fidelity_expected.json` (key `engine`) pins each of these on both packages.
+
 === Sets
 
 A `set` is a set only until the commit. This is the engine's rule: it has no set type, so it stores the elements as a list.

@@ -35,6 +35,7 @@ from pathlib import Path
 import pytest
 
 import arcadedb
+from tests import conftest
 
 ROOT = Path(__file__).resolve().parents[1]
 EXPECTED = json.loads(
@@ -44,6 +45,8 @@ EXPECTED = json.loads(
 )
 BACKEND = arcadedb.__backend__
 MAX_KNOWN = 2
+# the engine after 26.12.1 has the four conversions of the `engine` cells; the engine, not the package, decides (tests/conftest.py)
+NEW_ENGINE = conftest.ENGINE_RELEASE > (26, 12, 1)
 
 
 def _load():
@@ -115,6 +118,30 @@ def test_a_write_path_reads_back_the_row_an_sql_insert_gives(tmp_path, write_pat
         assert tf.read_to_list(db, name) == EXPECTED["write"]
     finally:
         db.drop()
+
+
+@pytest.fixture(scope="module")
+def engine_cells(tmp_path_factory):
+    db = arcadedb.create_database(str(tmp_path_factory.mktemp("engine_cells") / "db"))
+    try:
+        yield tf.engine_cells(db)
+    finally:
+        db.drop()
+
+
+def test_the_engine_cells_of_the_fixture_are_the_cells_of_the_script():
+    assert sorted(EXPECTED["engine"]) == sorted(tf.ENGINE_CELLS)
+
+
+@pytest.mark.parametrize("cell", sorted(EXPECTED["engine"]))
+def test_an_engine_conversion_reads_back_the_same_on_both_wheels(engine_cells, cell):
+    """Four conversions of the engine after 26.12.1 (ArcadeData/arcadedb 15005, 14990, 14890, 14787; ArcadeData/arcadedb-python#672):
+    the elements of a list or a map of DATETIME_SECOND, DATETIME and DATETIME_MICROS take the declared precision, ``l[i] = v`` and
+    ``m.k = v`` convert the element to the declared type, ``convert('date')`` answers a date, and a BINARY property takes a list of byte
+    values (and ``bytes``) in a map parameter. The description is the one of the engine that is linked, the same on both wheels.
+    """
+    want = EXPECTED["engine"][cell]["now" if NEW_ENGINE else "before"]
+    assert engine_cells[cell] == want, f"{cell} on the {BACKEND} wheel"
 
 
 def _export_import(source, tmp_path):
