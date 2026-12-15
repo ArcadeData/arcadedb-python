@@ -437,6 +437,12 @@ _SUBCLASSES = [
     ),
     (E + "IndexDropFailedException", "no such index", "SchemaError", "schema"),
     (
+        "com.arcadedb.index.IndexBuildRefusedException",
+        "Error on creating index on type 'D': Cannot instantiate analyzer: Nope",
+        "SchemaError",
+        "schema",
+    ),
+    (
         "com.arcadedb.schema.Type$InconvertibleValueException",
         "cannot be converted to type INTEGER",
         "ValidationError",

@@ -577,6 +577,7 @@ _RULES = (
             _E + "SchemaException",
             _E + "ConstraintDropFailedException",
             _E + "IndexDropFailedException",
+            "com.arcadedb.index.IndexBuildRefusedException",
         ),
     ),
     _Rule(

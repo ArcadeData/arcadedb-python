@@ -21,6 +21,7 @@ import pytest
 import arcadedb
 from arcadedb import ArcadeDBError, exceptions
 from arcadedb.jvm import get_jar_path, start_jvm
+from tests import conftest
 
 E = "com.arcadedb.exception."
 
@@ -255,3 +256,64 @@ def test_the_hint_for_an_equivalent_index_does_not_say_to_choose_another_name(tm
             db.command("sql", "CREATE INDEX second ON T (id) UNIQUE")
         assert "choose another name" not in caught.value.hint
         assert "IF NOT EXISTS" not in caught.value.hint
+
+
+# ------------------------------------------------------------- live failures of the engine after 26.12.1 (27.1.1-SNAPSHOT)
+
+
+def analyzer_that_does_not_exist(db):
+    db.command("sql", "CREATE PROPERTY T.s STRING")
+    db.command("sql", 'CREATE INDEX ON T (s) FULL_TEXT METADATA {"analyzer": "Nope"}')
+
+
+def null_key_under_the_error_strategy(db):
+    db.command("sql", "CREATE PROPERTY T.a INTEGER")
+    with db.transaction():
+        db.command("sql", "INSERT INTO T SET a = 1")
+        db.command("sql", "INSERT INTO T SET b = 2")
+    db.command("sql", "CREATE INDEX ON T (a) NOTUNIQUE NULL_STRATEGY ERROR")
+
+
+def write_to_a_type_the_lock_did_not_name(db):
+    db.command("sql", "CREATE DOCUMENT TYPE A BUCKETS 1")
+    db.command(
+        "sqlscript", "BEGIN; LOCK TYPE A; INSERT INTO T SET x = 1; COMMIT;"
+    ).close()
+
+
+@pytest.mark.parametrize(
+    "scenario, now, before",
+    [
+        (
+            analyzer_that_does_not_exist,
+            ("SchemaError", "schema", "com.arcadedb.index.IndexBuildRefusedException"),
+            ("ArcadeDBError", "unknown", "java.lang.ClassNotFoundException"),
+        ),
+        (
+            null_key_under_the_error_strategy,
+            ("SchemaError", "schema", "com.arcadedb.index.IndexBuildRefusedException"),
+            ("ArcadeDBError", "unknown", "java.lang.IllegalArgumentException"),
+        ),
+        (
+            write_to_a_type_the_lock_did_not_name,
+            ("ArcadeDBError", "unknown", E + "ExplicitLockViolationException"),
+            ("ArcadeDBError", "unknown", E + "TransactionException"),
+        ),
+    ],
+    ids=lambda value: getattr(value, "__name__", ""),
+)
+def test_a_new_refusal_of_the_engine_after_26_12_1_has_its_code(
+    tmp_path, scenario, now, before
+):
+    """The four classes of ArcadeData/arcadedb 5aa48a4034 and db058acfa9 (#669): an index build refused for its definition or a key is
+    ``schema`` (the build class is in the table), and the lock violation stays ``unknown`` for the reason in ``STAYS_UNKNOWN``. The engine
+    26.12.1 words these failures with the classes it had before; ``before`` is what it gives.
+    """
+    with arcadedb.create_database(str(tmp_path / "db")) as db:
+        db.command("sql", "CREATE DOCUMENT TYPE T")
+        with pytest.raises(ArcadeDBError) as caught:
+            scenario(db)
+    error = caught.value
+    assert (type(error).__name__, error.code, error.cause) == (
+        now if conftest.ENGINE_RELEASE > (26, 12, 1) else before
+    )
