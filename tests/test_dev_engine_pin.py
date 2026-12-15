@@ -52,7 +52,7 @@ def _run_plan(
         "INPUT_MAVEN_ENGINE": maven_engine,
         "INPUT_ENGINE_SNAPSHOT": snapshot,
         "DEV_ENGINE": "26.11.1",
-        "DEFAULT_VERSION": "26.12.1.dev0",
+        "DEFAULT_VERSION": "27.1.1.dev0",
         "GITHUB_OUTPUT": str(out),
     }
     r = subprocess.run(  # nosec B603 B607
@@ -67,21 +67,21 @@ def _run_plan(
 
 
 def test_pin_file_is_well_formed():
-    assert PIN["engine"] == "26.12.1-SNAPSHOT"
-    assert PIN["snapshot"].startswith("26.12.1-") and PIN["image_digest"].startswith(
+    assert PIN["engine"] == "27.1.1-SNAPSHOT"
+    assert PIN["snapshot"].startswith("27.1.1-") and PIN["image_digest"].startswith(
         "sha256:"
     )
     assert "arcadedb-engine" in PIN["jars"] and "arcadedb-server" in PIN["jars"]
 
 
 @pytest.mark.parametrize(
-    "tag", ["26.12.1", "26.12.1.post1", "26.11.1.dev0", "26.12.1rc1", "v26.12.1.dev0"]
+    "tag", ["26.12.1", "26.12.1.post1", "26.11.1.dev0", "26.12.1rc1", "v27.1.1.dev0"]
 )
 def test_only_a_dev_tag_of_the_pinned_base_may_link_the_snapshot(tag):
     assert pin_mod.tag_problem(tag, PIN) is not None
 
 
-@pytest.mark.parametrize("tag", ["26.12.1.dev0", "26.12.1.dev7"])
+@pytest.mark.parametrize("tag", ["27.1.1.dev0", "27.1.1.dev7"])
 def test_a_dev_tag_of_the_pinned_base_may(tag):
     assert pin_mod.tag_problem(tag, PIN) is None
 
@@ -94,9 +94,9 @@ def test_check_refuses_a_final_or_post_tag_before_any_network(tag, capsys):
 
 @pytest.mark.parametrize("version", ["26.12.1", "26.12.1.post1"])
 def test_release_plan_refuses_a_snapshot_for_a_final_or_post_version(tmp_path, version):
-    r, _ = _run_plan(tmp_path, version, engine="26.12.1-SNAPSHOT")
+    r, _ = _run_plan(tmp_path, version, engine="27.1.1-SNAPSHOT")
     assert r.returncode != 0
-    assert "links engine 26.12.1, not 26.12.1-SNAPSHOT" in r.stderr
+    assert "links engine 26.12.1, not 27.1.1-SNAPSHOT" in r.stderr
 
 
 def test_release_plan_of_a_final_version_links_its_release_engine(tmp_path):
@@ -106,9 +106,9 @@ def test_release_plan_of_a_final_version_links_its_release_engine(tmp_path):
 
 
 def test_release_plan_refuses_another_snapshot_for_a_dev_version(tmp_path):
-    r, _ = _run_plan(tmp_path, "26.12.1.dev0", engine="26.12.2-SNAPSHOT")
+    r, _ = _run_plan(tmp_path, "27.1.1.dev0", engine="27.1.2-SNAPSHOT")
     assert r.returncode != 0
-    assert "links the pinned engine 26.12.1-SNAPSHOT, not 26.12.2-SNAPSHOT" in r.stderr
+    assert "links the pinned engine 27.1.1-SNAPSHOT, not 27.1.2-SNAPSHOT" in r.stderr
 
 
 def test_release_plan_refuses_a_dev_version_of_another_base(tmp_path):
@@ -119,14 +119,14 @@ def test_release_plan_refuses_a_dev_version_of_another_base(tmp_path):
 
 def test_a_manual_dev_run_may_still_link_any_snapshot(tmp_path):
     r, out = _run_plan(
-        tmp_path, "26.12.1.dev0", engine="26.12.2-SNAPSHOT", release="false"
+        tmp_path, "27.1.1.dev0", engine="27.1.2-SNAPSHOT", release="false"
     )
     assert r.returncode == 0, r.stderr
-    assert "engine=26.12.2-SNAPSHOT\n" in out
+    assert "engine=27.1.2-SNAPSHOT\n" in out
 
 
 def test_a_manual_final_run_still_refuses_a_snapshot(tmp_path):
-    r, _ = _run_plan(tmp_path, "26.12.1", engine="26.12.1-SNAPSHOT", release="false")
+    r, _ = _run_plan(tmp_path, "26.12.1", engine="27.1.1-SNAPSHOT", release="false")
     assert r.returncode != 0
 
 
@@ -134,10 +134,10 @@ def test_the_weekly_run_links_the_floating_snapshot_of_the_default_version(tmp_p
     # test-native-snapshot.yml passes no version and no engine, only engine-snapshot
     r, out = _run_plan(tmp_path, "", release="false", snapshot="true")
     assert r.returncode == 0, r.stderr
-    assert "version=26.12.1.dev0\n" in out
-    assert "engine=26.12.1-SNAPSHOT\n" in out
+    assert "version=27.1.1.dev0\n" in out
+    assert "engine=27.1.1-SNAPSHOT\n" in out
     # floating: Maven resolves the newest deploy, not the timestamped snapshot of a dev release
-    assert "maven-engine=26.12.1-SNAPSHOT\n" in out
+    assert "maven-engine=27.1.1-SNAPSHOT\n" in out
 
 
 def test_a_run_without_the_weekly_input_still_links_the_engine_release(tmp_path):
@@ -238,7 +238,7 @@ def _pin_for(directory, jars):
 def _write_jars(directory, jars):
     directory.mkdir()
     for mod, content in jars.items():
-        (directory / f"{mod}-26.12.1-SNAPSHOT.jar").write_bytes(content)
+        (directory / f"{mod}-27.1.1-SNAPSHOT.jar").write_bytes(content)
 
 
 def test_pinned_snapshot_is_recorded_only_for_the_pinned_jars(tmp_path):
@@ -247,7 +247,7 @@ def test_pinned_snapshot_is_recorded_only_for_the_pinned_jars(tmp_path):
     _write_jars(d, jars)
     pin_path = _pin_for(tmp_path, jars)
     assert pin_mod.pinned_snapshot(d, pin_path)["snapshot"] == PIN["snapshot"]
-    (d / "arcadedb-engine-26.12.1-SNAPSHOT.jar").write_bytes(b"another engine build")
+    (d / "arcadedb-engine-27.1.1-SNAPSHOT.jar").write_bytes(b"another engine build")
     assert pin_mod.pinned_snapshot(d, pin_path) is None
 
 
@@ -263,51 +263,51 @@ def test_strict_needs_the_whole_pinned_set(tmp_path):
     assert not pin_mod.jars_are_pinned(pin_mod.jar_hashes(d), pin, strict=True)
 
 
-STAMP = "26.12.1-20261106.183100-26"
+STAMP = "27.1.1-20261215.163319-82"
 
 
 def test_a_manual_dev_run_may_resolve_a_timestamped_snapshot(tmp_path):
     r, out = _run_plan(
         tmp_path,
-        "26.12.1.dev0",
-        engine="26.12.1-SNAPSHOT",
+        "27.1.1.dev0",
+        engine="27.1.1-SNAPSHOT",
         release="false",
         maven_engine=STAMP,
     )
     assert r.returncode == 0, r.stderr
-    assert "engine=26.12.1-SNAPSHOT\n" in out and f"maven-engine={STAMP}\n" in out
+    assert "engine=27.1.1-SNAPSHOT\n" in out and f"maven-engine={STAMP}\n" in out
 
 
 def test_without_a_timestamp_maven_resolves_the_engine_itself(tmp_path):
     r, out = _run_plan(
-        tmp_path, "26.12.1.dev0", engine="26.12.1-SNAPSHOT", release="false"
+        tmp_path, "27.1.1.dev0", engine="27.1.1-SNAPSHOT", release="false"
     )
     assert r.returncode == 0, r.stderr
-    assert "maven-engine=26.12.1-SNAPSHOT\n" in out
+    assert "maven-engine=27.1.1-SNAPSHOT\n" in out
 
 
 def test_a_timestamp_needs_a_snapshot_engine_of_its_own_base(tmp_path):
     r, _ = _run_plan(
-        tmp_path, "26.12.1.dev0", engine="26.11.1", release="false", maven_engine=STAMP
+        tmp_path, "27.1.1.dev0", engine="26.11.1", release="false", maven_engine=STAMP
     )
     assert r.returncode != 0 and "needs a SNAPSHOT engine" in r.stderr
     r, _ = _run_plan(
         tmp_path,
-        "26.12.1.dev0",
-        engine="26.12.1-SNAPSHOT",
+        "27.1.1.dev0",
+        engine="27.1.1-SNAPSHOT",
         release="false",
-        maven_engine="26.12.2-20261106.183100-26",
+        maven_engine="27.1.2-20261106.183100-26",
     )
     assert (
         r.returncode != 0
-        and "not a timestamped snapshot of 26.12.1-SNAPSHOT" in r.stderr
+        and "not a timestamped snapshot of 27.1.1-SNAPSHOT" in r.stderr
     )
     r, _ = _run_plan(
         tmp_path,
-        "26.12.1.dev0",
-        engine="26.12.1-SNAPSHOT",
+        "27.1.1.dev0",
+        engine="27.1.1-SNAPSHOT",
         release="false",
-        maven_engine="26.12.1-SNAPSHOT",
+        maven_engine="27.1.1-SNAPSHOT",
     )
     assert r.returncode != 0
 
@@ -327,13 +327,13 @@ def _build_log_and_m2(tmp_path, jars):
             / "com"
             / "arcadedb"
             / mod
-            / "26.12.1-SNAPSHOT"
-            / f"{mod}-26.12.1-SNAPSHOT.jar"
+            / "27.1.1-SNAPSHOT"
+            / f"{mod}-27.1.1-SNAPSHOT.jar"
         )
         jar.parent.mkdir(parents=True)
         jar.write_bytes(content)
         names.append(
-            f"/root/.m2/repository/com/arcadedb/{mod}/26.12.1-SNAPSHOT/{mod}-26.12.1-SNAPSHOT.jar"
+            f"/root/.m2/repository/com/arcadedb/{mod}/27.1.1-SNAPSHOT/{mod}-27.1.1-SNAPSHOT.jar"
         )
     log = tmp_path / "build.log"
     log.write_text(
@@ -362,7 +362,7 @@ def test_the_build_log_check_passes_for_the_pinned_bytes_and_names_one_that_diff
     assert pin_mod.verify_build_log(log, m2, pin) == 0
     (
         m2
-        / "com/arcadedb/arcadedb-server/26.12.1-SNAPSHOT/arcadedb-server-26.12.1-SNAPSHOT.jar"
+        / "com/arcadedb/arcadedb-server/27.1.1-SNAPSHOT/arcadedb-server-27.1.1-SNAPSHOT.jar"
     ).write_bytes(b"a newer server")
     assert pin_mod.verify_build_log(log, m2, pin) == 1
     assert "arcadedb-server" in capsys.readouterr().out
@@ -374,3 +374,36 @@ def test_the_build_log_check_refuses_a_module_that_is_not_in_the_pin(tmp_path):
         tmp_path, {"arcadedb-engine": b"engine", "arcadedb-new": b"new"}
     )
     assert pin_mod.verify_build_log(log, m2, pin) == 1
+
+
+def _fake_sources(monkeypatch, image_sha, snapshot_sha, version="27.1.1"):
+    """An image of `version` and a Sonatype repository with one snapshot, without a network."""
+
+    def image_jars(digest, arch, token, versions=None):
+        if versions is not None:
+            versions.update({"arcadedb-engine": version, "arcadedb-server": version})
+        return {"arcadedb-engine": image_sha, "arcadedb-server": image_sha}
+
+    def snapshot_jar(module, base, stamp=None):
+        assert base == f"{version}-SNAPSHOT"  # never a base the image does not hold
+        return f"{version}-20261215.163319-82", snapshot_sha
+
+    monkeypatch.setattr(pin_mod, "_token", lambda: "t")
+    monkeypatch.setattr(pin_mod, "image_jars", image_jars)
+    monkeypatch.setattr(pin_mod, "snapshot_jar", snapshot_jar)
+
+
+def test_capture_takes_the_base_of_the_jars_in_the_image(monkeypatch, capsys):
+    """capture used to look for the snapshots of 26.12.1 whatever the image held, so a pin of a newer engine named an old snapshot."""
+    _fake_sources(monkeypatch, "a" * 64, "a" * 64)
+    assert pin_mod.capture("sha256:" + "b" * 64) == 0
+    got = json.loads(capsys.readouterr().out)
+    assert got["engine"] == "27.1.1-SNAPSHOT"
+    assert got["snapshot"] == "27.1.1-20261215.163319-82"
+    assert set(got["native_extra_jars"]) == set(pin_mod.NATIVE_EXTRA)
+
+
+def test_capture_refuses_an_image_and_a_snapshot_of_two_builds(monkeypatch, capsys):
+    _fake_sources(monkeypatch, "a" * 64, "c" * 64)
+    assert pin_mod.capture("sha256:" + "b" * 64) == 1
+    assert capsys.readouterr().out == ""

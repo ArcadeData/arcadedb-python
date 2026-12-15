@@ -84,7 +84,9 @@ def _registry_json(ref: str, accept: str, token: str) -> dict:
         return json.load(r)
 
 
-def image_jars(index_digest: str, arch: str, token: str) -> dict[str, str]:
+def image_jars(
+    index_digest: str, arch: str, token: str, versions: dict[str, str] | None = None
+) -> dict[str, str]:
     """{module: sha256} of the arcadedb-*-SNAPSHOT.jar files in /home/arcadedb/lib of one platform of the image."""
     index = _registry_json(index_digest, INDEX_TYPES, token)
     entries = [
@@ -109,6 +111,8 @@ def image_jars(index_digest: str, arch: str, token: str) -> dict[str, str]:
                         for chunk in iter(lambda: f.read(1 << 20), b""):
                             h.update(chunk)
                         found[m.group(1)] = h.hexdigest()
+                        if versions is not None:
+                            versions[m.group(1)] = m.group(2)
     if "arcadedb-engine" not in found:
         raise Unreadable(
             f"image {index_digest} ({arch}): no arcadedb-engine jar in /home/arcadedb/lib"
@@ -308,21 +312,47 @@ def check(tag: str | None, pin_path: Path) -> int:
     return 0
 
 
+# modules that the native build links and the image does not hold
+NATIVE_EXTRA = ("arcadedb-bolt", "arcadedb-postgresw", "arcadedb-redisw")
+
+
 def capture(digest: str) -> int:
+    """Print the pin of the image DIGEST. The base version is the one of the jars in the image (it moves with upstream), and the
+    Sonatype snapshot is the newest one of that base: every image jar must be the same bytes there, or the image and the repository
+    are from two builds and no pin can hold both (exit 1)."""
     token = _token()
-    jars = image_jars(digest, "amd64", token)
-    stamps = {mod: snapshot_jar(mod, "26.12.1-SNAPSHOT") for mod in jars}
-    engine_stamp = stamps["arcadedb-engine"][0]
-    base = re.fullmatch(r"(\d+\.\d+\.\d+)-\d{8}\.\d{6}-\d+", engine_stamp)
-    if not base:
+    versions: dict[str, str] = {}
+    jars = image_jars(digest, "amd64", token, versions)
+    base = versions["arcadedb-engine"]
+    engine_stamp = snapshot_jar("arcadedb-engine", f"{base}-SNAPSHOT")[0]
+    if not re.fullmatch(rf"{re.escape(base)}-\d{{8}}\.\d{{6}}-\d+", engine_stamp):
         raise Unreadable(f"unexpected snapshot version {engine_stamp!r}")
+    bad = []
+    for mod, sha in jars.items():
+        got = snapshot_jar(mod, f"{base}-SNAPSHOT", engine_stamp)[1]
+        if got != sha:
+            bad.append(f"{mod}: image {sha}, Sonatype {engine_stamp} {got}")
+    if bad:
+        print("\n".join(f"FAIL {line}" for line in bad), file=sys.stderr)
+        print(
+            "FAIL the image and the newest snapshot are two builds: capture again with the digest of a newer image",
+            file=sys.stderr,
+        )
+        return 1
+    extra = {}
+    for mod in NATIVE_EXTRA:
+        sha = snapshot_jar(mod, f"{base}-SNAPSHOT", engine_stamp)[1]
+        if sha is None:
+            raise Unreadable(f"Sonatype has no {mod} {engine_stamp}")
+        extra[mod] = sha
     print(
         json.dumps(
             {
-                "engine": f"{base.group(1)}-SNAPSHOT",
+                "engine": f"{base}-SNAPSHOT",
                 "snapshot": engine_stamp,
                 "image_digest": digest,
                 "jars": dict(sorted(jars.items())),
+                "native_extra_jars": extra,
             },
             indent=2,
         )
