@@ -12,6 +12,10 @@
 name: Footprint arms
 
 on:
+  # A workflow_dispatch of a file that is not on the default branch yet is a 404, so the branch push of this file starts the one run (delete this trigger before a merge)
+  push:
+    branches: [footprint-server-635]
+    paths: [.github/workflows/footprint-arms.yml]
   workflow_dispatch:
     inputs:
       engine:
@@ -77,7 +81,7 @@ jobs:
 
       - name: Take the jars of the engine image, leave out the arm's jars
         env:
-          ENGINE: ${{ inputs.engine }}
+          ENGINE: ${{ inputs.engine || '26.12.1' }}
           REMOVE: ${{ matrix.remove }}
         run: |
           set -euo pipefail
@@ -95,7 +99,7 @@ jobs:
 
       - name: Build the wheel
         env:
-          ARCADEDB_TAG: ${{ inputs.engine }}
+          ARCADEDB_TAG: ${{ inputs.engine || '26.12.1' }}
           JLINK_COMPRESS: ${{ matrix.jlink }}
         run: ./scripts/build.sh linux/amd64 3.12 jars
 
@@ -173,7 +177,7 @@ jobs:
 
       - name: Build the native image in manylinux_2_28
         env:
-          ENGINE: ${{ inputs.engine }}
+          ENGINE: ${{ inputs.engine || '26.12.1' }}
           MVN_EXTRA: ${{ matrix.mvn }}
         run: |
           set -euo pipefail
@@ -197,7 +201,7 @@ jobs:
 
       - name: Build the wheel
         env:
-          ENGINE: ${{ inputs.engine }}
+          ENGINE: ${{ inputs.engine || '26.12.1' }}
         run: |
           set -euo pipefail
           uv run --no-project --python 3.12 python native/wheel/build_wheel.py --lib-dir "$T/lib" --version "$ENGINE" --engine "$ENGINE" \
