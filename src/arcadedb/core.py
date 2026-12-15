@@ -2223,8 +2223,9 @@ class Database:
         Configure the Write-Ahead Log (WAL) flush at commit for this database.
 
         The setting applies to the transactions of every thread that commits on
-        this database (ArcadeData/arcadedb#8352, fixed in #8397 for 26.10.1; on
-        engines before that fix it changed only the calling thread). It does not
+        this database, also to a thread that has committed before the call
+        (ArcadeData/arcadedb#8352, fixed in #8397 for 26.10.1; on engines before
+        that fix it changed only the calling thread). It does not
         reach other databases in the process: for a default that covers every
         database, start the JVM with
         ``jvm_kwargs={"jvm_args": "-Darcadedb.txWalFlush=1"}``, or run the server

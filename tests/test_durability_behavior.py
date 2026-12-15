@@ -184,6 +184,86 @@ def test_a_thread_that_starts_after_alter_database_commits_with_the_stored_level
         assert seen["flush"] == "YES_FULL"
 
 
+def _engine_version(db):
+    """The engine's x.y.z through SQL `SELECT version()`; a SNAPSHOT or a build suffix is dropped."""
+    raw = str(db.query("sql", "SELECT version() AS v").first().get("v"))
+    parts = [
+        int(p) if p.isdigit() else 0
+        for p in raw.split()[0].split("-")[0].split(".")[:3]
+    ]
+    return tuple(parts + [0] * (3 - len(parts)))
+
+
+def _commit_before_and_after(db, change):
+    """One thread commits, `change()` runs on the main thread, the same thread commits again.
+
+    Returns the effective flush type of the thread's first and second transaction (read from the Java database, JVM only) in
+    "before" and "jvm", and the rows the two commits left in "rows". The thread keeps its transaction context between the commits: that is the case of issue
+    #675, a thread that already committed when the level changed.
+    """
+    db.command("sql", "CREATE DOCUMENT TYPE Note")
+    committed, changed = threading.Event(), threading.Event()
+    seen = {}
+
+    def work():
+        try:
+            with db.transaction():
+                db.command("sql", "INSERT INTO Note SET n = 1")
+                if hasattr(db, "_java_db"):
+                    seen["before"] = str(db._java_db.getTransaction().getWALFlush())
+            committed.set()
+            assert changed.wait(60)
+            with db.transaction():
+                db.command("sql", "INSERT INTO Note SET n = 2")
+                if hasattr(db, "_java_db"):
+                    seen["jvm"] = str(db._java_db.getTransaction().getWALFlush())
+        except BaseException as exc:  # reported on the main thread
+            seen["error"] = exc
+            committed.set()
+
+    thread = threading.Thread(target=work)
+    thread.start()
+    try:
+        assert committed.wait(60)
+        change()
+    finally:
+        changed.set()
+        thread.join(60)
+    assert "error" not in seen, seen.get("error")
+    seen["rows"] = sorted(r.get("n") for r in db.query("sql", "SELECT n FROM Note"))
+    return seen
+
+
+@pytest.mark.parametrize("how", ["set_wal_flush", "alter_database"])
+def test_a_level_changed_after_a_thread_committed_reaches_its_next_commit(temp_db, how):
+    """The level changed on an open database is the one in effect for the next commit of a thread that committed before it.
+
+    ArcadeData/arcadedb-python#675 (engine ArcadeData/arcadedb#15452). Both builds run the thread, change the level and commit
+    again, and the rows of both commits are there. Only the JVM build can read the effective flush type, so only there the
+    level is asserted: set_wal_flush picks YES_FULL, ALTER DATABASE picks level 2.
+
+    ALTER DATABASE reaches that thread only on an engine with ArcadeData/arcadedb#15452 (merged 2026-12-12, milestone 27.1.1);
+    on 26.12.1 and before the thread keeps the level it started with, and this test pins that, so it turns red when the fix
+    arrives in an engine that the version check below still calls old.
+    """
+    if how == "set_wal_flush":
+        change = lambda: temp_db.set_wal_flush("yes_full")  # noqa: E731
+    else:
+        change = lambda: _alter(temp_db, FLUSH, 2)  # noqa: E731
+    try:
+        seen = _commit_before_and_after(temp_db, change)
+    finally:
+        temp_db.set_wal_flush("no")
+    assert seen["rows"] == [1, 2]
+    if how == "alter_database":
+        assert str(_settings(temp_db)[FLUSH]["value"]) == "2"
+    if "jvm" in seen:
+        if how == "alter_database" and _engine_version(temp_db) < (27, 1, 1):
+            assert seen["jvm"] == seen["before"]
+        else:
+            assert seen["jvm"] == "YES_FULL"
+
+
 # --- the async executor and GraphBatch keep settings of their own
 
 
