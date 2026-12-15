@@ -13,7 +13,7 @@ PIN = dev_engine_pin.load_pin()
 
 
 def _wheel(tmp_path, record, name="_build_info.py", text=None):
-    path = tmp_path / "arcadedb-26.12.1.dev0-py3-none-any.whl"
+    path = tmp_path / "arcadedb-27.1.1.dev0-py3-none-any.whl"
     body = text
     if body is None:
         body = f'ENGINE_VERSION = "x"\nENGINE_SNAPSHOT = {record[0]!r}  # note\nENGINE_IMAGE_DIGEST = {record[1]!r}  # note\n'
@@ -24,27 +24,27 @@ def _wheel(tmp_path, record, name="_build_info.py", text=None):
 
 def test_a_dev_wheel_with_the_pinned_snapshot_passes(tmp_path):
     w = _wheel(tmp_path, (PIN["snapshot"], PIN["image_digest"]))
-    assert v.problems("26.12.1.dev0", [w]) == []
+    assert v.problems("27.1.1.dev0", [w]) == []
 
 
 def test_a_dev_wheel_of_the_jvm_build_records_in_version_py(tmp_path):
     w = _wheel(tmp_path, (PIN["snapshot"], PIN["image_digest"]), name="_version.py")
-    assert v.problems("26.12.1.dev1", [w]) == []
+    assert v.problems("27.1.1.dev1", [w]) == []
 
 
 def test_a_dev_wheel_that_records_none_fails(tmp_path):
     w = _wheel(tmp_path, (None, None))
-    assert len(v.problems("26.12.1.dev0", [w])) == 1
+    assert len(v.problems("27.1.1.dev0", [w])) == 1
 
 
 def test_a_dev_wheel_with_another_snapshot_fails(tmp_path):
-    w = _wheel(tmp_path, ("26.12.1-20261201.000000-1", PIN["image_digest"]))
-    assert len(v.problems("26.12.1.dev0", [w])) == 1
+    w = _wheel(tmp_path, ("27.1.1-20261201.000000-1", PIN["image_digest"]))
+    assert len(v.problems("27.1.1.dev0", [w])) == 1
 
 
 def test_a_dev_wheel_without_a_recording_fails(tmp_path):
     w = _wheel(tmp_path, None, text="ENGINE_VERSION = 'x'\n")
-    assert "records nothing" in v.problems("26.12.1.dev0", [w])[0]
+    assert "records nothing" in v.problems("27.1.1.dev0", [w])[0]
 
 
 def test_a_final_wheel_must_not_state_a_snapshot(tmp_path):
@@ -60,4 +60,4 @@ def test_a_final_wheel_must_not_state_a_snapshot(tmp_path):
 
 
 def test_no_wheels_fail():
-    assert v.problems("26.12.1.dev0", []) == ["no wheels given"]
+    assert v.problems("27.1.1.dev0", []) == ["no wheels given"]

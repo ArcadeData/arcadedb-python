@@ -39,7 +39,7 @@ Upstream publishes the snapshot engine by the day: the Docker image tags `latest
 * `scripts/dev_engine_pin.py check --tag <VERSION>` proves that the image (amd64 and arm64) and the Sonatype jars hold exactly the pinned jars. Both release workflows run it before anything is built, `release-native.yml` runs it again after the native build, and the JVM jobs download the image by digest and run `dev_engine_pin.py verify-jars` on the jars. A difference stops the release (exit 1); a source it cannot read stops it too (exit 2).
 * Only `A.B.C.devN` of the pinned base gets a snapshot. A final or `.postN` release refuses it, and a snapshot other than the pinned one is refused for a dev release (`tests/test_dev_engine_pin.py` runs the real step code).
 * Each wheel states what it embeds: `arcadedb.ENGINE_SNAPSHOT` (the timestamped version) and `arcadedb.ENGINE_IMAGE_DIGEST`.
-* To re-pin, run `uv run --no-project python -I scripts/dev_engine_pin.py capture <image-index-digest>` and replace the file in a pull request, before the tag.
+* To re-pin, run `uv run --no-project python -I scripts/dev_engine_pin.py capture <image-index-digest>` and replace the file in a pull request, before the tag. `capture` reads the base from the jars of the image and exits 1 when the newest Sonatype snapshot is not the same build as the image (two builds cannot be pinned together): take the digest of a newer image then.
 * The native notices comparison is skipped for a snapshot engine (`THIRD_PARTY_NOTICES.md` names a release), so a dev wheel is not checked against it.
 
 == How the rule is enforced
