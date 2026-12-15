@@ -37,7 +37,9 @@ export NATIVE_IMAGE_OPTIONS="-J-Dfastops.mode=1 -J-Xmx$XMX -H:-VectorAPISupport 
 cd "$WT/native"
 rm -f "target/$LIBFILE" "$OUT/$LIBFILE" "$OUT/used_classes.txt"
 rm -f target/reports/used_classes_*.txt reports/used_classes_*.txt
-./mvnw -B --no-transfer-progress -f pom.xml -DskipTests -Darcadedb.version="$ENGINE" -Dgraalvm.version=25.4.4.1.1 -Dnative.opt=-O3 package > "$OUT/build.log" 2>&1
+# MVN_EXTRA: more Maven options, e.g. "-Dnative.no-server=true -Dnative.trim=true" (the footprint arms of #635, see native/pom.xml profiles)
+read -r -a mvn_extra <<< "${MVN_EXTRA:-}"
+./mvnw -B --no-transfer-progress -f pom.xml -DskipTests -Darcadedb.version="$ENGINE" -Dgraalvm.version=25.4.4.1.1 -Dnative.opt=-O3 ${mvn_extra[@]+"${mvn_extra[@]}"} package > "$OUT/build.log" 2>&1
 # Windows: the Maven plugin hands native-image its arguments in an @args file that it deletes at exit, so build.log has no
 # "native-image -cp <classpath> --shared" line, which gen_notices.py reads. Append one: the glue jar plus the runtime classpath that
 # dependency:build-classpath resolves with the same properties (checked on Linux: the same 59 jars as the logged classpath, plus the glue jar).

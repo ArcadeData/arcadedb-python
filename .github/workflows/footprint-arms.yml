@@ -1,0 +1,243 @@
+# Footprint arms of ArcadeData/arcadedb-python#635: one wheel per arm, each changing ONE thing from the release, built from one engine
+# pin (inputs.engine) on linux x86_64 and uploaded as artifacts (arm-<id>). Nothing is tested or published here: the kit measures the
+# wheels on one host (memory, disk, time, speed) and runs the test suite per arm there.
+#
+#   JVM  J0 release as is | J1 no server jars | J2 no Lucene jars | J3 no GraalVM polyglot jars | J6 jlink modules uncompressed
+#   native  N0 release as is | N1 no server modules | N2 N1 + no TLS (https) + no jdk.incubator.vector | N3 -Os | N4 no Lucene
+#   (J4, J5, J7, J8, J9 and N5 are run-time settings of the kit, not wheels)
+#
+# The native arms follow test-native.yml (GraalVM CE, manylinux_2_28 container, build-image.sh) for linux-x86_64 only; the build
+# options of an arm are native/pom.xml profiles passed as MVN_EXTRA. The build log of each native arm (code area, image heap, top
+# origins, build time) is uploaded as native-record-<id>.
+name: Footprint arms
+
+on:
+  workflow_dispatch:
+    inputs:
+      engine:
+        description: "Engine release both wheels are built from (Maven Central version and arcadedata/arcadedb image tag)"
+        required: false
+        default: "26.12.1"
+        type: string
+
+permissions:
+  contents: read
+
+env:
+  GRAALVM_VERSION: "25.4.4.1.1"
+  GRAALVM_BASE: https://github.com/graalvm/graalvm-ce-builds/releases/download/graal-25.4.4.1.1
+  GRAALVM_ASSET: graalvm-community-jdk-25i4-25.0.4.1.1_linux-x64_bin.tar.gz
+  GRAALVM_SHA256: 05ccbbe783210b6886ff7b08fcd0b061c5dce4852b05db87284fc0e24abb08e2
+  MANYLINUX_IMAGE: quay.io/pypa/manylinux_2_28_x86_64:latest
+  UV_VERSION: "0.13.10"
+
+jobs:
+  jvm:
+    name: JVM arm ${{ matrix.arm }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - arm: J0
+            remove: ""
+            jlink: ""
+          - arm: J1
+            remove: "arcadedb-server-*.jar arcadedb-bolt-*.jar arcadedb-postgresw-*.jar arcadedb-redisw-*.jar arcadedb-graphql-*.jar arcadedb-mcp-*.jar arcadedb-studio-*.jar arcadedb-console-*.jar undertow-*.jar xnio-*.jar wildfly-*.jar jboss-*.jar smallrye-*.jar swagger-*.jar micrometer-*.jar HdrHistogram-*.jar jakarta.*.jar"
+            jlink: ""
+          - arm: J2
+            remove: "lucene-*.jar"
+            jlink: ""
+          - arm: J3
+            remove: "polyglot-*.jar graal-sdk-*.jar collections-*.jar word-*.jar nativeimage-*.jar jniutils-*.jar"
+            jlink: ""
+          - arm: J6
+            remove: ""
+            jlink: "zip-0"
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Set up Python
+        uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: "3.12"
+
+      - name: Set up uv
+        uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+        with:
+          version: "0.13.10"
+          enable-cache: false
+
+      - name: Set up Docker Buildx
+        uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
+
+      - name: Take the jars of the engine image, leave out the arm's jars
+        env:
+          ENGINE: ${{ inputs.engine }}
+          REMOVE: ${{ matrix.remove }}
+        run: |
+          set -euo pipefail
+          mkdir -p jars
+          id="$(docker create "arcadedata/arcadedb:${ENGINE}")"
+          docker cp "$id:/home/arcadedb/lib/." jars/
+          docker rm "$id"
+          [ "$(python3 scripts/extract_version.py jars --format=docker)" = "$ENGINE" ]
+          for pat in $REMOVE; do
+            n="$(find jars -maxdepth 1 -name "$pat" | wc -l)"
+            [ "$n" -gt 0 ] || { echo "::error::no jar matches $pat"; exit 1; }
+            find jars -maxdepth 1 -name "$pat" -print -delete
+          done
+          ls jars | wc -l
+
+      - name: Build the wheel
+        env:
+          ARCADEDB_TAG: ${{ inputs.engine }}
+          JLINK_COMPRESS: ${{ matrix.jlink }}
+        run: ./scripts/build.sh linux/amd64 3.12 jars
+
+      - name: Record
+        env:
+          ARM: ${{ matrix.arm }}
+        run: |
+          set -euo pipefail
+          python scripts/verify_wheel_tag.py dist/*.whl
+          mkdir -p out
+          cp dist/*.whl out/
+          (cd out && sha256sum ./*.whl | tee ../wheel.sha256)
+          ls -l out
+          echo "arm $ARM: $(du -b out/*.whl | cut -f1) bytes" >> "$GITHUB_STEP_SUMMARY"
+
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: arm-${{ matrix.arm }}
+          path: out/*.whl
+          if-no-files-found: error
+          retention-days: 30
+
+  native:
+    name: native arm ${{ matrix.arm }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 150
+    strategy:
+      fail-fast: false
+      max-parallel: 5
+      matrix:
+        include:
+          - arm: N0
+            mvn: ""
+          - arm: N1
+            mvn: "-Dnative.no-server=true"
+          - arm: N2
+            mvn: "-Dnative.no-server=true -Dnative.no-tls=true -Dnative.trim=true"
+          - arm: N3
+            mvn: "-Dnative.opt=-Os"
+          - arm: N4
+            mvn: "-Dnative.no-lucene=true"
+    env:
+      T: ${{ github.workspace }}/../t
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Install uv
+        run: |
+          installer="$(mktemp)"
+          curl -LsSf --retry 5 --retry-all-errors --retry-delay 5 -o "$installer" "https://astral.sh/uv/${UV_VERSION}/install.sh"
+          sh "$installer"
+          echo "$HOME/.local/bin" >> "$GITHUB_PATH"
+
+      - name: Add swap
+        run: |
+          set -euo pipefail
+          sudo fallocate -l 8G /swapfile.native
+          sudo chmod 600 /swapfile.native
+          sudo mkswap /swapfile.native
+          sudo swapon /swapfile.native
+          free -m
+
+      - name: Download GraalVM CE and verify its sha256
+        run: |
+          set -euo pipefail
+          mkdir -p "$T/graalvm"
+          curl -fsSL --retry 5 --retry-all-errors --retry-delay 5 -o "$T/graalvm.archive" "$GRAALVM_BASE/$GRAALVM_ASSET"
+          echo "$GRAALVM_SHA256  $T/graalvm.archive" | sha256sum -c -
+          tar -xzf "$T/graalvm.archive" -C "$T/graalvm" --strip-components=1
+          rm -f "$T/graalvm.archive"
+          grep -F "GRAALVM_VERSION=\"$GRAALVM_VERSION\"" "$T/graalvm/release"
+          echo "GRAALVM_HOME_P5=$T/graalvm" >> "$GITHUB_ENV"
+
+      - name: Build the native image in manylinux_2_28
+        env:
+          ENGINE: ${{ inputs.engine }}
+          MVN_EXTRA: ${{ matrix.mvn }}
+        run: |
+          set -euo pipefail
+          mkdir -p "$T/lib" "$T/m2"
+          docker run --rm \
+            -v "$GITHUB_WORKSPACE:/work" -v "$GRAALVM_HOME_P5:/graalvm:ro" -v "$T/lib:/out" -v "$T/m2:/root/.m2" \
+            -e GRAALVM_HOME_P5=/graalvm -e ARCADEDB_ENGINE_VERSION="$ENGINE" -e MARCH=compatibility -e XMX=12g -e MVN_EXTRA="$MVN_EXTRA" \
+            "$MANYLINUX_IMAGE" bash -euo pipefail -c '
+              if ! rpm -q zlib-devel unzip which >/dev/null; then
+                for i in 1 2 3 4 5; do
+                  dnf install -y --disablerepo="epel*" --setopt=install_weak_deps=False zlib-devel unzip which >/dev/null && break
+                  [ "$i" -lt 5 ] && { echo "dnf failed, retry $i in $((i * 20))s" >&2; sleep $((i * 20)); } || exit 1
+                done
+              fi
+              cd /work
+              bash native/scripts/build-image.sh /out
+            ' || { tail -n 120 "$T/lib/build.log" || true; exit 1; }
+          sudo chown -R "$(id -u):$(id -g)" "$T/lib" "$T/m2" "$GITHUB_WORKSPACE"
+          cat "$T/lib/build.done"
+          ls -l "$T/lib"
+
+      - name: Build the wheel
+        env:
+          ENGINE: ${{ inputs.engine }}
+        run: |
+          set -euo pipefail
+          uv run --no-project --python 3.12 python native/wheel/build_wheel.py --lib-dir "$T/lib" --version "$ENGINE" --engine "$ENGINE" \
+            --graalvm-home "$GRAALVM_HOME_P5" --m2-repo "$T/m2/repository" --skip-notices-check --out "$T/wheel"
+          mkdir -p "$T/out"
+          cp "$T"/wheel/dist/*.whl "$T/out/"
+          (cd "$T/out" && sha256sum ./*.whl)
+
+      - name: Smoke, in the manylinux_2_28 container
+        run: |
+          set -euo pipefail
+          docker run --rm -e UV_PYTHON_DOWNLOADS=never -v "$(command -v uv):/usr/local/bin/uv:ro" -v "$T/out:/wheel:ro" -v "$GITHUB_WORKSPACE/scripts/smoke_wheel.py:/smoke_wheel.py:ro" "$MANYLINUX_IMAGE" bash -euo pipefail -c '
+            cd /tmp
+            uv run --no-project --no-index --python /opt/python/cp312-cp312/bin/python --with /wheel/*.whl python /smoke_wheel.py
+          '
+
+      - name: Build record
+        if: ${{ always() }}
+        env:
+          ARM: ${{ matrix.arm }}
+        run: |
+          mkdir -p "$T/record"
+          cp "$T/lib/build.log" "$T/lib/build.done" "$T/lib/sha256.txt" "$T/lib/used_classes.txt" "$T/record/" || true
+          {
+            echo "## native arm $ARM"
+            grep -a -E "Finished generating|for code area|for image heap" "$T/lib/build.log" || true
+            grep -a -A12 "Top 10 origins of code area" "$T/lib/build.log" | sed -n 1,13p || true
+          } | tee -a "$GITHUB_STEP_SUMMARY"
+
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: arm-${{ matrix.arm }}
+          path: ${{ github.workspace }}/../t/out/*.whl
+          if-no-files-found: error
+          retention-days: 30
+
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: ${{ always() }}
+        with:
+          name: native-record-${{ matrix.arm }}
+          path: ${{ github.workspace }}/../t/record/
+          if-no-files-found: ignore
+          retention-days: 30

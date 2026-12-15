@@ -10,7 +10,6 @@
  */
 package org.humemai.nativelib;
 
-import com.arcadedb.ContextConfiguration;
 import com.arcadedb.GlobalConfiguration;
 import com.arcadedb.database.Database;
 import com.arcadedb.database.DatabaseFactory;
@@ -23,7 +22,6 @@ import com.arcadedb.exception.DuplicatedKeyException;
 import com.arcadedb.exception.NeedRetryException;
 import com.arcadedb.query.sql.executor.ResultSet;
 import com.arcadedb.schema.VertexType;
-import com.arcadedb.server.ArcadeDBServer;
 import org.graalvm.nativeimage.IsolateThread;
 import org.graalvm.nativeimage.UnmanagedMemory;
 import org.graalvm.nativeimage.c.function.CEntryPoint;
@@ -47,7 +45,6 @@ import java.util.function.Supplier;
 public final class ArcadeNative {
   static final Map<Long, Database> DBS = new ConcurrentHashMap<>();
   private static final Map<Long, ResultSet> RESULT_SETS = new ConcurrentHashMap<>();
-  private static final Map<Long, ArcadeDBServer> SERVERS = new ConcurrentHashMap<>();
   static final AtomicLong IDS = new AtomicLong(1);
 
   /**
@@ -152,7 +149,7 @@ public final class ArcadeNative {
     }
   }
 
-  private static String registered(final Database db) {
+  static String registered(final Database db) {
     final long h = IDS.getAndIncrement();
     DBS.put(h, db);
     return "{\"ok\":true,\"h\":" + h + "}";
@@ -508,72 +505,6 @@ public final class ArcadeNative {
       } catch (final Throwable ignored) {
         // closing a failed cursor must not hide the error that is being reported
       }
-  }
-
-  // ---- server
-
-  /**
-   * config: {"settings":{"arcadedb.x.y":value,..},"host":"localhost"}: every listener host setting that defaults to all
-   * interfaces and is absent from settings is set to host (the bindings never expose a listener unasked).
-   */
-  @CEntryPoint(name = "arcadedbpy_server_start")
-  @SuppressWarnings("unchecked")
-  public static CCharPointer serverStart(final IsolateThread thread, final CCharPointer configJson) {
-    ArcadeDBServer server = null;
-    try {
-      final Map<String, Object> cfg = (Map<String, Object>) Json.parse(str(configJson));
-      final Map<String, Object> settings = (Map<String, Object>) cfg.get("settings");
-      final String host = (String) cfg.get("host");
-      final ContextConfiguration config = new ContextConfiguration();
-      if (host != null)
-        for (final GlobalConfiguration setting : GlobalConfiguration.values()) {
-          final String key = setting.getKey();
-          final Object def = setting.getDefValue();
-          if (key.endsWith(".host") && ("0.0.0.0".equals(def) || "::".equals(def)) && !settings.containsKey(key))
-            config.setValue(key, host);
-        }
-      for (final Map.Entry<String, Object> e : settings.entrySet())
-        config.setValue(e.getKey(), e.getValue());
-      server = new ArcadeDBServer(config);
-      server.start();
-      final long id = IDS.getAndIncrement();
-      SERVERS.put(id, server);
-      return out("{\"ok\":true,\"h\":" + id + "}");
-    } catch (final Throwable t) {
-      if (server != null)
-        try {
-          server.stop();
-        } catch (final Throwable ignored) {
-          // the start error is what the caller needs
-        }
-      return err(t);
-    }
-  }
-
-  @CEntryPoint(name = "arcadedbpy_server_stop")
-  public static CCharPointer serverStop(final IsolateThread thread, final long id) {
-    try {
-      final ArcadeDBServer server = SERVERS.remove(id);
-      if (server != null)
-        server.stop();
-      return OK();
-    } catch (final Throwable t) {
-      return err(t);
-    }
-  }
-
-  /** create 0: getDatabase(name); 1: getDatabase(name, true, true). */
-  @CEntryPoint(name = "arcadedbpy_server_db")
-  public static CCharPointer serverDb(final IsolateThread thread, final long id, final CCharPointer name, final int create) {
-    try {
-      final ArcadeDBServer server = SERVERS.get(id);
-      if (server == null)
-        throw new IllegalArgumentException("unknown server " + id);
-      final Database db = create != 0 ? server.getDatabase(str(name), true, true) : server.getDatabase(str(name));
-      return out(registered(db));
-    } catch (final Throwable t) {
-      return err(t);
-    }
   }
 
   /** Which vector math the image runs: jvector's VectorizationProvider and VectorUtilSupport classes (no logging needed). */

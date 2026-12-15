@@ -312,6 +312,10 @@ else
         DOCKER_BUILD_ARGS+=(--build-arg "BUILD_VERSION=$BUILD_VERSION")
     fi
 
+    if [ -n "${JLINK_COMPRESS:-}" ]; then
+        DOCKER_BUILD_ARGS+=(--build-arg "JLINK_COMPRESS=$JLINK_COMPRESS")
+    fi
+
     # Convert platform format: linux/amd64 -> linux-x64, linux/arm64 -> linux-arm64, etc.
     TARGET_PLATFORM=$(echo "$PLATFORM" | sed 's|/|-|' | sed 's/amd64/x64/')
     echo -e "${CYAN}🎯 Target platform: ${YELLOW}${PLATFORM}${NC}"

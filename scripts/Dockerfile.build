@@ -53,6 +53,8 @@ RUN apt-get update && apt-get install -y --no-install-recommends findutils binut
 ARG TARGET_PLATFORM
 ARG USE_LOCAL_JARS
 ARG LOCAL_JARS_HASH
+# jlink --compress level of the bundled JRE (zip-0 = stored, zip-9 = the default); the footprint arm J6 of #635 sets zip-0
+ARG JLINK_COMPRESS=zip-9
 
 RUN case "$TARGET_PLATFORM" in \
         linux-x64|linux-arm64) ;; \
@@ -160,7 +162,7 @@ RUN echo "🔍 Analyzing JARs with jdeps..." && \
         --strip-debug \
         --no-man-pages \
         --no-header-files \
-        --compress zip-9 \
+        --compress "${JLINK_COMPRESS}" \
         --output /build/jre ; then \
         echo "❌ jlink failed" ; \
         exit 1 ; \

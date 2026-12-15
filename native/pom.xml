@@ -16,6 +16,10 @@
     <graalvm.version>25.0.2</graalvm.version>
     <!-- build-image.sh passes -Dnative.opt=-O3 (#159: on CE 25.4.4.1.1 -O3 is not -O2; timed, warm geomean 0.736 at 1.62x the library size) and -Dgraalvm.version=25.4.4.1.1; -Os stays the default for the old numbers -->
     <native.opt>-Os</native.opt>
+    <!-- scope of the server modules (server, wire protocols, console): test = on neither the compile nor the image class path; profile no-server (#635) -->
+    <native.server.scope>compile</native.server.scope>
+    <!-- URL protocols the image can open (the Python importer takes any URL scheme); profile no-tls leaves https out (#635) -->
+    <native.url.protocols>http,https</native.url.protocols>
     <native-maven-plugin.version>1.1.14</native-maven-plugin.version>
     <maven.compiler.release>25</maven.compiler.release>
     <project.build.sourceEncoding>UTF-8</project.build.sourceEncoding>
@@ -85,6 +89,7 @@
       <groupId>com.arcadedb</groupId>
       <artifactId>arcadedb-server</artifactId>
       <version>${arcadedb.version}</version>
+      <scope>${native.server.scope}</scope>
       <exclusions>
         <exclusion><groupId>com.arcadedb</groupId><artifactId>arcadedb-gremlin</artifactId></exclusion>
         <exclusion><groupId>com.arcadedb</groupId><artifactId>arcadedb-grpcw</artifactId></exclusion>
@@ -157,6 +162,7 @@
       <groupId>com.arcadedb</groupId>
       <artifactId>arcadedb-console</artifactId>
       <version>${arcadedb.version}</version>
+      <scope>${native.server.scope}</scope>
       <exclusions>
         <exclusion><groupId>com.arcadedb</groupId><artifactId>arcadedb-gremlin</artifactId></exclusion>
         <exclusion><groupId>com.arcadedb</groupId><artifactId>arcadedb-grpcw</artifactId></exclusion>
@@ -184,6 +190,7 @@
       <groupId>com.arcadedb</groupId>
       <artifactId>arcadedb-postgresw</artifactId>
       <version>${arcadedb.version}</version>
+      <scope>${native.server.scope}</scope>
       <exclusions>
         <exclusion><groupId>com.arcadedb</groupId><artifactId>arcadedb-gremlin</artifactId></exclusion>
         <exclusion><groupId>com.arcadedb</groupId><artifactId>arcadedb-grpcw</artifactId></exclusion>
@@ -208,6 +215,7 @@
       <groupId>com.arcadedb</groupId>
       <artifactId>arcadedb-redisw</artifactId>
       <version>${arcadedb.version}</version>
+      <scope>${native.server.scope}</scope>
       <exclusions>
         <exclusion><groupId>com.arcadedb</groupId><artifactId>arcadedb-gremlin</artifactId></exclusion>
         <exclusion><groupId>com.arcadedb</groupId><artifactId>arcadedb-grpcw</artifactId></exclusion>
@@ -232,6 +240,7 @@
       <groupId>com.arcadedb</groupId>
       <artifactId>arcadedb-bolt</artifactId>
       <version>${arcadedb.version}</version>
+      <scope>${native.server.scope}</scope>
       <exclusions>
         <exclusion><groupId>com.arcadedb</groupId><artifactId>arcadedb-gremlin</artifactId></exclusion>
         <exclusion><groupId>com.arcadedb</groupId><artifactId>arcadedb-grpcw</artifactId></exclusion>
@@ -256,6 +265,7 @@
       <groupId>com.arcadedb</groupId>
       <artifactId>arcadedb-graphql</artifactId>
       <version>${arcadedb.version}</version>
+      <scope>${native.server.scope}</scope>
       <exclusions>
         <exclusion><groupId>com.arcadedb</groupId><artifactId>arcadedb-gremlin</artifactId></exclusion>
         <exclusion><groupId>com.arcadedb</groupId><artifactId>arcadedb-grpcw</artifactId></exclusion>
@@ -280,6 +290,7 @@
       <groupId>com.arcadedb</groupId>
       <artifactId>arcadedb-mcp</artifactId>
       <version>${arcadedb.version}</version>
+      <scope>${native.server.scope}</scope>
       <exclusions>
         <exclusion><groupId>com.arcadedb</groupId><artifactId>arcadedb-gremlin</artifactId></exclusion>
         <exclusion><groupId>com.arcadedb</groupId><artifactId>arcadedb-grpcw</artifactId></exclusion>
@@ -335,10 +346,8 @@
             <buildArg>${native.opt}</buildArg>
             <buildArg>--no-fallback</buildArg>
             <buildArg>-H:+ReportExceptionStackTraces</buildArg>
-            <buildArg>--enable-url-protocols=http,https</buildArg>
-            <buildArg>--add-modules=jdk.incubator.vector</buildArg>
+            <buildArg>--enable-url-protocols=${native.url.protocols}</buildArg>
             <buildArg>--enable-native-access=ALL-UNNAMED</buildArg>
-            <buildArg>--initialize-at-run-time=org.wildfly.common.net.HostName</buildArg>
             <buildArg>--initialize-at-build-time=io.github.jbellis.jvector.vector.cnative.FastMode,io.github.jbellis.jvector.vector.cnative.FfmKernels</buildArg>
             <buildArg>--initialize-at-build-time=org.slf4j,org.slf4j.helpers,org.slf4j.spi,org.slf4j.event,org.slf4j.jul</buildArg>
             <!-- NO -H:IncludeResources=.* : resources are listed in META-INF/native-image/.../reachability-metadata.json -->
@@ -347,4 +356,91 @@
       </plugin>
     </plugins>
   </build>
+  <profiles>
+    <!-- Footprint arms of ArcadeData/arcadedb-python#635. Default (no property): the release image as shipped.
+         -Dnative.no-server=true   no server modules and no NativeServer entry points (arcadedbpy_server_*), so the image has no HTTP, PostgreSQL,
+                                   Redis, Bolt, GraphQL or MCP server and none of their libraries
+         -Dnative.no-tls=true      https left out of the url protocols
+         -Dnative.no-lucene=true   see below
+         -Dnative.trim=true        also without the jdk.incubator.vector module (Vector API classes; the image runs jvector's scalar provider with
+                                   VectorAPISupport off, or the Highway FFM library, never the Vector API) -->
+    <profile>
+      <id>with-server</id>
+      <activation><property><name>!native.no-server</name></property></activation>
+      <build>
+        <plugins>
+          <plugin>
+            <groupId>org.graalvm.buildtools</groupId>
+            <artifactId>native-maven-plugin</artifactId>
+            <configuration>
+              <buildArgs combine.children="append">
+                <buildArg>--initialize-at-run-time=org.wildfly.common.net.HostName</buildArg>
+              </buildArgs>
+            </configuration>
+          </plugin>
+        </plugins>
+      </build>
+    </profile>
+    <profile>
+      <id>no-server</id>
+      <activation><property><name>native.no-server</name></property></activation>
+      <properties>
+        <native.server.scope>test</native.server.scope>
+      </properties>
+      <build>
+        <plugins>
+          <plugin>
+            <groupId>org.apache.maven.plugins</groupId>
+            <artifactId>maven-compiler-plugin</artifactId>
+            <configuration>
+              <excludes>
+                <exclude>org/humemai/nativelib/NativeServer.java</exclude>
+              </excludes>
+            </configuration>
+          </plugin>
+        </plugins>
+      </build>
+    </profile>
+    <profile>
+      <id>with-vector-module</id>
+      <activation><property><name>!native.trim</name></property></activation>
+      <build>
+        <plugins>
+          <plugin>
+            <groupId>org.graalvm.buildtools</groupId>
+            <artifactId>native-maven-plugin</artifactId>
+            <configuration>
+              <buildArgs combine.children="append">
+                <buildArg>--add-modules=jdk.incubator.vector</buildArg>
+              </buildArgs>
+            </configuration>
+          </plugin>
+        </plugins>
+      </build>
+    </profile>
+    <profile>
+      <id>no-tls</id>
+      <activation><property><name>native.no-tls</name></property></activation>
+      <properties>
+        <native.url.protocols>http</native.url.protocols>
+      </properties>
+    </profile>
+    <!-- -Dnative.no-lucene=true: the Lucene jars (FULL_TEXT and spatial indexes) off the class path; whether the image still builds is the finding -->
+    <profile>
+      <id>no-lucene</id>
+      <activation><property><name>native.no-lucene</name></property></activation>
+      <dependencyManagement>
+        <dependencies>
+          <dependency><groupId>org.apache.lucene</groupId><artifactId>lucene-core</artifactId><version>10.6.0</version><scope>test</scope></dependency>
+          <dependency><groupId>org.apache.lucene</groupId><artifactId>lucene-analysis-common</artifactId><version>10.6.0</version><scope>test</scope></dependency>
+          <dependency><groupId>org.apache.lucene</groupId><artifactId>lucene-queryparser</artifactId><version>10.6.0</version><scope>test</scope></dependency>
+          <dependency><groupId>org.apache.lucene</groupId><artifactId>lucene-queries</artifactId><version>10.6.0</version><scope>test</scope></dependency>
+          <dependency><groupId>org.apache.lucene</groupId><artifactId>lucene-sandbox</artifactId><version>10.6.0</version><scope>test</scope></dependency>
+          <dependency><groupId>org.apache.lucene</groupId><artifactId>lucene-facet</artifactId><version>10.6.0</version><scope>test</scope></dependency>
+          <dependency><groupId>org.apache.lucene</groupId><artifactId>lucene-spatial-extras</artifactId><version>10.6.0</version><scope>test</scope></dependency>
+          <dependency><groupId>org.apache.lucene</groupId><artifactId>lucene-spatial3d</artifactId><version>10.6.0</version><scope>test</scope></dependency>
+        </dependencies>
+      </dependencyManagement>
+    </profile>
+  </profiles>
 </project>
