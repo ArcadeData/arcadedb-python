@@ -13,8 +13,7 @@ holds on both IS the parity check, and a new difference between the wheels fails
 
 ``known`` lists the cells where the wheels differ today, each with its issue and the description of each wheel. A listed cell is pinned to its
 wheel's description (a change of either side fails) and must still differ between the wheels (a fixed cell must be removed). The list may only
-shrink: ``MAX_KNOWN`` is its length today, and a new difference gets an issue and a fix, not a new line. At the time of writing every known cell
-is in ``Result.to_json()``: #453 (a DATE and a DATETIME of a projection row). #592 (infinite floats) and #593 (float32 vectors) are fixed:
+shrink: ``MAX_KNOWN`` is its length today, and a new difference gets an issue and a fix, not a new line. At the time of writing no cell is known. #453 (a DATE and a DATETIME of a projection row), #592 (infinite floats) and #593 (float32 vectors) are fixed:
 the native wheel writes the engine's text, and ``tests/test_to_json_engine_form.py`` pins that text byte for byte.
 
 A write through ``insert_many``, ``insert_columns`` and ``insert_arrow`` must read back, through ``to_list``, the same descriptions as the same row
@@ -43,7 +42,7 @@ EXPECTED = json.loads(
     )
 )
 BACKEND = arcadedb.__backend__
-MAX_KNOWN = 2
+MAX_KNOWN = 0
 
 
 def _load():
@@ -86,17 +85,17 @@ def test_a_cell_has_the_same_description_on_both_wheels(matrix, cell):
     ), f"{path} of {column} on the {BACKEND} wheel"
 
 
-@pytest.mark.parametrize("cell", sorted(EXPECTED["known"]))
-def test_a_known_difference_is_still_pinned_to_its_wheel(matrix, cell):
-    path, column = cell.split("|")
-    known = EXPECTED["known"][cell]
-    assert (
-        known["jvm"] != known["native"]
-    ), f"{cell} no longer differs: remove it from `known` and put it in `expected`"
-    assert matrix[(path, column)] == known[BACKEND], (
-        f"{path} of {column} on the {BACKEND} wheel changed (issue #{known['issue']}): "
-        "if it now equals the other wheel, move the cell to `expected`"
-    )
+def test_a_known_difference_is_still_pinned_to_its_wheel(matrix):
+    """Vacuous while ``known`` is empty (a parametrized test over nothing would be a skip)."""
+    for cell, known in EXPECTED["known"].items():
+        path, column = cell.split("|")
+        assert (
+            known["jvm"] != known["native"]
+        ), f"{cell} no longer differs: remove it from `known` and put it in `expected`"
+        assert matrix[(path, column)] == known[BACKEND], (
+            f"{path} of {column} on the {BACKEND} wheel changed (issue #{known['issue']}): "
+            "if it now equals the other wheel, move the cell to `expected`"
+        )
 
 
 def test_the_known_differences_may_only_shrink():
