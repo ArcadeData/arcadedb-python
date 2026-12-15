@@ -15,11 +15,11 @@ thread, so the same file runs against the JPype wheel and the native wheel.
 
 import threading
 
-from tests import conftest
 import pytest
 
 import arcadedb
 from arcadedb import ArcadeDBError, DuplicateKeyError
+from tests import conftest
 
 # ArcadeData/arcadedb 74d73cc5de (#14190) and 048ce1114f (#14902) are in 27.1.1-SNAPSHOT and later, not in 26.12.1
 NEW_ENGINE = conftest.ENGINE_RELEASE >= (27, 1, 1)
@@ -72,7 +72,7 @@ def test_a_block_that_upserts_several_keys_is_carried_through_when_each_key_is_r
         attempts.append(1)
         attempt = len(attempts)
         for key in (1, 2, 3):
-            db.command("sql", f"UPDATE UpsertDoc SET k = {key} UPSERT WHERE k = {key}")
+            db.command("sql", "UPDATE UpsertDoc SET k = ? UPSERT WHERE k = ?", key, key)
         # attempt 1 loses key 1, attempt 2 key 2, attempt 3 key 3, attempt 4 finds all three
         _race_commit(db, attempt if attempt <= 3 else -1)
         return "done"
