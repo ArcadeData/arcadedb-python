@@ -131,6 +131,8 @@ The keyword arguments are the settings of the SQL statement under other names. A
 | `onRowError`
 |===
 
+From the engine after 26.12.1 (https://github.com/ArcadeData/arcadedb/pull/14274[ArcadeData/arcadedb#14274]) the importer refuses three settings that it used to work around: a `file_type` that it does not know (the known ones are `csv`, `json`, `jsonl`, `xml`, `graphml`, and `graphson`), a `parallel` below `1`, and a `typeIdProperty` (in `extra_settings`) that the header of the file has no column for. `import_documents` raises `ArcadeDBError` with the text "Document import failed:" and the engine's reason, for example "File type 'nonsense' is not supported", "Invalid value '0' for -parallel. It must be at least 1", or "Property Id 'Person.nocolumn' is null: the source header has no such column [name, age, city]". A refused import creates no type, no property, and no index. On engine 26.12.1 and earlier the same settings were accepted: an unknown file type was guessed from the file, a `parallel` below `1` failed on the first record with "Cannot retrieve a bucket for type", and a `typeIdProperty` with no column created an indexed property and imported every row without a key.
+
 `probe_only=True` reads the file but writes nothing. The result is `"PROBE_ONLY"`.
 
 [source,python]
@@ -243,7 +245,7 @@ OK import database
 OK 3
 ----
 
-A missing file and a failed row raise `ArcadeDBError`, and a failed file of documents leaves no row, as above. One failure comes back as a row instead: a setting value that the importer cannot read, such as a text for `commitEvery`, gives `result` `"FAIL"` and the message in `reason`. The Python call raises for the same mistake, so check `result` when you use the statement.
+A missing file and a failed row raise `ArcadeDBError`, and a failed file of documents leaves no row, as above. One failure comes back as a row instead: a setting value that the importer cannot read, such as a text for `commitEvery`, gives `result` `"FAIL"` and the message in `reason`. From the engine after 26.12.1 a `parallel` below `1` is the same kind of failure and comes back as a `"FAIL"` row, while an unknown `documentsFileType` and a `typeIdProperty` with no column raise `ArcadeDBError`, as `import_documents` does (see the refused settings above). The Python call raises for the same mistake, so check `result` when you use the statement.
 
 [source,python]
 ----
@@ -349,7 +351,7 @@ Engine 26.12.1 also adds two settings for the gzip compression of the export fil
 
 A value outside these ranges is refused before anything is written. With every value the file is one standard gzip stream that `IMPORT DATABASE` reads back. `db.export_database(...)` has no argument for either setting, so on engine 26.12.1 it exports with the two defaults, and the statement is the way to set them. On 26.11.1 and earlier the statement accepts both names and they do nothing, like any unknown name.
 
-An open transaction does not survive this statement. The engine rolls back every transaction of your thread before it exports, so rows that you wrote in it and did not commit are gone, and `db.is_transaction_active()` is `False` afterwards. Commit before you export, with this statement and with `db.export_database(...)`. The Python call does not share the folder rule of the statement: it accepts an absolute path.
+An open transaction and this statement: on engine 26.12.1 and earlier the engine rolls back every transaction of your thread before it exports, so rows that you wrote in it and did not commit are gone, and `db.is_transaction_active()` is `False` afterwards. From the engine after 26.12.1 (https://github.com/ArcadeData/arcadedb/pull/14623[ArcadeData/arcadedb#14623]) the export runs outside your transaction and leaves it open: `db.is_transaction_active()` stays `True`, the file holds no uncommitted row, and your rows are still yours to commit or roll back. Commit before you export on every engine, with this statement and with `db.export_database(...)`, and the behavior does not depend on the version. The Python call does not share the folder rule of the statement: it accepts an absolute path.
 
 == Exporting a query to CSV
 
