@@ -183,6 +183,118 @@ def test_a_setting_the_importer_cannot_read_raises(temp_db, tmp_path):
         )
 
 
+# ---------------------------------------------------------------------------------- settings the importer refuses
+
+# ArcadeData/arcadedb 30981142f0 (issue 14273): an unknown ``fileType``, a ``parallel`` below one and a ``typeIdProperty`` that the
+# header has no column for are refused. Engine 26.12.1 and earlier took the first as a file type to guess (a warning in the log), failed
+# the second on the first record ("Cannot retrieve a bucket for type") and imported the third without a key under a new indexed property.
+REFUSED_BY = conftest.ENGINE_RELEASE > (26, 12, 1)
+
+REFUSED_SETTINGS = [
+    pytest.param(
+        {"file_type": "nonsense"},
+        "File type 'nonsense' is not supported. Supported file types: csv, json, jsonl, xml, graphml, graphson",
+        id="file_type",
+    ),
+    pytest.param(
+        {"parallel": 0},
+        "Invalid value '0' for -parallel. It must be at least 1",
+        id="parallel_0",
+    ),
+    pytest.param(
+        {"parallel": -2},
+        "Invalid value '-2' for -parallel. It must be at least 1",
+        id="parallel_below_0",
+    ),
+    pytest.param(
+        {"extra_settings": {"typeIdProperty": "nocolumn"}},
+        "Property Id 'Visitor.nocolumn' is null: the source header has no such column [name, age, city]",
+        id="type_id_property",
+    ),
+]
+
+
+@pytest.mark.parametrize("settings, text", REFUSED_SETTINGS)
+def test_import_documents_refuses_a_setting_the_engine_refuses(
+    temp_db, tmp_path, settings, text
+):
+    csv_path = _people_csv(tmp_path)
+    if REFUSED_BY:
+        with pytest.raises(ArcadeDBError, match="Document import failed") as caught:
+            temp_db.import_documents(csv_path, document_type="Visitor", **settings)
+        # the native wheel refuses a parallel below one itself, before the engine does
+        texts = (
+            [text, "parallel_level must be at least 1"]
+            if "parallel" in settings
+            else [text]
+        )
+        assert any(t in str(caught.value) for t in texts)
+        assert type(caught.value) is ArcadeDBError
+        assert caught.value.code == "unknown"
+        # a refused import writes no type, no property and no index
+        assert not temp_db.schema.exists_type("Visitor")
+    elif "parallel" in settings:
+        # the JVM wheel passes 0 on and the engine fails on the first record; the native wheel refuses it itself, before the engine
+        with pytest.raises(
+            ArcadeDBError,
+            match="no buckets associated|parallel_level must be at least 1",
+        ):
+            temp_db.import_documents(csv_path, document_type="Visitor", **settings)
+    else:
+        result = temp_db.import_documents(csv_path, document_type="Visitor", **settings)
+        assert result.result == "OK"
+        assert _count(temp_db, "Visitor") == 3
+
+
+@pytest.mark.parametrize(
+    "setting, text",
+    [
+        pytest.param(
+            "documentsFileType = 'nonsense'",
+            "File type 'nonsense' is not supported",
+            id="file_type",
+        ),
+        pytest.param(
+            "typeIdProperty = 'nocolumn'",
+            "the source header has no such column",
+            id="type_id_property",
+        ),
+    ],
+)
+def test_sql_import_raises_for_a_refused_file_type_and_type_id_property(
+    temp_db, tmp_path, setting, text
+):
+    url = _uri(_people_csv(tmp_path))
+    statement = (
+        f"IMPORT DATABASE WITH documents = '{url}', documentType = 'Visitor', {setting}"
+    )
+    if REFUSED_BY:
+        with pytest.raises(ArcadeDBError) as caught:
+            temp_db.command("sql", statement)
+        assert text in str(caught.value)
+    else:
+        assert temp_db.command("sql", statement).one().get("result") == "OK"
+        assert _count(temp_db, "Visitor") == 3
+
+
+def test_sql_import_reports_a_parallel_below_one_as_a_row(temp_db, tmp_path):
+    """The statement answers ``parallel`` below one as a ``FAIL`` row, as it does for a value it cannot read (see
+    test_sql_import_reports_an_unusable_setting_as_a_row); the file type and the ``typeIdProperty`` raise instead. Engine 26.12.1 and earlier
+    created the type with no bucket and raised "no buckets associated" on the first record.
+    """
+    url = _uri(_people_csv(tmp_path))
+    statement = f"IMPORT DATABASE WITH documents = '{url}', documentType = 'Visitor', `parallel` = 0"
+    if REFUSED_BY:
+        row = temp_db.command("sql", statement).one()
+        assert row.get("result") == "FAIL"
+        assert "Invalid value '0' for -parallel. It must be at least 1" in row.get(
+            "reason"
+        )
+    else:
+        with pytest.raises(ArcadeDBError, match="no buckets associated"):
+            temp_db.command("sql", statement)
+
+
 # -------------------------------------------------------------------------------------------------- a failed import
 
 
@@ -437,6 +549,9 @@ def test_sql_export_database_and_your_open_transaction(graph_db):
         graph_db.command("sql", "INSERT INTO Note SET text = 'pending'")
         graph_db.command("sql", f"EXPORT DATABASE file://{name}")
         assert graph_db.is_transaction_active() is kept_open
+        if kept_open:
+            # the transaction is still the caller's: the pending row is still there to commit or to roll back
+            assert _count(graph_db, "Note") == 4
     finally:
         if graph_db.is_transaction_active():
             graph_db.rollback()
