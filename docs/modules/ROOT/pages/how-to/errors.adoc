@@ -191,7 +191,7 @@ Each row gives one hint, and a code that has more than one cause has a row for e
 
 | `schema`
 | `SchemaError`
-| `SchemaException`, `ConstraintDropFailedException`, `IndexDropFailedException`
+| `SchemaException`, `ConstraintDropFailedException`, `IndexDropFailedException`, `IndexBuildRefusedException`
 | The schema does not allow this change: read the message, and compare it with the current schema (`SELECT FROM schema:types`).
 
 | `type_mismatch`
