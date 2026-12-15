@@ -221,6 +221,12 @@ def main():
         help="Linux: glibc of the manylinux container the image is built in; the tag is never below it (default 2.28, manylinux_2_28)",
     )
     ap.add_argument("--plat", default="", help="override the computed platform tag")
+    ap.add_argument(
+        "--libarcadedb-src",
+        default="",
+        help="a directory with the LICENSE and NOTICE of the libarcadedb tag compiled into the image (native-combined/build.sh writes it as "
+        "<lib-dir>/libarcadedb-src): the wheel carries both as licenses/libarcadedb-LICENSE and licenses/libarcadedb-NOTICE (#660, check 10)",
+    )
     a = ap.parse_args()
     pin = None
     if a.engine_pin:
@@ -309,6 +315,9 @@ def main():
     ):
         shutil.copy(src, lic / name)
     shutil.copy(REPO / "LICENSE", lic / "Apache-2.0.txt")
+    if a.libarcadedb_src:
+        for n in ("LICENSE", "NOTICE"):
+            shutil.copy(Path(a.libarcadedb_src) / n, lic / f"libarcadedb-{n}")
     shutil.copy(REPO / "LICENSE", stage / "LICENSE")
     for n in ("NOTICE", "THIRD_PARTY_NOTICES.md", "README.md"):
         shutil.copy(HERE / n, stage / n)
