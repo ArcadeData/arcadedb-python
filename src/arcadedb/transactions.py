@@ -18,11 +18,13 @@ class TransactionContext:
         self.database = database
         self.started = False
         self._witness = None
+        self._mark = None
 
     def __enter__(self) -> "TransactionContext":
         # The levels the caller already holds are not ours to roll back: begin() inside a caller's transaction pushes a
         # nested level, so ownership is decided by the stack before the call, not by whether begin() returned (#9970)
         mark, commits = self.database._transaction_marks()
+        self._mark = mark
         try:
             # begin() inside the try: an interrupt landing right after it must still reach the rollback,
             # because an exception out of __enter__ means __exit__ never runs
@@ -51,12 +53,30 @@ class TransactionContext:
             try:
                 self.database.commit()
             except Exception as e:
-                self._refuse_a_rerun(e)
+                # the witness is read while the failed levels are still there, then they are ended
+                try:
+                    self._refuse_a_rerun(e)
+                finally:
+                    self._end_refused_levels()
                 raise
         else:
             self.database.rollback()
             if isinstance(exc_val, Exception):
                 self._refuse_a_rerun(exc_val)
+
+    def _end_refused_levels(self) -> None:
+        """Roll back what a refused commit left of this block's own levels, and no level of the caller.
+
+        An engine from ArcadeData/arcadedb#14902 on keeps the transaction of a refused commit of a NESTED block, for the caller
+        to roll back; before it, the engine dropped that level with its locks. A ``with`` block gives the caller no chance to
+        roll it back, and a rollback left to the caller's next statement would end the enclosing transaction's level instead of
+        this one. So the levels above the depth at ``__enter__`` are ended here, on either engine: on the old one there is
+        none left to end. The commit's own error is the one raised.
+        """
+        try:
+            self.database._end_transactions_opened_since(self._mark)
+        except Exception:  # nosec B110 - the commit's error is the one to raise
+            pass
 
     def _refuse_a_rerun(self, failure: Exception) -> None:
         """Raise ``PartialCommitError`` instead of ``failure`` when it is a conflict and part of the block is committed.
