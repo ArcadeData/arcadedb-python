@@ -222,13 +222,23 @@ def test_import_documents_refuses_a_setting_the_engine_refuses(
     if REFUSED_BY:
         with pytest.raises(ArcadeDBError, match="Document import failed") as caught:
             temp_db.import_documents(csv_path, document_type="Visitor", **settings)
-        assert text in str(caught.value)
+        # the native wheel refuses a parallel below one itself, before the engine does
+        texts = (
+            [text, "parallel_level must be at least 1"]
+            if "parallel" in settings
+            else [text]
+        )
+        assert any(t in str(caught.value) for t in texts)
         assert type(caught.value) is ArcadeDBError
         assert caught.value.code == "unknown"
         # a refused import writes no type, no property and no index
         assert not temp_db.schema.exists_type("Visitor")
     elif "parallel" in settings:
-        with pytest.raises(ArcadeDBError, match="no buckets associated"):
+        # the JVM wheel passes 0 on and the engine fails on the first record; the native wheel refuses it itself, before the engine
+        with pytest.raises(
+            ArcadeDBError,
+            match="no buckets associated|parallel_level must be at least 1",
+        ):
             temp_db.import_documents(csv_path, document_type="Visitor", **settings)
     else:
         result = temp_db.import_documents(csv_path, document_type="Visitor", **settings)
