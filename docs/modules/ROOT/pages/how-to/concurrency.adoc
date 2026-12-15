@@ -311,7 +311,7 @@ By default the engine does not flush its write-ahead log at commit: `arcadedb.tx
 
 The call `db.set_wal_flush(...)`, the group commit and file sync settings, and what a bulk load does with them are on xref:how-to/durability.adoc[Durability settings].
 
-The setting belongs to the database. The same SQL turns it on for `arcadedb` (native) and `arcadedb-jvm`, and the value is stored with the database, so it is still in force after a reopen:
+The setting belongs to the database. On an engine before 27.1.1 a thread that has already committed keeps its old level after `ALTER DATABASE` on an open database, while `db.set_wal_flush(...)` reaches it at once: see the warning on xref:how-to/durability.adoc[Durability settings]. The same SQL turns it on for `arcadedb` (native) and `arcadedb-jvm`, and the value is stored with the database, so it is still in force after a reopen:
 
 [source,python,subs="attributes+"]
 ----

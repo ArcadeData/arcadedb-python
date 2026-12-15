@@ -238,7 +238,7 @@ stored level changed: False
 Invalid WAL flush mode: fsync. Must be one of: ['no', 'yes_nometadata', 'yes_full']
 ----
 
-It applies to the transactions of every thread of that `Database`, also of a thread that never called it, and not to another database in the process. The JVM build has tests that read the flush type of a thread's next transaction from the engine: after the call, a second thread and the calling thread both use the chosen type, a second open database keeps its own, and a reopened database goes back to the configured one. The native build calls the same engine method. Python cannot read the effective flush type there, so the native tests check that the call is accepted, refused or stored as described above, and no more.
+It applies to the transactions of every thread of that `Database`, also of a thread that never called it and of a thread that committed before the call, and not to another database in the process. The JVM build has tests that read the flush type of a thread's next transaction from the engine: after the call, a second thread and the calling thread both use the chosen type, a second open database keeps its own, and a reopened database goes back to the configured one. The native build calls the same engine method. Python cannot read the effective flush type there, so the native tests check that the call is accepted, refused or stored as described above, and no more.
 
 [[engine-settings]]
 == The settings of the engine
@@ -257,11 +257,11 @@ db.command("sql", "ALTER DATABASE `arcadedb.txWalFlush` 0")
 1
 ----
 
-A test reopens a database after `ALTER DATABASE` and reads the level again on both builds. On the JVM build, a thread that starts after the statement commits with the stored level.
+A test reopens a database after `ALTER DATABASE` and reads the level again on both builds. On the JVM build, a thread that starts after the statement commits with the stored level, and from engine 27.1.1 (ArcadeData/arcadedb#15452) a thread that committed before the statement does too.
 
 [WARNING]
 ====
-A database that is open when you run `ALTER DATABASE` `arcadedb.txWalFlush` does not follow the new level in the thread that ran it, and the setting still reads back as the new level. The engine reads the configured level when a thread gets its first transaction context, and a thread that has one keeps it. In `strace` runs of 26.11.1.post4 on both builds, 300 commits after the statement on the open database made 0 or 1 `fdatasync` calls. After closing and opening the database again they made 302 or 304, and with `-Darcadedb.txWalFlush=1` at process start 305. A read-back of `schema:database` is not proof that commits flush.
+On an engine before 27.1.1 (26.12.1 and earlier), a database that is open when you run `ALTER DATABASE` `arcadedb.txWalFlush` does not follow the new level in a thread that has already committed, the one that ran it included, and the setting still reads back as the new level. The engine reads the configured level when a thread gets its first transaction context, and a thread that has one keeps it. In `strace` runs of 26.11.1.post4 on both builds, 300 commits after the statement on the open database made 0 or 1 `fdatasync` calls. After closing and opening the database again they made 302 or 304, and with `-Darcadedb.txWalFlush=1` at process start 305. A read-back of `schema:database` is not proof that commits flush.
 
 Close the database and open it again after the statement, set the system property at process start, or call `set_wal_flush` on the open database (300 `fdatasync` calls in the same run). The page xref:how-to/key-value.adoc#flush-check[Key-value storage with SQL] shows the `strace` check.
 ====
