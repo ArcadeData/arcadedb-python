@@ -463,41 +463,46 @@ class VectorIndex:
             allowed_rids_set.add(self._database.to_java_rid(rid_value))
         return allowed_rids_set
 
-    def _lookup_ranked_record(self, rid):
-        """The record at a ranked RID, or None when it was deleted since the ranking (the engine raises RecordNotFoundException)."""
+    def _lookup_ranked_record(self, pair):
+        """The record of a ranked ``(RID, score)`` pair, or None when it was deleted since the ranking (the engine raises
+        RecordNotFoundException) or is not the record the search ranked: a delete freed the RID and an insert took it
+        (ArcadeData/arcadedb#15392, ``LSMVectorIndex.followRankedRecord``, asked after the read; an engine without it keeps the record).
+        """
         try:
-            return self._database._lookup_by_java_rid(rid)
+            record = self._database._lookup_by_java_rid(pair.getFirst())
         except Exception as e:
             if _is_record_not_found(e):
                 return None
             raise
+        follow = getattr(
+            jpype.JClass("com.arcadedb.index.vector.LSMVectorIndex"),
+            "followRankedRecord",
+            None,
+        )
+        if follow is not None and follow(pair) is None:
+            return None
+        return record
 
     def _wrap_pair_results(self, pairs):
-        """``[(record, score)]`` for ``(RID, score)`` pairs; a hit whose record is gone is dropped (see ``find_nearest``)."""
+        """``[(record, score)]`` for ``(RID, score)`` pairs; a hit whose record is gone or is not the ranked one is dropped (see ``find_nearest``)."""
         from .core import _wrap_java_record
         from .graph import _graph_calls
 
         calls = _graph_calls()
         if calls is not None:
-            # every hit's record and score in one crossing instead of
-            # getFirst, getSecond, and the record lookup each
-            try:
-                hits = calls.hits(self._database._java_db, pairs)
-            except Exception as e:
-                if not _is_record_not_found(e):
-                    raise
-                hits = None  # a hit was deleted since the ranking: walk the pairs one by one and drop it
-            if hits is not None:
-                records, scores = hits[0], hits[1]
-                return [
-                    (_wrap_java_record(record, self._database), float(scores[i]))
-                    for i, record in enumerate(records)
-                    if record is not None
-                ]
+            # every hit's record and score in one crossing instead of getFirst, getSecond, and the record lookup each;
+            # the bridge drops (answers a null record for) a hit deleted or replaced since the ranking
+            hits = calls.hits(self._database._java_db, pairs)
+            records, scores = hits[0], hits[1]
+            return [
+                (_wrap_java_record(record, self._database), float(scores[i]))
+                for i, record in enumerate(records)
+                if record is not None
+            ]
 
         wrapped_results = []
         for pair in pairs:
-            record = self._lookup_ranked_record(pair.getFirst())
+            record = self._lookup_ranked_record(pair)
             if record is not None:
                 wrapped_results.append((record, float(pair.getSecond())))
 
@@ -652,11 +657,13 @@ class VectorIndex:
         replaced: a result never pairs a distance with a record the search did not
         rank, so the list can hold fewer than ``k`` hits. The native build gets
         that from the engine (ArcadeData/arcadedb 9752381e9, in engines after
-        26.12.1). The JVM build cannot tell a replaced record: the index answers
-        ``(RID, score)`` and nothing else, so when a delete frees the RID of a
-        ranked record and an insert takes it between the ranking and the load of
-        that hit, the hit is the new record with the old record's score. A
-        deleted record that nobody replaced is dropped.
+        26.12.1). The JVM build asks the engine after each record load whether
+        the record is the one ranked (``LSMVectorIndex.followRankedRecord``,
+        ArcadeData/arcadedb#15431, in engines after 26.12.1); on an engine
+        without it, a delete that frees the RID of a ranked record and an insert
+        that takes it between the ranking and the load of that hit leaves the
+        new record with the old record's score. A deleted record that nobody
+        replaced is dropped.
 
         On the native build with ``include_vector=False`` the drop happens at the
         search. A record that is deleted, or replaced by one that takes its RID,

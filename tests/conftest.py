@@ -30,8 +30,9 @@ def _release(version):
 
 import arcadedb  # noqa: E402  (the build under test decides which tests apply)
 
-# A build whose engine is 26.12.1 or lower has an engine without ArcadeData/arcadedb 9752381e9 (PR 14887), which the race test of #637 needs (a ranked
-# record that was deleted and whose RID was taken answers no record). The file is left out of collection until a later engine: a skip
+# A build whose engine is 26.12.1 or lower has an engine without ArcadeData/arcadedb 9752381e9 (PR 14887, the native build's SQL row) and PR 15431
+# (`LSMVectorIndex.followRankedRecord`, which the JVM build asks after each record read, #671), which the race test of #637 needs (a ranked
+# record that was deleted and whose RID was taken answers no record). Both are in 27.1.1-SNAPSHOT from 2026-12-12 (the dev engine pin). The file is left out of collection until a later engine: a skip
 # would fail the parity gate, which accepts none. A 26.12.1.devN snapshot is left out too; drop the row when the engine moves on.
 # The engine, not the package: a native wheel's own version (27.1.1.dev0) says nothing about its engine (26.12.1 on a pull request, 27.1.1-SNAPSHOT
 # in the engine-snapshot run); ENGINE_VERSION is the native build's, and the JVM wheel takes its version from the engine jar.

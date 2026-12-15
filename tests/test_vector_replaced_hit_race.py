@@ -2,10 +2,12 @@
 
 A delete frees the RID of a ranked record and an insert takes it before the hit is read. The engine answered the new record's
 properties next to the old record's distance. ArcadeData/arcadedb 9752381e9 (PR 14887) answers no record for that row, and the
-wrappers drop it. The engine ranks and reads in one call, so the window cannot be opened from Python in a fixed order: a writer
-thread deletes and inserts without pause while the main thread searches, and every hit read must hold the distance of its own vector.
+native wrapper drops it. On the JVM build the index answers ``(RID, score)`` and the bridge reads the record afterwards: ArcadeData/arcadedb
+PR 15431 (``LSMVectorIndex.followRankedRecord``, asked after the read, #671) tells a replaced record, and the bridge drops it. The engine
+ranks and reads in one call, so the window cannot be opened from Python in a fixed order: a writer thread deletes and inserts without
+pause while the main thread searches, and every hit read must hold the distance of its own vector.
 
-Left out of collection (tests/conftest.py) until the engine of the build has that commit: 26.12.1 does not. The drop logic itself runs on every engine, without the
+Left out of collection (tests/conftest.py) until the engine of the build has those commits: 26.12.1 does not. The drop logic itself runs on every engine, without the
 race: ``test_native_vector_hit_dropped.py`` (fake engine rows) and ``test_vector_hit_dropped_jvm.py`` (a deleted record).
 """
 
