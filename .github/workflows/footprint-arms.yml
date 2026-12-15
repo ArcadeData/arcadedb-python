@@ -209,6 +209,8 @@ jobs:
           mkdir -p "$T/out"
           cp "$T"/wheel/dist/*.whl "$T/out/"
           (cd "$T/out" && sha256sum ./*.whl)
+          mkdir -p "$GITHUB_WORKSPACE/arm-out"
+          cp "$T"/out/*.whl "$GITHUB_WORKSPACE/arm-out/"
 
       - name: Smoke, in the manylinux_2_28 container
         run: |
@@ -223,18 +225,19 @@ jobs:
         env:
           ARM: ${{ matrix.arm }}
         run: |
-          mkdir -p "$T/record"
+          mkdir -p "$T/record" "$GITHUB_WORKSPACE/arm-record"
           cp "$T/lib/build.log" "$T/lib/build.done" "$T/lib/sha256.txt" "$T/lib/used_classes.txt" "$T/record/" || true
           {
             echo "## native arm $ARM"
             grep -a -E "Finished generating|for code area|for image heap" "$T/lib/build.log" || true
             grep -a -A12 "Top 10 origins of code area" "$T/lib/build.log" | sed -n 1,13p || true
           } | tee -a "$GITHUB_STEP_SUMMARY"
+          cp "$T"/record/* "$GITHUB_WORKSPACE/arm-record/" || true
 
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: arm-${{ matrix.arm }}
-          path: ${{ github.workspace }}/../t/out/*.whl
+          path: ${{ github.workspace }}/arm-out/*.whl
           if-no-files-found: error
           retention-days: 30
 
@@ -242,6 +245,6 @@ jobs:
         if: ${{ always() }}
         with:
           name: native-record-${{ matrix.arm }}
-          path: ${{ github.workspace }}/../t/record/
+          path: ${{ github.workspace }}/arm-record/
           if-no-files-found: ignore
           retention-days: 30
