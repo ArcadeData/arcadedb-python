@@ -343,6 +343,8 @@ still active: True
 outer kept: False inner kept: True
 ----
 
+A commit of a nested transaction can be refused before it starts, for example after a statement that could not be undone (the journal limit above). From engine 27.1.1 on, that nested transaction stays begun, for you to roll back: `db.is_transaction_active()` is still true, the depth is unchanged, and the next `rollback()` ends that nested level only, so the outer transaction is still yours. Older engines dropped the nested level at once, and the next `rollback()` ended the outer transaction instead. A `with db.transaction():` block that is refused at its commit rolls back its own level before the error reaches you, on every engine, so the code around it sees the same stack either way.
+
 Nested `with db.transaction():` blocks behave the same way, one transaction for each block. An exception in the inner block rolls back the inner one, and if you catch it inside the outer block, the outer transaction goes on. Because the nested transaction commits on its own, it is not a way to make one part of the work undoable: use one transaction for work that has to succeed or fail together.
 
 == run_in_transaction

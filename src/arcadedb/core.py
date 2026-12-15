@@ -32,7 +32,12 @@ from .callbacks import (
     raise_pending_interrupt,
     register_event,
 )
-from .exceptions import ArcadeDBError, _partial_commit_error, _retry_verdict
+from .exceptions import (
+    ArcadeDBError,
+    _duplicated_key_of,
+    _partial_commit_error,
+    _retry_verdict,
+)
 from .graph import Document, Edge, Vertex
 from .graph_batch import GraphBatch
 from .importer import ImportResult
@@ -722,9 +727,10 @@ class Database:
         anywhere in the error's cause chain - the transaction is rolled back
         and ``fn`` is re-executed, with linear backoff, or after the wait the
         refusing side asked for when that is longer. A
-        ``DuplicatedKeyException`` is retried once, as the engine does: a
-        genuine duplicate fails the same way every time, and one retry covers
-        the duplicate raised by racing a concurrent commit. A block that
+        ``DuplicatedKeyException`` is retried once per key (index and key), as the
+        engine does: a genuine duplicate fails the same way every time, one
+        retry covers the duplicate raised by racing a concurrent commit, and a
+        block that upserts several keys meets one raced key per attempt. A block that
         already made part of its work durable (a statement with a ``BATCH``
         boundary, or ``commit()`` and ``begin()`` inside ``fn``) is never
         re-run, because a replay would apply that part twice: a conflict is
@@ -748,7 +754,7 @@ class Database:
         """
         import time as _time
 
-        duplicated_key_retried = False
+        duplicated_keys_retried = set()
         for attempt in range(retries + 1):
             # What this call owns is decided by the transaction stack as it was
             # before begin(), not by whether begin() returned (#9970): inside a
@@ -805,9 +811,12 @@ class Database:
                 if kind is None:
                     raise
                 if kind == "duplicated_key":
-                    if duplicated_key_retried:
+                    # once per key, as the engine does (ArcadeData/arcadedb#14189): a block that upserts several keys
+                    # meets one raced key per attempt. A duplicate whose key cannot be read is one key: once per call.
+                    key = _duplicated_key_of(e)
+                    if key in duplicated_keys_retried:
                         raise
-                    duplicated_key_retried = True
+                    duplicated_keys_retried.add(key)
                 # a duplicated key after a commit is raised as it is, as the engine
                 # does: nobody is told to retry it, and it is not replayed here
                 if self._partially_committed(tx_at_start, commits_at_start):

@@ -230,7 +230,7 @@ The causes without a subclass (`database_read_only`, `query_not_idempotent`, `mi
 
 == Which error to retry
 
-`ConflictError` is the one that a retry can fix: another transaction changed the same data first, or the server or its cluster could not take the transaction (the hint says which, and a WAL version gap needs a look at the server log first). Run the whole transaction again, or let `db.run_in_transaction(fn)` do it, as described on xref:how-to/transactions.adoc[Transactions] and xref:how-to/concurrency.adoc[Concurrency, processes and crashes]. A `DuplicateKeyError` is not a conflict: the same statement fails again until the value changes. A `PartialCommitError` is a conflict that a retry must not repeat.
+`ConflictError` is the one that a retry can fix: another transaction changed the same data first, or the server or its cluster could not take the transaction (the hint says which, and a WAL version gap needs a look at the server log first). Run the whole transaction again, or let `db.run_in_transaction(fn)` do it, as described on xref:how-to/transactions.adoc[Transactions] and xref:how-to/concurrency.adoc[Concurrency, processes and crashes]. A `DuplicateKeyError` is not a conflict: the same statement fails again until the value changes. `run_in_transaction` gives each duplicated key one more attempt, as the engine does: a commit that raced the block and took the key may have made it a plain update on the next attempt. A duplicate of the same index and key a second time is genuine and is raised. A block that upserts several keys, each raced once, is carried through. A `PartialCommitError` is a conflict that a retry must not repeat.
 
 [[partial-commit]]
 == A block that already committed part of its work

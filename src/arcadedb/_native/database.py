@@ -16,7 +16,7 @@ from .. import _columnar
 from .._open_or_create import open_or_create
 from .._params import refuse_surplus_positionals
 from .._paths import absolute_path
-from ..exceptions import ArcadeDBError, _partial_commit_error
+from ..exceptions import ArcadeDBError, _duplicated_key_of, _partial_commit_error
 from ..transactions import TransactionContext
 from ..type_conversion import bulk_row_ok, json_bulk_dumps_tagged
 from . import interrupts, lib, needs_jvm
@@ -1359,7 +1359,7 @@ class NativeDatabase:
         witness) and commit; inside a caller's transaction, one more for the witness. The mark must stay before begin: a mark
         read after it would count the level begin pushed as the caller's.
         """
-        duplicated_key_retried = False
+        duplicated_keys_retried = set()
         for attempt in range(retries + 1):
             mark = self._transaction_stack_mark()
             witness = None
@@ -1390,9 +1390,11 @@ class NativeDatabase:
                 if kind is None:
                     raise
                 if kind == "duplicated_key":
-                    if duplicated_key_retried:
+                    # once per key, as the engine does (ArcadeData/arcadedb#14189); an unreadable key counts as one key
+                    key = _duplicated_key_of(e)
+                    if key in duplicated_keys_retried:
                         raise
-                    duplicated_key_retried = True
+                    duplicated_keys_retried.add(key)
                     # a duplicated key after a commit is raised as it is, as the engine does, and not replayed
                     if witness is not None and self._partially_committed(
                         witness, state

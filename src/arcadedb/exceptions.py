@@ -124,6 +124,19 @@ def _retry_verdict(exc):
     return None, 0
 
 
+def _duplicated_key_of(exc):
+    """The index and key a ``DuplicatedKeyException`` in ``exc`` names, as text, or None when no such exception is in its chain.
+
+    The engine retries a duplicated key once per index and key (ArcadeData/arcadedb#14189), so a retry loop needs the identity of
+    the key, not only the fact that a key was duplicated. The record that holds the key (the tail of the message) is left out: the
+    engine's own identity is the index and the keys. The chain is the Java one of both builds (``_java_chain_of``).
+    """
+    for name, message in _java_chain_of(exc):
+        if name.endswith(".DuplicatedKeyException"):
+            return re.sub(r" already assigned to record \S*$", "", message or "")
+    return None
+
+
 def _java_chain_of(exc):
     """``((Java class name, message or None), ...)`` of the Java exceptions behind ``exc``, outermost first.
 
