@@ -15,10 +15,12 @@ package com.arcadedb.python;
 import com.arcadedb.database.Database;
 import com.arcadedb.database.Identifiable;
 import com.arcadedb.database.RID;
+import com.arcadedb.exception.RecordNotFoundException;
 import com.arcadedb.graph.Edge;
 import com.arcadedb.graph.Vertex;
 import com.arcadedb.utility.Pair;
 
+import java.lang.reflect.Method;
 import java.util.ArrayList;
 import java.util.HashSet;
 import java.util.List;
@@ -85,16 +87,52 @@ public final class GraphCalls {
   }
 
   /**
+   * {@code LSMVectorIndex.followRankedRecord(Pair)} of an engine with ArcadeData/arcadedb PR 15431, or null on an engine
+   * without it (26.12.1 and earlier). Looked up by reflection so the bridge loads on both.
+   */
+  private static final Method FOLLOW_RANKED_RECORD = followRankedRecordMethod();
+
+  private static Method followRankedRecordMethod() {
+    try {
+      return Class.forName("com.arcadedb.index.vector.LSMVectorIndex").getMethod("followRankedRecord", Pair.class);
+    } catch (final ReflectiveOperationException | LinkageError e) {
+      return null;
+    }
+  }
+
+  /**
+   * Whether the record just read at the RID of {@code pair} is the one the search ranked, asked AFTER the read: the answer of
+   * {@code LSMVectorIndex.followRankedRecord} is null when a delete freed the RID and another record took it, which the pair
+   * alone ({@code (RID, score)}) cannot tell. True on an engine without the method.
+   */
+  private static boolean stillTheRankedRecord(final Pair<?, ?> pair) {
+    if (FOLLOW_RANKED_RECORD == null)
+      return true;
+    try {
+      return FOLLOW_RANKED_RECORD.invoke(null, pair) != null;
+    } catch (final ReflectiveOperationException e) {
+      throw new IllegalStateException(e);
+    }
+  }
+
+  /**
    * The records and scores of vector search hits: for each {@code Pair<RID, Float>}, {@code db.lookupByRID(rid, true)}
    * and the score as a double. Returns {@code {Object[] records, double[] scores}}; a record is null where the engine
-   * returned null, so the caller can name that hit.
+   * returned null, where the record was deleted since the ranking, or where the record read is not the one the search ranked (a delete freed its RID and an insert took
+   * it, ArcadeData/arcadedb#15392), so the caller can name that hit.
    */
   public static Object[] hits(final Database db, final Iterable<?> pairs) {
     final List<Object> records = new ArrayList<>();
     final List<Double> scores = new ArrayList<>();
     for (final Object item : pairs) {
       final Pair<?, ?> pair = (Pair<?, ?>) item;
-      records.add(db.lookupByRID((RID) pair.getFirst(), true));
+      Object record;
+      try {
+        record = db.lookupByRID((RID) pair.getFirst(), true);
+      } catch (final RecordNotFoundException e) {
+        record = null; // deleted since the ranking: this hit only, the others keep their records
+      }
+      records.add(record != null && stillTheRankedRecord(pair) ? record : null);
       scores.add(((Number) pair.getSecond()).doubleValue());
     }
     final double[] s = new double[scores.size()];
