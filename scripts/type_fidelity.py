@@ -178,6 +178,8 @@ def describe(value) -> str:
             kinds = sorted({type(v).__name__ for v in value})
             return f"{type(value).__name__}[{'|'.join(kinds)}]({len(value)}):{_digest(value)}"
         return f"{type(value).__name__}({', '.join(describe(v) for v in value)})"
+    if isinstance(value, dict):
+        return f"dict({', '.join(f'{k}: {describe(v)}' for k, v in value.items())})"
     if isinstance(value, datetime.datetime):
         return f"datetime:{value.isoformat()}"
     if isinstance(value, datetime.date):
@@ -325,6 +327,98 @@ def read_matrix(db, name="Fid") -> dict:
     return out
 
 
+# The engine range of ArcadeData/arcadedb-python#655 changed what four writes and conversions give back. `engine_cells(db)` runs each on
+# the open database and describes what Python reads; tests/fixtures/type_fidelity_expected.json holds, for each cell, the description of an
+# engine up to 26.12.1 (`before`) and of the engine after it (`now`). Both wheels give the same description for the same engine.
+ENGINE_CELLS = (
+    "list_map_datetime_second",  # arcadedb PR 15005
+    "list_map_datetime",
+    "list_map_datetime_micros",
+    "update_list_element",  # PR 14990
+    "update_map_value",
+    "convert_date",  # PR 14890
+    "binary_in_map_list",  # PR 14787
+    "binary_in_map_bytes",
+)
+
+
+def _described(fn):
+    try:
+        return fn()
+    except Exception as exc:  # noqa: BLE001 - an exception is the description
+        return f"raises {type(exc).__name__}"
+
+
+def engine_cells(db) -> dict:
+    """`{cell: description}` of the four engine conversions of ENGINE_CELLS; a failing statement is described by its error class."""
+    out = {}
+    stamp = datetime.datetime(2026, 1, 2, 3, 4, 5, 678901)
+    for kind in ("DATETIME_SECOND", "DATETIME", "DATETIME_MICROS"):
+        name = "EL" + kind.replace("_", "")
+        db.command("sql", f"CREATE DOCUMENT TYPE {name}")
+        db.command("sql", f"CREATE PROPERTY {name}.l LIST OF {kind}")
+        db.command("sql", f"CREATE PROPERTY {name}.m MAP OF {kind}")
+        with db.transaction():
+            db.command(
+                "sql", f"INSERT INTO {name} SET l = ?, m = ?", [stamp], {"k": stamp}
+            )  # nosec B608
+        row = db.query("sql", f"SELECT l, m FROM {name}").to_list()[0]  # nosec B608
+        out[f"list_map_{kind.lower()}"] = (
+            f"list {describe(row['l'])} map {describe(row['m'])}"
+        )
+
+    db.command("sql", "CREATE DOCUMENT TYPE ELUpdate")
+    db.command("sql", "CREATE PROPERTY ELUpdate.l LIST OF INTEGER")
+    db.command("sql", "CREATE PROPERTY ELUpdate.m MAP OF INTEGER")
+    with db.transaction():
+        db.command("sql", "INSERT INTO ELUpdate SET l = [1, 2], m = {'a': 1}")
+
+    def update(statement, column):
+        def run():
+            with db.transaction():
+                db.command("sql", statement)
+            return describe(
+                db.query("sql", "SELECT l, m FROM ELUpdate").to_list()[0][column]
+            )
+
+        return _described(run)
+
+    out["update_list_element"] = update("UPDATE ELUpdate SET l[0] = '7'", "l")
+    out["update_map_value"] = update("UPDATE ELUpdate SET m.a = '8'", "m")
+
+    db.command("sql", "CREATE DOCUMENT TYPE ELDate")
+    db.command("sql", "CREATE PROPERTY ELDate.d DATE")
+    with db.transaction():
+        db.command("sql", "INSERT INTO ELDate SET d = 1767312000000")
+    out["convert_date"] = _described(
+        lambda: describe(
+            db.query("sql", "SELECT d.convert('date') AS c FROM ELDate").to_list()[0][
+                "c"
+            ]
+        )
+    )
+
+    db.command("sql", "CREATE DOCUMENT TYPE ELBinary")
+    db.command("sql", "CREATE PROPERTY ELBinary.k INTEGER")
+    db.command("sql", "CREATE PROPERTY ELBinary.b BINARY")
+    for key, value in (("list", [97, 98, 99]), ("bytes", b"abc")):
+
+        def write(key=key, value=value):
+            with db.transaction():
+                db.command(
+                    "sql",
+                    "INSERT INTO ELBinary CONTENT :c",
+                    {"c": {"k": len(key), "b": value}},
+                )
+            rows = db.query(
+                "sql", "SELECT b FROM ELBinary WHERE k = ?", len(key)
+            ).to_list()
+            return describe(rows[0]["b"])
+
+        out[f"binary_in_map_{key}"] = _described(write)
+    return out
+
+
 def main(argv: list[str]) -> int:
     import tempfile
 
@@ -347,6 +441,7 @@ def main(argv: list[str]) -> int:
                         c: f"raises {type(exc).__name__}: {str(exc)[:80]}"
                         for c in COLUMNS
                     }
+            engine = engine_cells(db)
         finally:
             db.close()
     json.dump(
@@ -354,6 +449,7 @@ def main(argv: list[str]) -> int:
             "backend": arcadedb.__backend__,
             "read": {f"{p}|{c}": v for (p, c), v in matrix.items()},
             "write": writes,
+            "engine": engine,
         },
         sys.stdout,
         indent=1,
