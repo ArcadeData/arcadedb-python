@@ -18,6 +18,7 @@ import com.arcadedb.engine.timeseries.ColumnDefinition;
 import com.arcadedb.engine.timeseries.TimeSeriesBatch;
 import com.arcadedb.schema.LocalTimeSeriesType;
 
+import java.util.ArrayList;
 import java.util.List;
 
 public final class TimeSeriesBatcher {
@@ -32,10 +33,24 @@ public final class TimeSeriesBatcher {
   public static TimeSeriesBatch newBatch(final Database db, final String typeName, final long[] timestamps) {
     final LocalTimeSeriesType type = (LocalTimeSeriesType) db.getSchema().getType(typeName);
     final List<ColumnDefinition> columns = type.getTsColumns();
-    final TimeSeriesBatch batch = new TimeSeriesBatch(columns, timestamps.length);
+    final TimeSeriesBatch batch = new TimeSeriesBatch(columns, timestamps.length, db);
     for (final long ts : timestamps)
       batch.addRow(ts);
     return batch;
+  }
+
+  /**
+   * The declared type names of the tag and field columns, in the order of the column indexes of the setters below. The
+   * primitive setters store a number as is, so Python uses them only for the types they match (DOUBLE, LONG) and sends
+   * every other column through setObjectColumn, which checks the range and converts text the way the engine does.
+   */
+  public static String[] columnTypes(final Database db, final String typeName) {
+    final LocalTimeSeriesType type = (LocalTimeSeriesType) db.getSchema().getType(typeName);
+    final List<String> names = new ArrayList<>();
+    for (final ColumnDefinition column : type.getTsColumns())
+      if (column.getRole() != ColumnDefinition.ColumnRole.TIMESTAMP)
+        names.add(column.getDataType().name());
+    return names.toArray(new String[0]);
   }
 
   public static void setDoubleColumn(final TimeSeriesBatch batch, final int columnIndex, final double[] values) {

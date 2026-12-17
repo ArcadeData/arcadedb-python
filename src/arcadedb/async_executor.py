@@ -734,9 +734,37 @@ class AsyncExecutor:
                 )
 
         batch = batcher.newBatch(self._owner._java_db, type_name, timestamps_java)
+        # the primitive setters store a number as is: a BYTE, SHORT or INTEGER column would wrap a number out of range
+        # and a LONG column refuses text, so only the matching types take them (#693)
+        declared = [
+            str(name) for name in batcher.columnTypes(self._owner._java_db, type_name)
+        ]
 
         for index, values in enumerate(column_values):
-            if (
+            kind = declared[index] if index < len(declared) else None
+            if kind not in (None, "DOUBLE", "LONG", "STRING"):
+                batcher.setObjectColumn(
+                    batch,
+                    index,
+                    jpype.JArray(jpype.JObject)(
+                        [
+                            convert_python_to_java(v)
+                            for v in (
+                                # a numpy bool array is a 0/1 numeric column, as on the other branches
+                                values.astype("int64").tolist()
+                                if _np is not None
+                                and isinstance(values, _np.ndarray)
+                                and values.dtype.kind == "b"
+                                else (
+                                    values.tolist()
+                                    if hasattr(values, "tolist")
+                                    else values
+                                )
+                            )
+                        ]
+                    ),
+                )
+            elif (
                 _np is not None
                 and isinstance(values, _np.ndarray)
                 and values.dtype.kind == "f"
@@ -764,10 +792,17 @@ class AsyncExecutor:
                         _np.ascontiguousarray(values, dtype=_np.int64)
                     ),
                 )
-            elif (blob := _string_column(values)) is not None:
+            elif (
+                kind in (None, "STRING")
+                and (blob := _string_column(values)) is not None
+            ):
                 # a column of str and None: one UTF-8 blob plus int32 offsets across the boundary (#324)
                 batcher.setStringColumn(batch, index, blob)
-            elif len(values) > 0 and all(isinstance(v, str) for v in values):
+            elif (
+                kind in (None, "STRING")
+                and len(values) > 0
+                and all(isinstance(v, str) for v in values)
+            ):
                 batcher.setStringColumn(
                     batch, index, jpype.JArray(jpype.JString)(list(values))
                 )
