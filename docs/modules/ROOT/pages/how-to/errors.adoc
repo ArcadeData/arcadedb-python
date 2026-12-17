@@ -146,7 +146,7 @@ Each row gives one hint, and a code that has more than one cause has a row for e
 
 | `syntax_error`
 | `QuerySyntaxError`
-| `CommandSemanticException`, `NonBooleanPatternExpressionException`
+| `CommandSemanticException`, `NonBooleanPatternExpressionException`, `InvalidParameterUseException`
 | The statement parses but breaks a rule of the query language (an undefined variable, or a pattern where only a true or false value fits, for example): change what the message names.
 
 | `syntax_error`

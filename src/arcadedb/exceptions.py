@@ -502,6 +502,7 @@ _RULES = (
         java=(
             _E + "CommandSemanticException",
             _CYPHER + "NonBooleanPatternExpressionException",
+            _CYPHER + "InvalidParameterUseException",
         ),
     ),
     _Rule(
