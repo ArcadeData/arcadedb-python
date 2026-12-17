@@ -750,7 +750,16 @@ class AsyncExecutor:
                         [
                             convert_python_to_java(v)
                             for v in (
-                                values.tolist() if hasattr(values, "tolist") else values
+                                # a numpy bool array is a 0/1 numeric column, as on the other branches
+                                values.astype("int64").tolist()
+                                if _np is not None
+                                and isinstance(values, _np.ndarray)
+                                and values.dtype.kind == "b"
+                                else (
+                                    values.tolist()
+                                    if hasattr(values, "tolist")
+                                    else values
+                                )
                             )
                         ]
                     ),

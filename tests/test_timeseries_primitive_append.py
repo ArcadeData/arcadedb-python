@@ -62,6 +62,8 @@ def test_a_value_in_range_still_crosses(temp_db, primitive):
         ("BYTE", [1, -128, 127], [1, -128, 127]),
         ("LONG", [1, 2**40], [1, 2**40]),
         ("DOUBLE", [1.5, 2.5], [1.5, 2.5]),
+        ("INTEGER", np.array([True, False]), [1, 0]),
+        ("SHORT", np.array([True, False]), [1, 0]),
     ):
         name = f"Ok{ftype}{int(primitive)}"
         _create(temp_db, name, ftype)
