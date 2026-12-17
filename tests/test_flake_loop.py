@@ -40,7 +40,7 @@ def _leg(tmp_path, name, iterations):
     )
 
 
-def _it(i, passed=54, failed=0, race=None, no_result=False):
+def _it(i, passed=54, failed=0, no_result=False):
     if no_result:
         return {"iteration": i, "harness_exit": 1, "no_result": "boom"}
     return {
@@ -54,7 +54,6 @@ def _it(i, passed=54, failed=0, race=None, no_result=False):
             "crash": 0,
         },
         "failing": ["a.py [FAILED] t"] if failed else [],
-        "race_events": [{"file": "a.py", "test": "t", "reruns": "1"}] if race else [],
         "wheel_version": "26.12.1.dev0",
     }
 
@@ -63,7 +62,7 @@ def test_the_total_row_is_read(tmp_path):
     tsv = tmp_path / "p.tsv"
     tsv.write_text(
         "file\tpassed\n"
-        "TOTAL\t54\t1\t0\t0\t0\t0\ttimeouts=0 flaky_crash=0 crash=2 flaky_race=1\t\t\n",
+        "TOTAL\t54\t1\t0\t0\t0\t0\ttimeouts=0 flaky_crash=0 crash=2\t\t\n",
         encoding="utf-8",
     )
     assert fl.read_total(str(tsv)) == {
@@ -76,7 +75,6 @@ def test_the_total_row_is_read(tmp_path):
         "timeouts": 0,
         "flaky_crash": 0,
         "crash": 2,
-        "flaky_race": 1,
     }
 
 
@@ -87,16 +85,6 @@ def test_a_clean_loop_adds_up_and_exits_zero(tmp_path, capsys):
     out = capsys.readouterr().out
     assert "| iterations | 4 |" in out
     assert "Misses of the property under test: 0 in 4 iterations" in out
-
-
-def test_a_race_that_a_rerun_hid_is_a_miss_but_not_a_failure(tmp_path, capsys):
-    _leg(tmp_path, "1", [_it(1, race=True), _it(2)])
-    assert fl.main(["merge", str(tmp_path)]) == 0
-    out = capsys.readouterr().out
-    assert (
-        "Misses of the property under test: 1 in 2 iterations (1 hidden by the rerun, 0 not)"
-        in out
-    )
 
 
 def test_a_failed_test_or_a_missing_result_exits_one(tmp_path, capsys):
@@ -111,7 +99,7 @@ def test_a_failing_test_is_listed_even_without_a_status(tmp_path):
         "file\tpassed\tfailed\terror\tnotyet\tna_jvm\tskipped\tstatus\tfailing_tests\tattempts\texit\n"
         "test_a.py\t5\t1\t0\t0\t0\t0\t\ttest_x\t1\t1\n"
         "test_b.py\t6\t0\t0\t0\t0\t0\t\t\t1\t0\n"
-        "TOTAL\t11\t1\t0\t0\t0\t0\ttimeouts=0 flaky_crash=0 crash=0 flaky_race=0\t\t\t\n",
+        "TOTAL\t11\t1\t0\t0\t0\t0\ttimeouts=0 flaky_crash=0 crash=0\t\t\t\n",
         encoding="utf-8",
     )
     assert fl.read_failing(str(tsv)) == ["test_a.py [] test_x"]
