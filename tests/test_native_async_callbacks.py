@@ -239,3 +239,31 @@ def test_calls_queued_while_another_thread_waits_keep_their_callbacks(graph_db):
     assert not errors
     assert len(ran) == producers * per_producer
     assert _size() == baseline
+
+
+def test_an_async_query_result_over_4_mib_of_json_keeps_every_row(temp_db):
+    """The one-shot reply of an async query has no cursor to continue from, so every row must arrive (it once stopped after 4 MiB)."""
+    temp_db.command("sql", "CREATE DOCUMENT TYPE Wide")
+    rows, width = (
+        150,
+        40_000,
+    )  # about 6 MB of JSON, over the 4 MiB budget of a streamed batch
+    payload = "x" * width
+    with temp_db.transaction():
+        for i in range(rows):
+            doc = temp_db.new_document("Wide")
+            doc.set("n", i)
+            doc.set("s", payload)
+            doc.save()
+    seen, errors = [], []
+    executor = temp_db.async_executor()
+    executor.query(
+        "sql",
+        "SELECT n, s FROM Wide",
+        lambda row: seen.append(row.get("n")),
+        error_callback=errors.append,
+    )
+    executor.wait_completion()
+    executor.close()
+    assert errors == []
+    assert sorted(seen) == list(range(rows))

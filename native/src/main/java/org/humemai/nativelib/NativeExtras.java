@@ -824,7 +824,9 @@ public final class NativeExtras {
 
   private static String replyRows(final ResultSet rs) {
     final StringBuilder sb = new StringBuilder("{\"ok\":true,\"rs\":0,");
-    NativeCodec.appendBatch(sb, rs, Integer.MAX_VALUE);
+    // One-shot reply: the callback has no cursor to read on from, so the text budget of a streamed batch (4 MiB) must not apply. A read
+    // error after some rows is part of the reply ("rerr"), and drained is then true.
+    NativeCodec.appendBatch(sb, rs, Integer.MAX_VALUE, Integer.MAX_VALUE);
     return sb.append('}').toString();
   }
 
