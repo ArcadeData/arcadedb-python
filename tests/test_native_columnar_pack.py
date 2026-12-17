@@ -571,3 +571,15 @@ def test_the_date_kind_keeps_its_letter():
 
     _, cols = _pack_lists({"d": [datetime.date(2026, 1, 2)]})
     assert cols["d"].kind == "D"
+
+
+def test_a_none_inside_a_float_vector_is_not_packed_as_nan():
+    """numpy reads None as NaN, so ``[1.0, None]`` became ``[1.0, NaN]`` on the columnar path only; the row path and the JVM build refuse
+    it as a type mismatch (#693). The column is left to the row path. A genuine NaN still packs.
+    """
+    declared = columnar.Declared(known={"v": "ARRAY_OF_FLOATS"})
+    rows = [[1.0, None], [2.0, 3.0]]
+    got = columnar.pack({"v": rows}, declared)
+    assert got is None or all(c.kind != "f" for c in got[1])
+    nan = columnar.pack({"v": [[1.0, float("nan")], [2.0, 3.0]]}, declared)
+    assert nan is not None and nan[1][0].kind == "f"

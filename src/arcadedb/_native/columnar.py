@@ -321,7 +321,16 @@ def _list_column(name, values, declared, exact_nanos=False, lists=False):
             arr = _np.array(values, dtype=_np.float32)
         except (ValueError, TypeError):
             arr = None  # ragged, or not numbers
-        if arr is not None and arr.ndim == 2 and arr.shape[1] > 0:
+        if (
+            arr is not None
+            and arr.ndim == 2
+            and arr.shape[1] > 0
+            and not (
+                # numpy reads None as NaN: a None inside a vector is left to the per-row path, which refuses it as the JVM build does (#693)
+                _np.isnan(arr).any()
+                and any(x is None for row in values for x in row)
+            )
+        ):
             return Packed(name, "f", int(arr.shape[1]), arr)
     if only is list and lists:
         return _ragged_column(name, values, declared, present, nulls)

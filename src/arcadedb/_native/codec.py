@@ -96,10 +96,12 @@ def _default(value, _bin=None):
     if _np is not None:
         if isinstance(value, _np.ndarray):
             if value.dtype.kind == "f":
-                if value.dtype != _np.float32:
+                if value.dtype != _np.float32 or value.ndim != 1:
                     # a float64 (or float16, longdouble) array keeps its doubles, as on the JVM build and in row_default. The
                     # float32 side buffer and the "F" tag (a float[] in Java) would both round it to float32 (0.1 -> 0.10000000149011612).
                     # Only a lone positional ``?`` is a query vector sent as float32: encode_params narrows that one before it gets here.
+                    # A float32 array of two or more dimensions takes this way too: the side buffer and the "F" tag carry a flat float[],
+                    # so its shape would be lost (#693).
                     return value.tolist()
                 if _bin is not None:
                     arr = _np.ascontiguousarray(value.ravel(), dtype=_np.float32)

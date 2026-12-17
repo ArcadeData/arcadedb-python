@@ -61,3 +61,18 @@ def test_a_final_wheel_must_not_state_a_snapshot(tmp_path):
 
 def test_no_wheels_fail():
     assert v.problems("27.1.1.dev0", []) == ["no wheels given"]
+
+
+def test_two_files_that_record_different_pins_fail_in_either_archive_order(tmp_path):
+    """recorded() kept the last file it read, so a wheel whose _build_info.py and _version.py disagreed passed or failed with the order
+    of its archive (#693)."""
+    pinned = f'ENGINE_SNAPSHOT = {PIN["snapshot"]!r}\nENGINE_IMAGE_DIGEST = {PIN["image_digest"]!r}\n'
+    other = 'ENGINE_SNAPSHOT = "27.0.0-SNAPSHOT"\nENGINE_IMAGE_DIGEST = "sha256:0"\n'
+    for first, second in ((pinned, other), (other, pinned)):
+        path = tmp_path / f"arcadedb-27.1.1.dev0-{len(first)}-py3-none-any.whl"
+        with zipfile.ZipFile(path, "w") as zf:
+            zf.writestr("arcadedb/_build_info.py", first)
+            zf.writestr("arcadedb/_version.py", second)
+        assert v.problems(
+            "27.1.1.dev0", [path]
+        ), "a wheel with two different recordings must fail"

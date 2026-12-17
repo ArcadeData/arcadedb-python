@@ -32,7 +32,11 @@ def recorded(wheel: Path) -> dict[str, object]:
             for key in ("ENGINE_SNAPSHOT", "ENGINE_IMAGE_DIGEST"):
                 m = re.search(rf"^{key} = (.+?)(?:\s+#.*)?\s*$", text, re.M)
                 if m:
-                    found[key] = ast.literal_eval(m.group(1))
+                    value = ast.literal_eval(m.group(1))
+                    if key in found and found[key] != value:
+                        # two files record different pins: which one is read must not depend on the order of the archive (#693)
+                        value = f"conflict: {found[key]!r} and {value!r}"
+                    found[key] = value
     return found
 
 
