@@ -1,12 +1,11 @@
-# Flake loop on Windows (ArcadeData/arcadedb-python#409, #295, #352): the parity harness runs the vector tests that have met the engine race
-# of #409 again and again on the Windows native wheel (windows-x64, Python 3.14), and the run counts the misses. By hand only: it takes
+# Flake loop on Windows (ArcadeData/arcadedb-python#409, #295, #352): the parity harness runs the vector tests that met the engine race
+# of #409 (fixed in the engine 26.12.1) again and again on the Windows native wheel (windows-x64, Python 3.14), and the run counts the misses. By hand only: it takes
 # a Windows runner for about an hour in each of four legs.
 #
 # The wheel is the `native-wheel-windows-x64` artifact of a run of test-native.yml on main (the newest full run by default, or the run
 # given in `run-id`), so the loop measures the published shape of the code, not a build made for it. Each iteration is one call of
-# native/wheel/parity_wheel.py for the files `files`: one fresh process per file, no crash retry (a crash is a result), and the
-# rerun of the known race of tests/conftest.py stays on, so a test that met the race and passed on its rerun is counted as a miss of
-# the property, not hidden. scripts/flake_loop.py counts; the last job adds up the legs and writes the table of the run.
+# native/wheel/parity_wheel.py for the files `files`: one fresh process per file, no crash retry (a crash is a result) and no rerun of a failed test, so a miss is a failed test.
+# scripts/flake_loop.py counts; the last job adds up the legs and writes the table of the run.
 #
 # Run it: gh workflow run flake-loop-windows.yml -R ArcadeData/arcadedb-python -f iterations=200
 name: Flake loop (Windows native)

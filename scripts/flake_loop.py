@@ -7,12 +7,11 @@ usage:
 
 `run` calls native/wheel/parity_wheel.py N times, each time on a fresh process per file and without the Windows crash retry (a crash
 is a result here, not something to hide), and keeps one record per iteration: the counts of the TOTAL row, the failing tests, the
-tests that passed only after the rerun of the known engine race of #409 (tests/conftest.py), and the crash events. It writes
+and the crash events. It writes
 DIR/flake-loop-<leg>.json. The Python that runs this script must be the one with the wheel installed (`uv run --with <wheel>`).
 
 `merge` reads every flake-loop-*.json under DIR (one for each leg of the workflow) and prints the totals: iterations, file runs,
-tests that failed, died or timed out, and tests that met the race (they passed on a rerun, or failed all of their runs). A test body
-that met the race on its first run is a miss of the property under test even when the rerun hid it, so it counts as one.
+tests that failed, died or timed out. A failed test is a miss of the property under test.
 
 Exit status: `run` exits 0 when the loop ran to its end, whatever it found (the count is the result). `merge` exits 1 when a test
 failed, died or timed out in any iteration.
@@ -33,7 +32,7 @@ DEFAULT_FILES = "test_vector_read_your_writes.py,test_vector.py"
 
 
 def read_total(tsv: str) -> dict[str, int]:
-    """The counts of the TOTAL row and its status column (timeouts, crashes, flaky_race)."""
+    """The counts of the TOTAL row and its status column (timeouts, crashes)."""
     out: dict[str, int] = {}
     with open(tsv, encoding="utf-8") as fh:
         for line in fh:
@@ -103,7 +102,6 @@ def run(args: argparse.Namespace) -> int:
             if os.path.exists(meta):
                 with open(meta, encoding="utf-8") as fh:
                     m = json.load(fh)
-                rec["race_events"] = m.get("race_events", [])
                 rec["crash_events"] = m.get("crash_events", [])
                 rec["wheel_version"] = m.get("wheel_version", "")
         else:
@@ -111,12 +109,7 @@ def run(args: argparse.Namespace) -> int:
         iterations.append(rec)
         t = rec.get("total", {})
         counts = sum(t.get(k, 0) for k in ("failed", "error", "timeouts", "crash"))
-        bad = (
-            rec.get("failing")
-            or rec.get("no_result")
-            or rec.get("race_events")
-            or counts
-        )
+        bad = rec.get("failing") or rec.get("no_result") or counts
         print(
             f"iteration {i}/{args.count} exit {r.returncode} {'HIT ' + json.dumps(bad)[:300] if bad else 'clean'}",
             flush=True,
@@ -151,19 +144,12 @@ def merge(args: argparse.Namespace) -> int:
         with open(path, encoding="utf-8") as fh:
             legs.append(json.load(fh))
     its = [it for leg in legs for it in leg["iterations"]]
-    tot = {
-        k: 0 for k in ("passed", "failed", "error", "timeouts", "crash", "flaky_race")
-    }
-    races = failing = no_result = 0
-    race_tests: dict[str, int] = {}
+    tot = {k: 0 for k in ("passed", "failed", "error", "timeouts", "crash")}
+    failing = no_result = 0
     for it in its:
         t = it.get("total", {})
         for k in tot:
             tot[k] += t.get(k, 0)
-        for ev in it.get("race_events", []):
-            races += 1
-            key = f"{ev['file']}::{ev['test']}"
-            race_tests[key] = race_tests.get(key, 0) + 1
         failing += len(it.get("failing", []))
         no_result += 1 if "no_result" in it else 0
     wheel = next((it["wheel_version"] for it in its if it.get("wheel_version")), "")
@@ -181,16 +167,11 @@ def merge(args: argparse.Namespace) -> int:
         f"| file runs that timed out | {tot['timeouts']} |",
         f"| file runs that died without a result (crash) | {tot['crash']} |",
         f"| iterations with no result at all | {no_result} |",
-        f"| tests that met the known race and passed on a rerun (#409) | {races} |",
         "",
     ]
-    if race_tests:
-        lines += ["| test | iterations in which it met the race |", "|---|---:|"]
-        lines += [f"| `{k}` | {v} |" for k, v in sorted(race_tests.items())]
-        lines.append("")
     hard = tot["failed"] + tot["error"] + tot["timeouts"] + tot["crash"] + no_result
     lines.append(
-        f"Misses of the property under test: {races + tot['failed']} in {len(its)} iterations ({races} hidden by the rerun, {tot['failed']} not)."
+        f"Misses of the property under test: {tot['failed']} in {len(its)} iterations."
     )
     lines.append("")
     text = "\n".join(lines)

@@ -30,7 +30,6 @@ import pytest
 
 import arcadedb
 from arcadedb.aio import AsyncDatabase
-from tests.conftest import run_with_known_race_rerun
 
 ROOT = Path(__file__).resolve().parents[1]
 
@@ -135,18 +134,14 @@ def _count(db):
     return db.query("sql", "SELECT count(*) AS n FROM Doc").first().get("n")
 
 
-def _known_race_run(tmp_path, request, name, body):
-    """`body(db, index)` on a fresh corpus, again at most twice when it met the known engine race (#409), as tests/test_vector_read_your_writes.py."""
-
-    def attempt(n):
-        with _corpus(tmp_path / f"{name}_{n}") as (db, index):
-            body(db, index)
-
-    run_with_known_race_rerun(attempt, request, label=name)
+def _run(tmp_path, name, body):
+    """`body(db, index)` on a fresh corpus."""
+    with _corpus(tmp_path / name) as (db, index):
+        body(db, index)
 
 
 def test_1000_inserts_a_task_finds_the_vector_it_committed_in_the_call_before(
-    tmp_path, request
+    tmp_path,
 ):
     def body(db, index):
         missed = []
@@ -169,11 +164,11 @@ def test_1000_inserts_a_task_finds_the_vector_it_committed_in_the_call_before(
         ), f"{len(missed)} of {TOTAL} committed vectors were not found by the next search: {missed[:5]}"
         assert _count(db) == BASE + TOTAL
 
-    _known_race_run(tmp_path, request, "task_reads_own_write", body)
+    _run(tmp_path, "task_reads_own_write", body)
 
 
 def test_1000_inserts_another_task_finds_the_vector_once_the_writer_has_committed_it(
-    tmp_path, request
+    tmp_path,
 ):
     def body(db, index):
         missed = []
@@ -205,7 +200,7 @@ def test_1000_inserts_another_task_finds_the_vector_once_the_writer_has_committe
         ), f"{len(missed)} of {TOTAL} committed vectors were not found by another task: {missed[:5]}"
         assert _count(db) == BASE + TOTAL
 
-    _known_race_run(tmp_path, request, "other_task_reads_write", body)
+    _run(tmp_path, "other_task_reads_write", body)
 
 
 def test_the_nightly_comparison_is_reported_when_it_is_red():
