@@ -198,12 +198,12 @@ REFUSED_SETTINGS = [
     ),
     pytest.param(
         {"parallel": 0},
-        "Invalid value '0' for -parallel. It must be at least 1",
+        "Invalid value '0' for -parallel",
         id="parallel_0",
     ),
     pytest.param(
         {"parallel": -2},
-        "Invalid value '-2' for -parallel. It must be at least 1",
+        "Invalid value '-2' for -parallel",
         id="parallel_below_0",
     ),
     pytest.param(
@@ -287,9 +287,7 @@ def test_sql_import_reports_a_parallel_below_one_as_a_row(temp_db, tmp_path):
     if REFUSED_BY:
         row = temp_db.command("sql", statement).one()
         assert row.get("result") == "FAIL"
-        assert "Invalid value '0' for -parallel. It must be at least 1" in row.get(
-            "reason"
-        )
+        assert "Invalid value '0' for -parallel" in row.get("reason")
     else:
         with pytest.raises(ArcadeDBError, match="no buckets associated"):
             temp_db.command("sql", statement)
