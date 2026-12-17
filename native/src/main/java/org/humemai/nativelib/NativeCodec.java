@@ -81,6 +81,14 @@ final class NativeCodec {
   }
 
   static boolean appendBatch(final StringBuilder sb, final ResultSet rs, final int max) {
+    return appendBatch(sb, rs, max, MAX_BATCH_CHARS);
+  }
+
+  /**
+   * As above, with the text budget a caller chooses: the batch ends after the row that takes the text to {@code maxChars} or more. A
+   * one-shot reply that has no cursor to continue from passes {@link Integer#MAX_VALUE}, so it holds every row.
+   */
+  static boolean appendBatch(final StringBuilder sb, final ResultSet rs, final int max, final int maxChars) {
     final StringBuilder meta = new StringBuilder("[");
     final StringBuilder floatPaths = new StringBuilder("[");
     boolean anyFloatPath = false;
@@ -114,7 +122,7 @@ final class NativeCodec {
           throw t;
         }
         n++;
-        if (sb.length() >= MAX_BATCH_CHARS)
+        if (sb.length() >= maxChars)
           break;
       }
     } catch (final Throwable t) {
