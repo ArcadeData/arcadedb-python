@@ -65,7 +65,11 @@ public final class DocumentBatcher {
     final int n = rows.length();
     FloatVectors.check(vectorNames, vectors, n);
     if (parallel) {
-      insertManyJsonParallel(db, typeName, rows, vectorNames, vectors);
+      // Wait for the writers and raise what they reported: a count of n while records were dropped would pass silently.
+      final AsyncFailures failures = insertManyJsonParallel(db, typeName, rows, vectorNames, vectors);
+      db.async().waitCompletion();
+      if (failures.getCount() > 0)
+        throw new IllegalStateException(failures.getCount() + " of " + n + " rows were not inserted; the first failure: " + failures.getFirstMessage());
       return n;
     }
     // A caller's own transaction is the caller's to commit or roll back: batch

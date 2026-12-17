@@ -298,7 +298,7 @@ def main(argv=None):
                     write_text,
                     log,
                     (
-                        ((e.stdout or b"")[-8000:]).decode()
+                        ((e.stdout or b"")[-8000:]).decode("utf-8", "replace")
                         if isinstance(e.stdout, bytes)
                         else str(e.stdout)[-8000:]
                     ),

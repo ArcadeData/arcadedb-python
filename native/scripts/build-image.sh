@@ -13,6 +13,7 @@ WT=$(cd "$(dirname "$0")/../.." && pwd)
 G=${GRAALVM_HOME_P5:-$HOME/build-scratch/graalvm-dl-25.4.4.1.1/graalvm-community-25.4.4.1.1+1.1}
 OUT=${1:-$WT/native/target/lib}
 mkdir -p "$OUT"
+OUT=$(cd "$OUT" && pwd) # absolute: the script changes directory below, and a relative OUTDIR would point under native/
 ENGINE=${ARCADEDB_ENGINE_VERSION:-26.12.1}
 MARCH=${MARCH:-compatibility}
 XMX=${XMX:-12g}
@@ -87,7 +88,8 @@ if [ "$EXT" = so ]; then
         *) JARCH= ;;
     esac
     if [ -n "$JARCH" ]; then
-        JAR="$HOME/.m2/repository/io/github/jbellis/jvector/4.0.2/jvector-4.0.2.jar"
+        # MAVEN_REPO_LOCAL: a Maven local repository outside $HOME/.m2 (point Maven at the same one, e.g. MAVEN_OPTS=-Dmaven.repo.local=...)
+        JAR="${MAVEN_REPO_LOCAL:-$HOME/.m2/repository}/io/github/jbellis/jvector/4.0.2/jvector-4.0.2.jar"
         J=$(unzip -l "$JAR" | awk -v n="libjvector-$JARCH.so" 'index($4, n) {print $4}' | head -1)
         if [ -n "$J" ]; then unzip -p "$JAR" "$J" > "$OUT/libjvector-$JARCH.so"; else
             echo "libjvector-$JARCH.so is not in the jvector 4.0.2 jar" >&2
