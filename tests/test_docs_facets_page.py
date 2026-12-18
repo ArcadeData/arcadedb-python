@@ -96,16 +96,33 @@ def _has_limits(db):
 
 
 def _facet_diagnostics(namespace):
-    """Which path answered a facet (issue #623: block 17 sometimes counts 3 of 6): the `n` facet's source, the meta, `t`'s source."""
+    """What a failing block shows of the facets (issue #623, #698: block 17 sometimes counts 3 of 6).
+
+    The `n` facet's source, its raw buckets (the page's `counts` helper folds two buckets of one value into one), the meta and `t`'s
+    source; then, run again right away on the same database, the same query's `n` buckets and meta. A second answer of 6 where the first
+    was 3 says the engine answered from a state it has left (a race); a second 3 says the state is lasting.
+    """
     facets = namespace.get("facets")
     if not isinstance(facets, dict):
         return "facets diagnostics: no `facets` dict in the namespace"
     n = facets.get("n") or {}
     t = facets.get("t") or {}
-    return (
-        f"facets diagnostics (#623): n.source={n.get('source')!r} "
+    text = (
+        f"facets diagnostics (#623, #698): n.source={n.get('source')!r} n.buckets={n.get('buckets')!r} "
         f"meta={facets.get('meta')!r} t.source={t.get('source')!r}"
     )
+    db = namespace.get("db")
+    try:
+        rs = db.query("sql", "SELECT FROM Media FACETS n: tags TERMS TOP 5")
+        rows = rs.to_list()
+        again = rs.facets
+        text += (
+            f"\nsame query again: rows={len(rows)} n.source={again['n'].get('source')!r} "
+            f"n.buckets={again['n'].get('buckets')!r} meta={again.get('meta')!r}"
+        )
+    except Exception as error:  # a diagnostic never hides the assertion it explains
+        text += f"\nsame query again failed: {error!r}"
+    return text
 
 
 def test_the_page_has_its_blocks():
