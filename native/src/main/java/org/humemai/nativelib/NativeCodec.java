@@ -199,22 +199,36 @@ final class NativeCodec {
   }
 
   private static void appendRow(final StringBuilder sb, final StringBuilder meta, final Result row, final VecHints hints) {
-    sb.append('{');
+    // A row with a property named like the tag key is written as a tagged map, as a Map with that key is (a lone {"\u0001": [kind, ..]}
+    // would be read back as a tagged value)
+    final boolean tagKey = row.getPropertyNames().contains(Json.TAG);
+    if (tagKey)
+      tagged(sb, "m").append('[');
+    else
+      sb.append('{');
     boolean first = true;
     for (final String name : row.getPropertyNames()) {
       if (!first)
         sb.append(',');
       first = false;
-      quote(sb, name);
-      sb.append(':');
+      if (tagKey) {
+        sb.append('[');
+        quote(sb, name);
+        sb.append(',');
+      } else {
+        quote(sb, name);
+        sb.append(':');
+      }
       final Object value = row.getProperty(name);
       if (value instanceof float[])
         hints.f.add(name);
       else if (value instanceof double[])
         hints.d.add(name);
       append(sb, value);
+      if (tagKey)
+        sb.append(']');
     }
-    sb.append('}');
+    sb.append(tagKey ? "]]}" : "}");
     if (row.isElement()) {
       final Optional<Document> element = row.getElement();
       if (element.isPresent()) {

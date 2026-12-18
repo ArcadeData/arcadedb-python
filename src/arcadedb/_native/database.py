@@ -783,6 +783,11 @@ class NativeResultSet:
             if header.get("done"):
                 self._more = False  # the library closed the cursor with the frame that ended the rows
                 self._rs = 0
+                # the facets of a FACETS query ride on that frame (the cursor is gone, so they cannot be asked for later)
+                if "facets" in header:
+                    self._facets = loads_tagged(header["facets"])[0]
+                if "ferr" in header:
+                    self._facets_error = loads_tagged(header["ferr"])[0]
             elif count == 0:
                 # an open cursor must give a row per frame: never loop on a library that does not
                 self._more = False

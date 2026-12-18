@@ -1077,9 +1077,16 @@ public final class NativeExtras {
         // writer rolls back, retries a NeedRetryException and reports to the error callback (ok / err: per-call callbacks, slot: one writer)
         final long okCb = a.get("ok") instanceof Number n ? n.longValue() : 0L;
         final Database.TransactionScope scope = () -> {
+          // Only an explicit {"ok":true} commits. No reply is what a callback that failed before it wrote leaves (a Ctrl-C raised as
+          // Python entered it), so a missing reply rolls back like an error reply
           final String reply = upcall(cb, event("tx", ""));
-          if (reply != null && reply.startsWith("{\"error\""))
-            throw new RuntimeException(String.valueOf(((Map<String, Object>) Json.parse(reply)).get("error")));
+          if (reply == null)
+            throw new RuntimeException("the transaction block gave no reply (interrupted before it finished)");
+          final Map<String, Object> parsed = (Map<String, Object>) Json.parse(reply);
+          if (parsed.containsKey("error"))
+            throw new RuntimeException(String.valueOf(parsed.get("error")));
+          if (!Boolean.TRUE.equals(parsed.get("ok")))
+            throw new RuntimeException("the transaction block gave an unknown reply: " + reply);
         };
         final int retries = intOf(a.get("retries"), 1);
         final OkCallback ok = okCb == 0 ? null : () -> {
