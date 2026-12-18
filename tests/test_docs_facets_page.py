@@ -100,7 +100,8 @@ def _facet_diagnostics(namespace):
 
     The `n` facet's source, its raw buckets (the page's `counts` helper folds two buckets of one value into one), the meta and `t`'s
     source; then, run again right away on the same database, the same query's `n` buckets and meta. A second answer of 6 where the first
-    was 3 says the engine answered from a state it has left (a race); a second 3 says the state is lasting.
+    was 3 says the engine answered from a state it has left (a race); a second 3 says the state is lasting (it was, on 2026-12-18).
+    Then the facet over each type alone, to tell whether the projection half (Photo) or the scanned half (Media) lost its rows.
     """
     facets = namespace.get("facets")
     if not isinstance(facets, dict):
@@ -122,6 +123,23 @@ def _facet_diagnostics(namespace):
         )
     except Exception as error:  # a diagnostic never hides the assertion it explains
         text += f"\nsame query again failed: {error!r}"
+    # which half lost its rows: Photo is answered by its COLUMNAR projection (pending rows patched in), Media's own bucket by a scan.
+    # The same facet over each type alone, and the rows each type holds, show which one counted 3 of 3 and which 0.
+    for label, sql in (
+        ("Photo alone", "SELECT FROM Photo FACETS n: tags TERMS TOP 5"),
+        (
+            "Media rows only",
+            "SELECT FROM Media WHERE @type = 'Media' FACETS n: tags TERMS TOP 5",
+        ),
+    ):
+        try:
+            rs = db.query("sql", sql)
+            rows = rs.to_list()
+            part = rs.facets
+            text += f"\n{label}: rows={len(rows)} n={part.get('n')!r} meta={part.get('meta')!r}"
+        except Exception as error:
+            text += f"\n{label} failed: {error!r}"
+    text += f"\nfirst answer, whole n: {n!r}"
     return text
 
 
