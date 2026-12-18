@@ -31,7 +31,9 @@ package com.arcadedb.python;
 
 import com.arcadedb.database.Database;
 import com.arcadedb.database.MutableDocument;
+import com.arcadedb.database.Record;
 import com.arcadedb.database.async.ErrorCallback;
+import com.arcadedb.database.async.NewRecordCallback;
 import com.arcadedb.exception.NeedRetryException;
 import com.arcadedb.schema.DocumentType;
 import com.arcadedb.schema.EdgeType;
@@ -40,7 +42,7 @@ import com.arcadedb.serializer.json.JSONArray;
 import com.arcadedb.serializer.json.JSONObject;
 
 import java.util.Map;
-import java.util.function.IntConsumer;
+import java.util.function.IntPredicate;
 import java.util.concurrent.atomic.AtomicLong;
 import java.util.concurrent.atomic.AtomicReference;
 
@@ -70,18 +72,17 @@ public final class DocumentBatcher {
       db.async().waitCompletion();
       if (failures.getCount() > 0)
         throw new IllegalStateException(failures.getCount() + " of " + n + " rows were not inserted; the first failure: " + failures.getFirstMessage());
-      return n;
+      return failures.getSaved();
     }
     // A caller's own transaction is the caller's to commit or roll back: batch
     // commits and the failure rollback apply only to the transactions opened
     // here, matching the Python per-row fallback (#7882).
     final boolean vertex = n > 0 && isVertexType(db, typeName);
-    writeChunks(db, n, commitEvery, i -> {
+    return writeChunks(db, n, commitEvery, i -> {
       final MutableDocument doc = newRecord(db, typeName, vertex);
       fill(doc, rows.getJSONObject(i), i, vectorNames, vectors);
-      doc.save();
+      return saved(doc);
     });
-    return n;
   }
 
   /**
@@ -119,12 +120,11 @@ public final class DocumentBatcher {
       final int n, final int commitEvery, final boolean narrowIntegers) {
     checkColumns(names, columns, n);
     final boolean vertex = n > 0 && isVertexType(db, typeName);
-    writeChunks(db, n, commitEvery, i -> {
+    return writeChunks(db, n, commitEvery, i -> {
       final MutableDocument doc = newRecord(db, typeName, vertex);
       fillRow(doc, names, columns, i, narrowIntegers);
-      doc.save();
+      return saved(doc);
     });
-    return n;
   }
 
   /**
@@ -136,26 +136,41 @@ public final class DocumentBatcher {
   private static final long MAX_COMMIT_RETRY_DELAY_MS = 10_000L;
 
   /**
-   * Writes rows [0, n) with writeRow (build and save row i), in transactions opened here: one per commitEvery rows (0: one for all). A
+   * Saves the document and tells whether it was written: a before_create listener that vetoes the record makes save() return without
+   * an error and without an identity, so the row is not counted among the stored ones.
+   */
+  private static boolean saved(final MutableDocument doc) {
+    doc.save();
+    return doc.getIdentity() != null;
+  }
+
+  /**
+   * Writes rows [0, n) with writeRow (build and save row i; true when the record was stored, false when a listener vetoed it), in transactions opened here: one per commitEvery rows (0: one for all). A
    * chunk whose save or commit raises a NeedRetryException (an MVCC conflict with another writer, a lock timeout) is rolled back and
    * written again from its first row after a back-off, up to COMMIT_RETRIES times; after the last attempt the error is thrown unchanged.
    * Any other failure rolls the open chunk back and is thrown; the chunks committed before it stay. A transaction the caller opened is the
-   * caller's: the rows join it, nothing is committed, rolled back or retried here.
+   * caller's: the rows join it, nothing is committed, rolled back or retried here. Returns the number of rows stored (a chunk that is
+   * written again counts once).
    */
-  private static void writeChunks(final Database db, final int n, final int commitEvery, final IntConsumer writeRow) {
+  private static long writeChunks(final Database db, final int n, final int commitEvery, final IntPredicate writeRow) {
+    long stored = 0;
     if (db.isTransactionActive()) {
       for (int i = 0; i < n; i++)
-        writeRow.accept(i);
-      return;
+        if (writeRow.test(i))
+          stored++;
+      return stored;
     }
     for (int from = 0; from < n;) {
       final int to = commitEvery > 0 ? (int) Math.min((long) n, (long) from + commitEvery) : n;
       for (int attempt = 0;;) {
         try {
+          long inChunk = 0;
           db.begin();
           for (int i = from; i < to; i++)
-            writeRow.accept(i);
+            if (writeRow.test(i))
+              inChunk++;
           db.commit();
+          stored += inChunk;
           break;
         } catch (final NeedRetryException e) {
           if (!rollbackQuietly(db, e) || ++attempt > COMMIT_RETRIES)
@@ -168,6 +183,7 @@ public final class DocumentBatcher {
       }
       from = to;
     }
+    return stored;
   }
 
   /** Rolls back the open transaction, if any; false when the rollback itself failed (the failure is added to e as suppressed). */
@@ -216,11 +232,12 @@ public final class DocumentBatcher {
     checkColumns(names, columns, n);
     final AsyncFailures failures = new AsyncFailures();
     final ErrorCallback onError = failures::record;
+    final NewRecordCallback onStored = failures::stored;
     final boolean vertex = n > 0 && isVertexType(db, typeName);
     for (int i = 0; i < n; i++) {
       final MutableDocument doc = newRecord(db, typeName, vertex);
       fillRow(doc, names, columns, i, narrowIntegers);
-      db.async().createRecord(doc, null, onError);
+      db.async().createRecord(doc, onStored, onError);
     }
     return failures;
   }
@@ -343,6 +360,18 @@ public final class DocumentBatcher {
   public static final class AsyncFailures {
     private final AtomicLong                 count = new AtomicLong();
     private final AtomicReference<Throwable> first = new AtomicReference<>();
+    private final AtomicLong                 saved = new AtomicLong();
+
+    /** The writers' new-record callback: a record a before_create listener vetoed comes back without an identity and is not counted. */
+    void stored(final Record record) {
+      if (record.getIdentity() != null)
+        saved.incrementAndGet();
+    }
+
+    /** How many records the writers stored (read after waitCompletion()). */
+    public long getSaved() {
+      return saved.get();
+    }
 
     void record(final Throwable exception) {
       count.incrementAndGet();
@@ -375,12 +404,13 @@ public final class DocumentBatcher {
       final String[] vectorNames, final Object[] vectors) {
     final AsyncFailures failures = new AsyncFailures();
     final ErrorCallback onError = failures::record;
+    final NewRecordCallback onStored = failures::stored;
     final int n = rows.length();
     final boolean vertex = n > 0 && isVertexType(db, typeName);
     for (int i = 0; i < n; i++) {
       final MutableDocument doc = newRecord(db, typeName, vertex);
       fill(doc, rows.getJSONObject(i), i, vectorNames, vectors);
-      db.async().createRecord(doc, null, onError);
+      db.async().createRecord(doc, onStored, onError);
     }
     return failures;
   }

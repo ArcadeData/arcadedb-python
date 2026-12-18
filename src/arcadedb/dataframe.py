@@ -584,11 +584,11 @@ def insert_table(
         }
         try:
             if native:
-                _insert_documents_native(
+                stored = _insert_documents_native(
                     db, type_name, names, columns, batch_size, parallel, declared
                 )
             else:
-                db.insert_columns(
+                stored = db.insert_columns(
                     type_name, columns, commit_every=batch_size, parallel=parallel
                 )
         except ArcadeDBError as exc:
@@ -612,7 +612,8 @@ def insert_table(
                     f"were committed"
                 ) from exc
             raise
-        written += batch.num_rows
+        # the rows stored, not the rows sent: a before_create listener may veto some
+        written += stored
         del (
             columns,
             batch,
@@ -642,8 +643,8 @@ def _insert_documents_native(
     batch_size: int,
     parallel: bool,
     declared: Optional[Dict[str, str]] = None,
-):
-    """One batch of documents or vertices on the native backend. When every column can cross as memory (numbers, bools, strings,
+) -> int:
+    """One batch of documents or vertices on the native backend; returns how many were stored. When every column can cross as memory (numbers, bools, strings,
     nulls, date-times, dates, decimals, bytes, float vectors for an ``ARRAY_OF_FLOATS`` property) the batch goes through the
     columnar entry, no Python values and no JSON text; otherwise the columns become one dict per row and go to ``insert_many`` (one crossing per 10,000 rows). Either way
     the batch is one transaction, or joins the caller's. With ``parallel`` the same columnar entry hands the records to the async
@@ -652,28 +653,24 @@ def _insert_documents_native(
     if parallel:
         from ._native.bulk import insert_columns_parallel
 
-        if (
-            insert_columns_parallel(
-                db, type_name, columns, {} if declared is None else declared
-            )
-            is not None
-        ):
-            return
+        done = insert_columns_parallel(
+            db, type_name, columns, {} if declared is None else declared
+        )
+        if done is not None:
+            return done
     else:
         from ._native.bulk import insert_columns_fast
 
-        if (
-            insert_columns_fast(
-                db,
-                type_name,
-                columns,
-                batch_size,
-                declared={} if declared is None else declared,
-                prefix=f"Failed to bulk-insert into '{type_name}'",
-            )
-            is not None
-        ):
-            return
+        done = insert_columns_fast(
+            db,
+            type_name,
+            columns,
+            batch_size,
+            declared={} if declared is None else declared,
+            prefix=f"Failed to bulk-insert into '{type_name}'",
+        )
+        if done is not None:
+            return done
     lists = []
     for name in names:
         col = columns[name]
@@ -685,7 +682,7 @@ def _insert_documents_native(
             # jvm-payload: not-a-crossing -- no JVM here: insert_many serialises the rows to JSON text
             lists.append(col.tolist() if hasattr(col, "tolist") else col)
     # the call's declared types (read once by insert_table) go on to the row path, so it does not read the schema again per chunk
-    db._insert_many(
+    return db._insert_many(
         type_name,
         [dict(zip(names, row)) for row in zip(*lists)],
         batch_size,

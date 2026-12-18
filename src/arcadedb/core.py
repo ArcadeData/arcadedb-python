@@ -1140,7 +1140,8 @@ class Database:
         # always did). A caller's own transaction is the caller's to commit or
         # roll back (#7882).
         was_active = self.is_transaction_active()
-        n = 0
+        sent = 0  # rows handed over: the commit boundaries count these
+        stored = 0  # rows written: what the call returns (a before_create listener may veto a row)
         try:
             # begin() inside the try: a ^C landing right after it must still
             # reach the rollback below.
@@ -1150,7 +1151,7 @@ class Database:
             while chunk:
                 if not was_active and commit_every > 0:
                     # never let a chunk straddle a commit boundary
-                    room = commit_every - n % commit_every
+                    room = commit_every - sent % commit_every
                     if len(chunk) > room:
                         rest = chunk[room:]
                         chunk = chunk[:room]
@@ -1158,9 +1159,9 @@ class Database:
                         rest = None
                 else:
                     rest = None
-                self._insert_many_chunk(type_name, chunk)
-                n += len(chunk)
-                if not was_active and commit_every > 0 and n % commit_every == 0:
+                stored += self._insert_many_chunk(type_name, chunk)
+                sent += len(chunk)
+                if not was_active and commit_every > 0 and sent % commit_every == 0:
                     self.commit()
                     self.begin()
                 if rest:
@@ -1168,11 +1169,11 @@ class Database:
                 else:
                     size = chunk_rows
                     if not was_active and commit_every > 0:
-                        size = min(size, commit_every - n % commit_every)
+                        size = min(size, commit_every - sent % commit_every)
                     chunk = list(itertools.islice(rows, size))
             if not was_active:
                 self.commit()
-            return n
+            return stored
         except BaseException:
             # Any exit other than the final commit rolls back the transaction
             # this method opened, as run_in_transaction does (#7108, #7882).
@@ -1193,8 +1194,8 @@ class Database:
             _java_class("com.arcadedb.schema.VertexType"),
         )
 
-    def _insert_many_chunk(self, type_name, chunk):
-        """Insert one chunk of insert_many rows inside the open transaction.
+    def _insert_many_chunk(self, type_name, chunk) -> int:
+        """Insert one chunk of insert_many rows inside the open transaction; returns how many were stored (a ``before_create`` listener may veto a row).
 
         The chunk crosses as one JSON text. A value the text cannot carry unchanged (NaN or Infinity, an integer beyond 64 bits, a date-time
         or Decimal inside a list or map, a lone surrogate, a non-str key) sends its own row down the per-row path; the rows around it
@@ -1205,39 +1206,40 @@ class Database:
         # (see _typed_chunk_columns); every other chunk keeps the JSON text below, as it was.
         typed = _typed_chunk_columns(chunk)
         if typed is not None:
-            self._insert_many_typed(type_name, typed, len(chunk))
-            return
+            return self._insert_many_typed(type_name, typed, len(chunk))
         # Float vectors for ARRAY_OF_FLOATS properties cross as one binary matrix
         # beside the JSON, not as text (see split_float_vectors).
         split = split_float_vectors(self._java_db, type_name, chunk)
         try:
             payload = json_bulk_dumps_tagged(split[0] if split else chunk)
         except (TypeError, ValueError):
-            self._insert_many_runs(type_name, chunk)
-            return
-        self._insert_many_bulk(type_name, payload, split)
+            return self._insert_many_runs(type_name, chunk)
+        return self._insert_many_bulk(type_name, payload, split)
 
-    def _insert_many_typed(self, type_name, typed, n):
+    def _insert_many_typed(self, type_name, typed, n) -> int:
         """One chunk of insert_many as typed columns inside the open transaction (commitEvery 0: the transaction stays with insert_many)."""
         names, columns = typed
         try:
-            _java_class("com.arcadedb.python.DocumentBatcher").insertManyColumns(
-                self._java_db,
-                type_name,
-                jpype.JArray(jpype.JString)(names),
-                jpype.JArray(jpype.JObject)(columns),
-                n,
-                0,
+            return int(
+                _java_class("com.arcadedb.python.DocumentBatcher").insertManyColumns(
+                    self._java_db,
+                    type_name,
+                    jpype.JArray(jpype.JString)(names),
+                    jpype.JArray(jpype.JObject)(columns),
+                    n,
+                    0,
+                )
             )
         except Exception as e:
             raise ArcadeDBError(f"Failed to bulk-insert into '{type_name}': {e}") from e
 
-    def _insert_many_runs(self, type_name, chunk):
-        """A chunk with a row the JSON text cannot carry: runs of carriable rows go in bulk, the other rows one by one, in order."""
+    def _insert_many_runs(self, type_name, chunk) -> int:
+        """A chunk with a row the JSON text cannot carry: runs of carriable rows go in bulk, the other rows one by one, in order. Returns how many were stored."""
         skip = declared_float_vectors(self._java_db, type_name)
         ok = [bulk_row_ok(row, skip) for row in chunk]
         start = 0
         n = len(chunk)
+        stored = 0
         while start < n:
             end = start
             while end < n and ok[end] == ok[start]:
@@ -1245,7 +1247,7 @@ class Database:
             run = chunk[start:end]
             start = end
             if not ok[end - 1]:
-                self._insert_many_per_row(type_name, run)
+                stored += self._insert_many_per_row(type_name, run)
                 continue
             split = split_float_vectors(self._java_db, type_name, run)
             try:
@@ -1254,39 +1256,49 @@ class Database:
                 TypeError,
                 ValueError,
             ):  # a vector column the matrix did not take: this run only goes row by row
-                self._insert_many_per_row(type_name, run)
+                stored += self._insert_many_per_row(type_name, run)
                 continue
-            self._insert_many_bulk(type_name, payload, split)
+            stored += self._insert_many_bulk(type_name, payload, split)
+        return stored
 
-    def _insert_many_per_row(self, type_name, rows):
+    def _insert_many_per_row(self, type_name, rows) -> int:
         # vertices for a vertex type, as the bulk helper does
         new_record = (
             self.new_vertex if self._is_vertex_type(type_name) else self.new_document
         )
+        stored = 0
         for row in rows:
             doc = new_record(type_name)
             for k, v in row.items():
                 doc.set(k, v)
             doc.save()
+            # a before_create listener that vetoes the record leaves it without an identity
+            if doc.get_identity() is not None:
+                stored += 1
+        return stored
 
-    def _insert_many_bulk(self, type_name, payload, split):
+    def _insert_many_bulk(self, type_name, payload, split) -> int:
         try:
             # commitEvery 0 inside a transaction that is already open: the
             # helper only inserts, and the transaction stays with insert_many.
             batcher = _java_class("com.arcadedb.python.DocumentBatcher")
             if split:
-                batcher.insertManyJson(
-                    self._java_db, type_name, payload, 0, False, split[1], split[2]
+                return int(
+                    batcher.insertManyJson(
+                        self._java_db, type_name, payload, 0, False, split[1], split[2]
+                    )
                 )
-            else:
+            return int(
                 batcher.insertManyJson(self._java_db, type_name, payload, 0, False)
+            )
         except Exception as e:
             raise ArcadeDBError(f"Failed to bulk-insert into '{type_name}': {e}") from e
 
     def _insert_many_parallel(self, type_name, first, rows):
         """insert_many(parallel=True): hand each chunk to the async writers."""
         batcher = _java_class("com.arcadedb.python.DocumentBatcher")
-        n = 0
+        n = 0  # rows handed over
+        written_by_hand = 0  # rows the per-row path stored (the writers' own count is read from chunk_failures)
         chunk_failures = []
         chunk = first
         try:
@@ -1358,7 +1370,7 @@ class Database:
                     try:
                         if not was_active:
                             self.begin()
-                        self._insert_many_per_row(type_name, bad)
+                        written_by_hand += self._insert_many_per_row(type_name, bad)
                         if not was_active:
                             self.commit()
                     except BaseException:
@@ -1399,7 +1411,8 @@ class Database:
                 f"reported {n_failed} failed record(s) of {n}; the rest "
                 f"may have been stored (first failure: {first_failure})"
             )
-        return n
+        # what the writers stored (a before_create listener may veto a record) plus the rows written one by one
+        return written_by_hand + sum(int(f.getSaved()) for f in chunk_failures)
 
     def insert_columns(
         self,
@@ -1516,7 +1529,7 @@ class Database:
                 [arr for arr, _n in java_columns]
             )
             if not parallel:
-                return int(
+                return int(  # the rows stored: a before_create listener may veto some
                     batcher.insertColumns(
                         self._java_db,
                         type_name,
@@ -1537,6 +1550,7 @@ class Database:
             self._java_db.async_().waitCompletion()
             n_failed = int(failures.getCount())
             first_failure = failures.getFirstMessage()
+            stored = int(failures.getSaved())
         except ArcadeDBError:
             raise
         except Exception as e:
@@ -1549,7 +1563,7 @@ class Database:
                 f"reported {n_failed} failed record(s) of {n}; the rest may have "
                 f"been stored (first failure: {first_failure})"
             )
-        return n
+        return stored
 
     def insert_dataframe(
         self,
