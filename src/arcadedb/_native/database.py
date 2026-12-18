@@ -1494,7 +1494,8 @@ class NativeDatabase:
         rows = iter(rows)
         was_active = self.is_transaction_active()
         every = int(commit_every)
-        n = 0
+        n = 0  # rows handed over: the commit boundaries count these
+        stored = 0  # rows written: what the call returns (a before_create listener may veto a row)
         try:
             if not was_active:
                 self.begin()
@@ -1505,14 +1506,14 @@ class NativeDatabase:
                 chunk = list(itertools.islice(rows, size))
                 if not chunk:
                     break
-                self._insert_chunk(type_name, sql, declared, narrow, chunk)
+                stored += self._insert_chunk(type_name, sql, declared, narrow, chunk)
                 n += len(chunk)
                 if not was_active and every > 0 and n % every == 0:
                     self.commit()
                     self.begin()
             if not was_active:
                 self.commit()
-            return n
+            return stored
         except BaseException:
             if not was_active:
                 try:
@@ -1524,8 +1525,8 @@ class NativeDatabase:
 
     def _insert_chunk(
         self, type_name: str, sql: str, declared, narrow: bool, chunk
-    ) -> None:
-        """One chunk of ``insert_many`` inside the open transaction; see :meth:`insert_many` for the paths. ``declared`` is the
+    ) -> int:
+        """One chunk of ``insert_many`` inside the open transaction; returns how many rows were stored; see :meth:`insert_many` for the paths. ``declared`` is the
         ``columnar.Declared`` of the call, shared by its chunks. The chunk comes last: the ingest-integrity tests wrap this seam
         as ``(type_name, *lead, chunk)``.
 
@@ -1534,18 +1535,17 @@ class NativeDatabase:
         every row is inserted in the order given.
         """
         if lib.INSERT_ROWS:
-            if insert_rows_columnar(self, type_name, chunk, declared, narrow):
-                return
+            stored = insert_rows_columnar(self, type_name, chunk, declared, narrow)
+            if stored is not None:
+                return stored
             try:
                 payload = json_bulk_dumps_tagged(chunk)
             except (TypeError, ValueError):
-                self._insert_chunk_runs(type_name, sql, declared, narrow, chunk)
-                return
-            self._insert_rows_json(type_name, payload, narrow)
-            return
-        self._insert_chunk_per_row(sql, chunk)
+                return self._insert_chunk_runs(type_name, sql, declared, narrow, chunk)
+            return self._insert_rows_json(type_name, payload, narrow)
+        return self._insert_chunk_per_row(sql, chunk)
 
-    def _insert_rows_json(self, type_name: str, payload: str, narrow: bool) -> None:
+    def _insert_rows_json(self, type_name: str, payload: str, narrow: bool) -> int:
         reply = json.loads(
             lib.call(
                 "arcadedbpy_insert_rows",
@@ -1557,14 +1557,16 @@ class NativeDatabase:
         )
         if not reply.get("ok"):
             raise _error(f"Failed to bulk-insert into '{type_name}'", reply)
+        return int(reply["n"])
 
     def _insert_chunk_runs(
         self, type_name: str, sql: str, declared, narrow: bool, chunk
-    ) -> None:
-        """A chunk with a row the JSON text cannot carry: runs of carriable rows go in bulk, the other rows one statement each, in order."""
+    ) -> int:
+        """A chunk with a row the JSON text cannot carry: runs of carriable rows go in bulk, the other rows one statement each, in order. Returns how many were stored."""
         ok = [bulk_row_ok(row) for row in chunk]
         n = len(chunk)
         start = 0
+        stored = 0
         while start < n:
             end = start
             while end < n and ok[end] == ok[start]:
@@ -1573,22 +1575,41 @@ class NativeDatabase:
             carriable = ok[start]
             start = end
             if not carriable:
-                self._insert_chunk_per_row(sql, run)
-            elif not insert_rows_columnar(self, type_name, run, declared, narrow):
-                self._insert_rows_json(type_name, json_bulk_dumps_tagged(run), narrow)
+                stored += self._insert_chunk_per_row(sql, run)
+                continue
+            done = insert_rows_columnar(self, type_name, run, declared, narrow)
+            if done is None:
+                done = self._insert_rows_json(
+                    type_name, json_bulk_dumps_tagged(run), narrow
+                )
+            stored += done
+        return stored
 
-    def _insert_chunk_per_row(self, sql: str, rows) -> None:
+    def _insert_chunk_per_row(self, sql: str, rows) -> int:
+        """The INSERT statement per row; returns how many rows were stored (a vetoed insert yields a record without an identity)."""
         if lib.EXEC_MANY:
             # the same statement per row, but all rows in one crossing (arcadedbpy_exec_many), not one call per row
-            self._command_many("sql", sql, [{"row": row} for row in rows])
-            return
+            reply = self._command_many_reply("sql", sql, [{"row": row} for row in rows])
+            return int(reply["saved"])
+        stored = 0
         for row in rows:
-            self.command("sql", sql, {"row": row}).close()
+            result = self.command("sql", sql, {"row": row})
+            try:
+                for record in result:
+                    if record.get_identity() is not None:
+                        stored += 1
+            finally:
+                result.close()
+        return stored
 
     def _command_many(self, language: str, command: str, rows) -> int:
         """Experimental (phase 8): the statement once per row of ``rows`` (each a list of positional values or a dict of named values),
         all in one crossing and in the open transaction; the cursors are drained and closed. Not part of the public API.
         """
+        return self._command_many_reply(language, command, rows)["n"]
+
+    def _command_many_reply(self, language: str, command: str, rows) -> dict:
+        """:meth:`_command_many` with the whole reply: ``n`` statements run, ``saved`` results that carry a record identity."""
         self._check_not_closed()
         payload = json.dumps([_prep_row(r) for r in rows], default=row_default)
         reply = json.loads(
@@ -1602,12 +1623,12 @@ class NativeDatabase:
         )
         if not reply.get("ok"):
             raise _error("Command failed", reply)
-        return reply["n"]
+        return reply
 
     def _drain_parallel(self, tokens):
         """Waits for the async writers, then reads, and so removes, the failure token of every parallel load handed in. Returns
-        ``(problem, failed, first)``: the error of the wait or of a read (or None), the failed records the writers reported on all the
-        tokens and the first failure's text. The tokens are read whatever the wait did: an unread token keeps its entries for good.
+        ``(problem, failed, first, saved)``: the error of the wait or of a read (or None), the failed records the writers reported on all the
+        tokens, the first failure's text and the records the writers stored (a ``before_create`` listener may veto a record). The tokens are read whatever the wait did: an unread token keeps its entries for good.
         """
         from . import extras
 
@@ -1616,7 +1637,7 @@ class NativeDatabase:
             self._async().wait_completion()
         except Exception as e:
             problem = e
-        failed, first = 0, None
+        failed, first, saved = 0, None, 0
         for token in tokens:
             try:
                 result = extras.failures(self, token)
@@ -1626,7 +1647,8 @@ class NativeDatabase:
             if result["count"] and first is None:
                 first = result["first"]
             failed += result["count"]
-        return problem, failed, first
+            saved += result["saved"]
+        return problem, failed, first, saved
 
     def _abandon_parallel(self, tokens):
         """A parallel load that is being interrupted: waits for the writers (they run on) and removes the tokens; the error that is on its
@@ -1638,7 +1660,7 @@ class NativeDatabase:
         """The error for a parallel load that failed while handing rows to the writers: waits for the queue to drain first, so
         the caller sees a final state, and says that the rows handed over before the failure may have been stored.
         """
-        _, failed, _ = self._drain_parallel(tokens)
+        _, failed, _, _ = self._drain_parallel(tokens)
         text = str(error)
         prefix = "Failed to bulk-insert: "
         if text.startswith(prefix):
@@ -1680,9 +1702,11 @@ class NativeDatabase:
         return self._finish_parallel(type_name, tokens, n)
 
     def _finish_parallel(self, type_name, tokens, n) -> int:
-        """The end of a parallel load: wait for the async writers, then read the failure count of every token and raise when a record failed."""
+        """The end of a parallel load: wait for the async writers, then read the failure count of every token and raise when a record failed.
+        Returns the number of records the writers stored (``n`` is the number handed over).
+        """
         try:
-            problem, n_failed, first = self._drain_parallel(tokens)
+            problem, n_failed, first, saved = self._drain_parallel(tokens)
         except BaseException:
             self._abandon_parallel(
                 tokens
@@ -1697,7 +1721,7 @@ class NativeDatabase:
                 f"Failed to bulk-insert into '{type_name}': the parallel writers reported {n_failed} failed record(s) "
                 f"of {n}; the rest may have been stored (first failure: {first})"
             )
-        return n
+        return saved
 
     def _kind_of(self, type_name):
         """'v', 'e' or 'd' for a type (cached): which wrapper a record of that type gets."""

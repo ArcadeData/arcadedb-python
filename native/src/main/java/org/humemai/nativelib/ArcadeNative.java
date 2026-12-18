@@ -838,6 +838,7 @@ public final class ArcadeNative {
   public static CCharPointer execMany(final IsolateThread thread, final long h, final CCharPointer language, final CCharPointer text,
       final CCharPointer rowsJson) {
     int i = 0;
+    long saved = 0;
     try {
       final Database db = db(h);
       final String lang = str(language);
@@ -848,12 +849,14 @@ public final class ArcadeNative {
         final ResultSet rs = row instanceof Map<?, ?> m ? db.command(lang, sql, (Map<String, Object>) m)
             : db.command(lang, sql, ((List<Object>) row).toArray());
         if (rs != null) {
+          // "saved": the results that carry a record identity, so an INSERT that a before_create listener vetoed is not one (#693)
           while (rs.hasNext())
-            rs.next();
+            if (rs.next().getIdentity().isPresent())
+              saved++;
           rs.close();
         }
       }
-      return out("{\"ok\":true,\"n\":" + rows.size() + "}");
+      return out("{\"ok\":true,\"n\":" + rows.size() + ",\"saved\":" + saved + "}");
     } catch (final Throwable t) {
       final String e = errorJson(t);
       return out(e.substring(0, e.length() - 1) + ",\"at\":" + i + "}");
