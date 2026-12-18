@@ -410,6 +410,9 @@ class VectorIndex:
         quoted_type_name = _quote_identifier(type_name)
         quoted_id_property = _quote_identifier(id_property)
 
+        # lookup_by_key answers the record itself (its property is called vector_property); the query below answers a row whose
+        # column is called query_vector
+        vector_column = vector_property
         result = None
         try:
             result = self._database.lookup_by_key(type_name, [id_property], [key])
@@ -417,6 +420,7 @@ class VectorIndex:
             result = None
 
         if result is None:
+            vector_column = "query_vector"
             # Identifiers are quoted via _quote_identifier(); the user-supplied
             # `key` is passed as a `?` parameter, so this is not SQL injection.
             result = self._database.query(
@@ -433,7 +437,7 @@ class VectorIndex:
                 f"No record found in type '{type_name}' where {id_property} = {key!r}"
             )
 
-        query_vector = result.get("query_vector")
+        query_vector = result.get(vector_column)
         if query_vector is None:
             raise ArcadeDBError(
                 f"Record found for {id_property} = {key!r} "
