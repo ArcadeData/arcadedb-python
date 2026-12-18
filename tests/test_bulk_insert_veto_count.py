@@ -8,9 +8,6 @@ while records were missing. Every route of every entry is checked here with a li
 import numpy as np
 import pytest
 
-import arcadedb
-from arcadedb._native import NotOnNativeYet
-
 ROWS = (
     100  # at least core._TYPED_MIN_ROWS, so insert_many sends typed columns when it can
 )
@@ -27,17 +24,9 @@ def _stored(db, type_name="D"):
 
 
 def _check_count(db, returned, expected):
-    """The return value of a bulk insert is the number of records stored, and that is the expected number.
-
-    The native inserters (BulkOps, ArcadeNative) still return the rows sent. On that build the mismatch is reported as NOTYET, the
-    repo's marker for a known native gap that the parity run counts; the case passes once the native image counts stored rows (#693).
-    """
+    """The return value of a bulk insert is the number of records stored, and that is the expected number."""
     stored = _stored(db)
     assert stored == expected
-    if returned != stored and arcadedb.__backend__ == "native":
-        raise NotOnNativeYet(
-            f"the native bulk inserters return the rows sent ({returned}), not the rows stored ({stored}) (#693)"
-        )
     assert returned == stored
 
 

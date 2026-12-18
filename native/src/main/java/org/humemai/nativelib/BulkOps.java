@@ -12,6 +12,7 @@ import com.arcadedb.database.Database;
 import com.arcadedb.database.MutableDocument;
 import com.arcadedb.database.async.DatabaseAsyncExecutor;
 import com.arcadedb.database.async.ErrorCallback;
+import com.arcadedb.database.async.NewRecordCallback;
 import com.arcadedb.exception.NeedRetryException;
 import com.arcadedb.schema.EdgeType;
 import com.arcadedb.schema.VertexType;
@@ -32,7 +33,7 @@ import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
-import java.util.function.IntConsumer;
+import java.util.function.IntPredicate;
 
 final class BulkOps {
   private BulkOps() {
@@ -68,7 +69,7 @@ final class BulkOps {
       spec[SLOTS * c + 1] = bytes;
       pos += bytes;
     }
-    return insertColumns(db, type, h, spec, null);
+    return insertColumns(db, type, h, spec, null, null);
   }
 
   /**
@@ -83,10 +84,11 @@ final class BulkOps {
   static String insertColumnsReply(final Database db, final String type, final String header, final long[] spec) {
     final Map<String, Object> h = (Map<String, Object>) Json.parse(header);
     if (!Boolean.TRUE.equals(h.get("parallel")))
-      return "{\"ok\":true,\"n\":" + insertColumns(db, type, h, spec, null) + "}";
+      return "{\"ok\":true,\"n\":" + insertColumns(db, type, h, spec, null, null) + "}";
     if (!(h.get("fid") instanceof Number fid))
       throw new IllegalArgumentException("a parallel columnar insert needs a failure token (header \"fid\", from the \"token\" operation)");
-    return "{\"ok\":true,\"n\":" + insertColumns(db, type, h, spec, NativeExtras.FailureToken.of(fid.longValue()).onError) + "}";
+    final NativeExtras.FailureToken token = NativeExtras.FailureToken.of(fid.longValue());
+    return "{\"ok\":true,\"n\":" + insertColumns(db, type, h, spec, token.onError, token.onStored) + "}";
   }
 
   /**
@@ -97,7 +99,7 @@ final class BulkOps {
    */
   static long handColumns(final Database db, final String type, final Map<String, Object> header, final long[] spec,
       final NativeExtras.RecordHooks hooks) {
-    return insertColumns(db, type, header, spec, hooks);
+    return insertColumns(db, type, header, spec, hooks, null);
   }
 
   /**
@@ -122,7 +124,7 @@ final class BulkOps {
    */
   @SuppressWarnings("unchecked")
   private static long insertColumns(final Database db, final String type, final Map<String, Object> h, final long[] spec,
-      final ErrorCallback onError) {
+      final ErrorCallback onError, final NewRecordCallback onStored) {
     final int commitEvery = ((Number) h.get("commit")).intValue();
     final boolean narrow = Boolean.TRUE.equals(h.get("narrow"));
     final Table table = Table.of(h, spec);
@@ -142,7 +144,7 @@ final class BulkOps {
           if (onError instanceof NativeExtras.RecordHooks hooks)
             hooks.submit(async, doc, handed); // an async create_record batch: each record has its own callbacks
           else
-            async.createRecord(doc, null, onError);
+            async.createRecord(doc, onStored, onError);
         }
       } catch (final Throwable t) {
         // the records handed over before the failure are the writers' now, whatever this call does
@@ -150,12 +152,20 @@ final class BulkOps {
       }
       return n;
     }
-    writeChunks(db, n, commitEvery, i -> {
+    return writeChunks(db, n, commitEvery, i -> {
       final MutableDocument doc = vertex ? db.newVertex(type) : db.newDocument(type);
       setRow(doc, i, table, narrow);
-      doc.save();
+      return saved(doc);
     });
-    return n;
+  }
+
+  /**
+   * Saves the document and tells whether it was written: a before_create listener that vetoes the record makes save() return without an
+   * error and without an identity, so the row is not counted among the stored ones (#693).
+   */
+  private static boolean saved(final MutableDocument doc) {
+    doc.save();
+    return doc.getIdentity() != null;
   }
 
   /**
@@ -167,26 +177,32 @@ final class BulkOps {
   private static final long MAX_COMMIT_RETRY_DELAY_MS = 10_000L;
 
   /**
-   * Writes rows [0, n) with writeRow (build and save row i), in transactions opened here: one per commitEvery rows (0: one for all). A
+   * Writes rows [0, n) with writeRow (build and save row i; true when the record was stored, false when a listener vetoed it), in transactions opened here: one per commitEvery rows (0: one for all). A
    * chunk whose save or commit raises a NeedRetryException (an MVCC conflict with another writer, a lock timeout) is rolled back and
    * written again from its first row after a back-off, up to COMMIT_RETRIES times; after the last attempt the error is thrown unchanged.
    * Any other failure rolls the open chunk back and is thrown; the chunks committed before it stay. A transaction the caller opened is the
-   * caller's: the rows join it, nothing is committed, rolled back or retried here.
+   * caller's: the rows join it, nothing is committed, rolled back or retried here. Returns the number of rows stored (a chunk that is
+   * written again counts once).
    */
-  private static void writeChunks(final Database db, final int n, final int commitEvery, final IntConsumer writeRow) {
+  private static long writeChunks(final Database db, final int n, final int commitEvery, final IntPredicate writeRow) {
+    long stored = 0;
     if (db.isTransactionActive()) {
       for (int i = 0; i < n; i++)
-        writeRow.accept(i);
-      return;
+        if (writeRow.test(i))
+          stored++;
+      return stored;
     }
     for (int from = 0; from < n;) {
       final int to = commitEvery > 0 ? (int) Math.min((long) n, (long) from + commitEvery) : n;
       for (int attempt = 0;;) {
         try {
+          long inChunk = 0;
           db.begin();
           for (int i = from; i < to; i++)
-            writeRow.accept(i);
+            if (writeRow.test(i))
+              inChunk++;
           db.commit();
+          stored += inChunk;
           break;
         } catch (final NeedRetryException e) {
           if (!rollbackQuietly(db, e) || ++attempt > COMMIT_RETRIES)
@@ -199,6 +215,7 @@ final class BulkOps {
       }
       from = to;
     }
+    return stored;
   }
 
   /** Rolls back the open transaction, if any; false when the rollback itself failed (the failure is added to e as suppressed). */
@@ -575,8 +592,8 @@ final class BulkOps {
       final MutableDocument doc = vertex ? db.newVertex(type) : db.newDocument(type);
       for (final Map.Entry<String, Object> e : row.entrySet())
         doc.set(e.getKey(), narrow ? narrowedDeep(e.getValue()) : e.getValue());
-      doc.save();
-      count[0]++;
+      if (saved(doc))
+        count[0]++;
     });
     return count[0];
   }

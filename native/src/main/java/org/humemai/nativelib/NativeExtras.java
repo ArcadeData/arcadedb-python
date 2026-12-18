@@ -704,6 +704,8 @@ public final class NativeExtras {
 
   private static final Map<Long, AtomicLong> ASYNC_FAILS = new ConcurrentHashMap<>();
   private static final Map<Long, AtomicReference<Throwable>> ASYNC_FIRST = new ConcurrentHashMap<>();
+  /** The records the writers stored, per failure token (a record that a before_create listener vetoed has no identity and is not counted, #693). */
+  private static final Map<Long, AtomicLong> ASYNC_SAVED = new ConcurrentHashMap<>();
 
   /**
    * A failure token for one parallel load: the id the caller reads (and so removes) with the "failures" operation, and the callback that
@@ -714,12 +716,20 @@ public final class NativeExtras {
     final long fid;
     final AtomicLong count;
     final AtomicReference<Throwable> first;
+    final AtomicLong saved;
     final ErrorCallback onError;
+    /** The writers' new-record callback: counts a record that has an identity. */
+    final com.arcadedb.database.async.NewRecordCallback onStored;
 
-    private FailureToken(final long fid, final AtomicLong count, final AtomicReference<Throwable> first) {
+    private FailureToken(final long fid, final AtomicLong count, final AtomicReference<Throwable> first, final AtomicLong saved) {
       this.fid = fid;
       this.count = count;
       this.first = first;
+      this.saved = saved;
+      this.onStored = rec -> {
+        if (rec.getIdentity() != null)
+          saved.incrementAndGet();
+      };
       this.onError = t -> {
         count.incrementAndGet();
         first.compareAndSet(null, t);
@@ -728,7 +738,8 @@ public final class NativeExtras {
 
     /** A new token, registered for the "failures" operation. */
     static FailureToken create() {
-      final FailureToken token = new FailureToken(ArcadeNative.IDS.getAndIncrement(), new AtomicLong(), new AtomicReference<>());
+      final FailureToken token = new FailureToken(ArcadeNative.IDS.getAndIncrement(), new AtomicLong(), new AtomicReference<>(), new AtomicLong());
+      ASYNC_SAVED.put(token.fid, token.saved);
       ASYNC_FAILS.put(token.fid, token.count);
       ASYNC_FIRST.put(token.fid, token.first);
       return token;
@@ -738,15 +749,17 @@ public final class NativeExtras {
     static FailureToken of(final long fid) {
       final AtomicLong count = ASYNC_FAILS.get(fid);
       final AtomicReference<Throwable> first = ASYNC_FIRST.get(fid);
-      if (count == null || first == null)
+      final AtomicLong saved = ASYNC_SAVED.get(fid);
+      if (count == null || first == null || saved == null)
         throw new IllegalArgumentException("unknown failure token " + fid + " (already read, or never created)");
-      return new FailureToken(fid, count, first);
+      return new FailureToken(fid, count, first, saved);
     }
 
     /** The load failed before it returned: the caller gets the error, not a token to read failures from. */
     void drop() {
       ASYNC_FAILS.remove(fid);
       ASYNC_FIRST.remove(fid);
+      ASYNC_SAVED.remove(fid);
     }
   }
 
@@ -1154,7 +1167,7 @@ public final class NativeExtras {
             final boolean narrow = Boolean.TRUE.equals(a.get("narrow")) && BulkOps.rowCarriedByText(values);
             for (final Map.Entry<String, Object> e : values.entrySet())
               doc.set(e.getKey(), narrow ? BulkOps.narrowedDeep(e.getValue()) : e.getValue());
-            ex.createRecord(doc, null, onError);
+            ex.createRecord(doc, token.onStored, onError);
           }
         } catch (final Throwable t) {
           token.drop(); // the caller gets the error, not a token to read failures from
@@ -1169,8 +1182,10 @@ public final class NativeExtras {
         final long fid = ((Number) a.get("fid")).longValue();
         final AtomicLong count = ASYNC_FAILS.remove(fid);
         final AtomicReference<Throwable> firstRef = ASYNC_FIRST.remove(fid);
+        final AtomicLong savedRef = ASYNC_SAVED.remove(fid);
         final Throwable first = firstRef == null ? null : firstRef.get();
-        final StringBuilder sb = new StringBuilder("{\"ok\":true,\"count\":").append(count == null ? 0 : count.get()).append(",\"first\":");
+        final StringBuilder sb = new StringBuilder("{\"ok\":true,\"count\":").append(count == null ? 0 : count.get()).append(",\"saved\":")
+            .append(savedRef == null ? 0 : savedRef.get()).append(",\"first\":");
         if (first == null)
           sb.append("null");
         else

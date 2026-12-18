@@ -43,7 +43,7 @@ def _send(db, type_name, packed, rows, commit_every, prefix, fid=None, narrow=Fa
 def insert_columns_fast(
     db, type_name, columns, commit_every, declared=None, prefix="Failed to bulk-insert"
 ):
-    """Insert ``columns`` (name -> column) in one crossing and return the row count, or None when a column cannot be sent this way.
+    """Insert ``columns`` (name -> column) in one crossing and return the number of rows stored (a ``before_create`` listener may veto a row), or None when a column cannot be sent this way.
 
     ``declared``: a dict of declared property types when the caller already knows them (the DataFrame path), the call's
     :class:`columnar.Declared` when it goes on to another entry after this one, else they are read from the schema if a column needs them.
@@ -58,7 +58,7 @@ def insert_columns_fast(
 
 
 def insert_columns_parallel(db, type_name, columns, declared=None):
-    """Hand ``columns`` (name -> column) to the async writers in one crossing, wait for them and return the row count, or None when a
+    """Hand ``columns`` (name -> column) to the async writers in one crossing, wait for them and return the number of records stored, or None when a
     column cannot be sent this way (nothing was handed over then). A record that a writer rejects raises
     (``Database._finish_parallel``), as for ``insert_many(parallel=True)``, and so does an interrupt, after the writers have finished:
     the failure token is made before the crossing, so the call always has the id to wait for and to read.
@@ -79,33 +79,32 @@ def insert_columns_parallel(db, type_name, columns, declared=None):
     except BaseException:
         db._abandon_parallel([fid])  # a ^C: the writers still run, so wait for them
         raise
-    return db._finish_parallel(type_name, [fid], rows)
+    return db._finish_parallel(type_name, [fid], rows)  # the records the writers stored
 
 
 def insert_rows_columnar(db, type_name, chunk, declared=None, narrow=False):
     """One ``insert_many`` chunk (a list of dicts with the same keys) through the columnar entry inside the caller's transaction (no
-    commit here). Returns True when it was sent, False when the chunk needs the JSON path.
+    commit here). Returns the number of rows stored (a ``before_create`` listener may veto a row), or None when the chunk needs the JSON path.
 
     ``declared``: the :class:`columnar.Declared` of the call, so that its chunks read the schema once between them (a chunk on its own
     reads it when a column needs it). ``narrow`` (insert_many): a whole number that fits an int is stored as an Integer; the
     other callers of the row path (insert_columns, the DataFrame paths) leave it off and store Long, as on the JVM build.
     """
     if not _usable():
-        return False
+        return None
     columns = columnar.rows_to_columns(chunk)
     if columns is None:
-        return False
+        return None
     packed = columnar.pack(
         columns,
         columnar.declared_for(db, type_name, declared),
         lists=narrow and lib.COLP_LISTS,
     )
     if packed is None:
-        return False
+        return None
     rows, cols = packed
     prefix = f"Failed to bulk-insert into '{type_name}'"
-    _send(db, type_name, cols, rows, 0, prefix, narrow=narrow)
-    return True
+    return int(_send(db, type_name, cols, rows, 0, prefix, narrow=narrow)["n"])
 
 
 def rids_of(out):
