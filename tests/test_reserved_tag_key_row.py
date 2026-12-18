@@ -52,3 +52,16 @@ def test_a_nan_beside_the_key_still_decodes(temp_db):
     ).to_json_list()
     assert rows == [{KEY: ["f", "NaN"], "other": 1}]
     assert not math.isnan(rows[0]["other"])
+
+
+@pytest.mark.parametrize("payload", [["f", "NaN"], ["D", "2020-01-01"], 7])
+def test_a_map_parameter_with_the_key_round_trips(temp_db, payload):
+    temp_db.command("sql", "CREATE DOCUMENT TYPE Holder")
+    with temp_db.transaction():
+        temp_db.command("sql", "INSERT INTO Holder SET m = :m", {"m": {KEY: payload}})
+        temp_db.command(
+            "sql", "INSERT INTO Holder SET m = :m", {"m": {KEY: payload, "x": 1}}
+        )
+    rows = temp_db.query("sql", "SELECT m FROM Holder").to_list()
+    assert [r["m"] for r in rows] == [{KEY: payload}, {KEY: payload, "x": 1}]
+    assert not isinstance(rows[0]["m"], (float, str))
