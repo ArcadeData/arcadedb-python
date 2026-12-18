@@ -39,9 +39,7 @@ def test_to_list_keeps_the_property(temp_db, name):
 def test_a_map_value_with_the_key_is_kept(temp_db):
     temp_db.command("sql", "CREATE DOCUMENT TYPE Holder")
     with temp_db.transaction():
-        temp_db.command(
-            "sql", "INSERT INTO Holder SET m = :m", {"m": {KEY: ["f", "NaN"]}}
-        )
+        temp_db.command("sql", f"INSERT INTO Holder SET m = {{'{KEY}': ['f', 'NaN']}}")
     rows = temp_db.query("sql", "SELECT m FROM Holder").to_json_list()
     value = rows[0]["m"]
     assert isinstance(value, dict) and not isinstance(value, float)

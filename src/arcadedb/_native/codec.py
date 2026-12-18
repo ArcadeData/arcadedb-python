@@ -142,8 +142,7 @@ def _prep(value, binary=False):
     if t in _PLAIN:
         return value
     if isinstance(value, Mapping):
-        # a map with the tag key itself goes as a tagged map, or the engine would read it as a tag
-        if all(type(k) is str and k != TAG for k in value):
+        if all(type(k) is str for k in value):
             return {k: _prep(v, binary) for k, v in value.items()}
         return {
             TAG: [
