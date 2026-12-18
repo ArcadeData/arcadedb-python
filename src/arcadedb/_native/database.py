@@ -1596,7 +1596,7 @@ class NativeDatabase:
             result = self.command("sql", sql, {"row": row})
             try:
                 for record in result:
-                    if record.get_identity() is not None:
+                    if record.get_rid() is not None:
                         stored += 1
             finally:
                 result.close()
