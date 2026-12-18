@@ -346,7 +346,7 @@ A large `IMPORT DATABASE` runs faster when the heap starts larger. Set the initi
 export ARCADEDB_NATIVE_ISOLATE_ARGS="-Xms1g"
 ----
 
-`-Xms` sets the initial size only, so the default maximum stays. In a test of `{native-pkg-name}` 26.11.1.post4, a graph of 400,000 vertices and 2,000,000 edges imported in 72 s instead of 94 s (0.77 times the default, 95% interval 0.76 to 0.77), and a graph of 100,000 vertices in 11.8 s instead of 13.3 s. The cost is memory: the peak of the importing process rose from 824 MiB to 1,172 MiB for the larger graph. The test ran on two cores of one laptop (https://github.com/ArcadeData/arcadedb-python/issues/369[#369]), so measure on your own data.
+`-Xms` sets the initial size only, so the default maximum stays. In a test of `{native-pkg-name}` 26.12.1 with a maximum heap of 3 GB, a graph of 400,000 vertices and 2,000,000 edges imported in 32.2 s instead of 38.4 s (0.84 times the default, 0.77 to 0.86 over 5 rounds), and a graph of 100,000 vertices and 500,000 edges in 6.8 s instead of 8.0 s (0.84 times the default, 0.83 to 0.87 over 5 rounds). The cost is memory: the peak of the importing process rose from 918 MiB to 1,274 MiB for the larger graph, and from 324 MiB to 622 MiB for the smaller one. 512 MiB gave less of the gain at the larger size, and 3 GB gave little more than 1 GB for more memory. The test ran on 4 cores of a host that ran other jobs at the same time, with the settings taking turns (https://github.com/ArcadeData/arcadedb-python/issues/647[#647]), so measure on your own data.
 
 [[native-limits]]
 === Limits of the native build
