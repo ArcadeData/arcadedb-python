@@ -541,7 +541,7 @@ def test_mutation_inside_insert_many(store, small_chunks, monkeypatch, fault):
         seen.append(len(chunk))
         if len(seen) == 2:
             if fault == "skip_a_chunk":
-                return None
+                return 0  # the chunk seam returns the number of rows it stored (the native one ignores it)
             if fault == "drop_the_last_row_of_a_chunk":
                 chunk = chunk[:-1]
             else:
