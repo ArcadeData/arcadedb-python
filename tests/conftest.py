@@ -81,6 +81,8 @@ if BACKEND != "native":
     collect_ignore.append("test_native_column_frames_reference.py")
     # Java -> Python upcalls (Python functions in SQL) exist on the native build only
     collect_ignore.append("test_native_udf.py")
+    # the async transaction scope commits only on an explicit success reply of the Python callback (the upcall exists on the native build only)
+    collect_ignore.append("test_native_async_tx_reply.py")
     # how find_nearest hands the query vector to the native library (the codec's side buffer)
     collect_ignore.append("test_native_find_nearest_params.py")
     # find_nearest(include_vector=False) on the native wheel fills a hit's vector on first use (counts lookups of the native wrapper)

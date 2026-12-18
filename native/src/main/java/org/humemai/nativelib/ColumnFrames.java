@@ -179,6 +179,25 @@ final class ColumnFrames {
   }
 
   /**
+   * The facets of a FACETS query ride on the frame that ends the rows, as they ride on the JSON reply that drains the cursor (the
+   * cursor is closed with that frame, so Python could not ask later): {@code "facets"} is their JSON text as a string (Python reads
+   * it as a reply is read, with the tagged values), {@code "ferr"} the error object of computing them, raised when they are read.
+   * A statement without a FACETS clause adds nothing.
+   */
+  private static void appendFacets(final StringBuilder hdr, final ResultSet rs) {
+    try {
+      final StringBuilder facets = new StringBuilder();
+      if (FacetsReply.append(facets, rs)) {
+        hdr.append(",\"facets\":");
+        NativeCodec.quote(hdr, facets.toString());
+      }
+    } catch (final Throwable t) {
+      hdr.append(",\"ferr\":");
+      NativeCodec.quote(hdr, ArcadeNative.errorJson(t));
+    }
+  }
+
+  /**
    * The next frame of the cursor. {@code pinned} is the column set, or null to take the union of the names of the rows of this frame, in
    * order of first appearance. With {@code micros} a naive datetime column is epoch microseconds ("dtu") and a column with a DATE, a
    * time-zone-aware temporal or a year Python cannot hold is "json".
@@ -489,7 +508,10 @@ final class ColumnFrames {
       body.write(nulls, 0, nulls.length);
       body.write(colBuf, 0, colBuf.length);
     }
-    hdr.append("]}");
+    hdr.append(']');
+    if (done)
+      appendFacets(hdr, rs);
+    hdr.append('}');
 
     final byte[] headerBytes = hdr.toString().getBytes(StandardCharsets.UTF_8);
     final byte[] bodyBytes = body.toByteArray();

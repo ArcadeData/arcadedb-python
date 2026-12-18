@@ -1189,6 +1189,8 @@ class NativeAsyncExecutor:
 
         def run(message):
             tx_block()
+            # the engine commits only on this reply: no reply (a callback that failed before it wrote) rolls back
+            return {"ok": True}
 
         args = {"cb": _register(run)}
         if retries is not None:

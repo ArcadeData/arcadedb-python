@@ -68,19 +68,19 @@ _TYPED_SIMPLE = {
 # NaN and the infinities: JSON has no literal for them and the engine's writers make null of them, so the
 # bridge (RowBatcher, ColumnBatcher) writes each one as {"\u0001": ["f", "NaN"]} (the text is Double.toString).
 _NONFINITE_KIND = "f"
+_MAP_KIND = "m"
 _NONFINITE_TEXT = frozenset(("NaN", "Infinity", "-Infinity"))
 
 
 def _nonfinite_hook(obj):
     """The json object_hook that turns the bridge's non-finite tag back into a float."""
     tagged = obj.get(_TYPED_TAG)
-    if (
-        isinstance(tagged, list)
-        and len(tagged) == 2
-        and tagged[0] == _NONFINITE_KIND
-        and tagged[1] in _NONFINITE_TEXT
-    ):
-        return float(tagged[1])
+    if len(obj) == 1 and isinstance(tagged, list) and len(tagged) == 2:
+        if tagged[0] == _NONFINITE_KIND and tagged[1] in _NONFINITE_TEXT:
+            return float(tagged[1])
+        if tagged[0] == _MAP_KIND and isinstance(tagged[1], list):
+            # a row or a map that has the tag key itself (RowBatcher.tagMap): [[name, value], ...]
+            return {name: value for name, value in tagged[1]}
     return obj
 
 

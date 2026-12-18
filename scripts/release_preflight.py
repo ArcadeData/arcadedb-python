@@ -62,6 +62,13 @@ TEST_WORKFLOWS = (
     "test-jvm.yml",
     "test-python-examples.yml",
 )
+# The name each workflow gives its test job. A run that only planned (a push that touched no code) succeeds with every test job
+# skipped, and a skipped job is not a failure: without this a run that tested nothing would pass (e).
+TEST_JOB_PREFIX = {
+    "test-native.yml": "Parity against the installed wheel",
+    "test-jvm.yml": "Test arcadedb (",
+    "test-python-examples.yml": "Test Python Examples (",
+}
 BAR_VARIABLE = "ARCADEDB_NATIVE_READINESS_BAR_MET"
 HTTP_TIMEOUT = 30
 SCRIPTS = Path(__file__).resolve().parent
@@ -375,6 +382,20 @@ def check_ci(repo: str) -> list[Result]:
             results.append(Result("FAIL", check, evidence + detail))
         elif counts.get("success", 0) == 0:
             results.append(Result("FAIL", check, evidence + "; no job succeeded"))
+        elif not any(
+            str(j.get("name", "")).startswith(TEST_JOB_PREFIX[workflow])
+            and j.get("conclusion") == "success"
+            for j in jobs
+        ):
+            results.append(
+                Result(
+                    "FAIL",
+                    check,
+                    evidence
+                    + f"; the test job did not run ({TEST_JOB_PREFIX[workflow]!r} has no success: the run was skipped). "
+                    "Run the workflow on main (workflow_dispatch)",
+                )
+            )
         else:
             results.append(Result("PASS", check, evidence))
     return results

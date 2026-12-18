@@ -123,6 +123,8 @@ public final class RowBatcher {
       return out != null ? out : value;
     }
     if (value instanceof Map<?, ?> map) {
+      if (map.containsKey(TAG))
+        return tagMap(map);
       Map<Object, Object> out = null;
       int i = 0;
       for (final Map.Entry<?, ?> entry : map.entrySet()) {
@@ -144,6 +146,24 @@ public final class RowBatcher {
       return out != null ? out : value;
     }
     return value;
+  }
+
+  /**
+   * A map that has the tag key itself, written as a tagged map {@code {TAG: ["m", [[key, value], ...]]}} (as the native build does).
+   * Written as it is, a lone entry {@code {TAG: ["f", "NaN"]}} would be read back as the non-finite tag.
+   */
+  private static JSONObject tagMap(final Map<?, ?> map) {
+    final List<Object> pairs = new ArrayList<>(map.size());
+    for (final Map.Entry<?, ?> entry : map.entrySet()) {
+      final List<Object> pair = new ArrayList<>(2);
+      pair.add(String.valueOf(entry.getKey()));
+      pair.add(keepNonFinite(entry.getValue()));
+      pairs.add(pair);
+    }
+    final List<Object> payload = new ArrayList<>(2);
+    payload.add("m");
+    payload.add(pairs);
+    return new JSONObject().put(TAG, new JSONArray(payload));
   }
 
   private static JSONObject tag(final double nonFinite) {
@@ -191,6 +211,14 @@ public final class RowBatcher {
   }
 
   private static void appendRow(final StringBuilder sb, final Result row) {
+    if (row.getPropertyNames().contains(TAG)) {
+      // a row with a property named like the tag key: written as a tagged map, or a lone {TAG: [kind, payload]} reads as a tag
+      final Map<String, Object> properties = new LinkedHashMap<>();
+      for (final String property : row.getPropertyNames())
+        properties.put(property, row.getProperty(property));
+      sb.append(tagMap(properties));
+      return;
+    }
     final JSONObject obj = new JSONObject();
     for (final String property : row.getPropertyNames()) {
       // No conversion of our own: JSONObject.put anchors a LocalDate at UTC midnight whatever the JVM zone (#9037), writes a

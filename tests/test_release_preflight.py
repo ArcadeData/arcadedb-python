@@ -38,6 +38,16 @@ JOBS_OK = {
     "jobs": [
         {"name": "build", "conclusion": "success"},
         {"name": "x", "conclusion": "skipped"},
+        # the test job of each of the three workflows
+        {
+            "name": "Parity against the installed wheel (linux-x86_64, Python 3.13)",
+            "conclusion": "success",
+        },
+        {"name": "Test arcadedb (linux-amd64, Python 3.13)", "conclusion": "success"},
+        {
+            "name": "Test Python Examples (linux-amd64, Python 3.13)",
+            "conclusion": "success",
+        },
     ]
 }
 
@@ -329,6 +339,30 @@ def test_e_no_jobs_or_no_success(net):
     assert "no jobs" in _fails(_checks())[0].evidence
     net.jobs[7] = {"jobs": [{"name": "a", "conclusion": "skipped"}]}
     assert "no job succeeded" in _fails(_checks())[0].evidence
+
+
+def test_e_a_run_whose_test_jobs_were_skipped_is_not_green(net):
+    """A docs-only push skips the build and the test matrix: the plan job succeeds, every other job is skipped (#693)."""
+    net.jobs[7] = {
+        "jobs": [
+            {"name": "Plan the legs", "conclusion": "success"},
+            {
+                "name": "Parity against the installed wheel (linux-x86_64, Python 3.13)",
+                "conclusion": "skipped",
+            },
+            {
+                "name": "Test arcadedb (linux-amd64, Python 3.13)",
+                "conclusion": "skipped",
+            },
+            {
+                "name": "Test Python Examples (linux-amd64, Python 3.13)",
+                "conclusion": "skipped",
+            },
+        ]
+    }
+    fails = _fails(_checks())
+    assert len(fails) == 3 and all(f.check.startswith("(e)") for f in fails)
+    assert all("test job did not run" in f.evidence for f in fails)
 
 
 def test_e_gh_error_fails_closed(net):

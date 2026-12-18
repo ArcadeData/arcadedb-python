@@ -166,6 +166,33 @@ class TestResultSetFacets:
         assert rs.facets is None
         assert len(rs.to_list()) == 10
 
+    @pytest.mark.parametrize("read", ["to_columns", "to_arrow", "to_dataframe"])
+    def test_facets_survive_a_column_frame_read(self, test_db, read):
+        """The rows read as column frames (#693): the frame that ends the rows carried no facets on the native build, so ``facets`` was None."""
+        _docs(test_db)
+        if _older_engine_refuses(test_db, TERMS_Q):
+            return
+        # more rows than the first batch of the native build (16), so the frames end the rows, not the first reply
+        with test_db.transaction():
+            for i in range(10, 60):
+                test_db.command(
+                    "sql",
+                    "INSERT INTO FacetDoc SET id = ?, category = 'z', score = ?, ts = ?",
+                    i,
+                    10 * (i + 1),
+                    datetime(2024, 4, 20, 12, 0, 0),
+                )
+        reference = test_db.query("sql", TERMS_Q)
+        assert len(reference.to_list()) == 60
+        expected = _counted(reference.facets)
+        assert expected["category"]["buckets"]
+
+        rs = test_db.query("sql", TERMS_Q)
+        assert getattr(rs, read)() is not None
+        facets = rs.facets
+        assert facets is not None
+        assert _counted(facets) == expected
+
     def test_facets_of_a_closed_result_set_raise(self, test_db):
         _make_docs(test_db)
 
