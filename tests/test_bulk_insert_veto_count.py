@@ -9,14 +9,7 @@ import numpy as np
 import pytest
 
 import arcadedb
-
-# The native build has its own inserters (BulkOps, ArcadeNative) that still return the number of rows sent. A strict xfail, so the
-# first native build that counts the stored rows turns it red and the marker goes (#693).
-NATIVE_COUNTS_ROWS_SENT = pytest.mark.xfail(
-    arcadedb.__backend__ == "native",
-    reason="the native inserters return the rows sent, not the rows stored (#693)",
-    strict=True,
-)
+from arcadedb._native import NotOnNativeYet
 
 ROWS = (
     100  # at least core._TYPED_MIN_ROWS, so insert_many sends typed columns when it can
@@ -29,9 +22,23 @@ def _veto_odd(db, type_name="D"):
 
 
 def _stored(db, type_name="D"):
-    return (
-        db.query("sql", f"SELECT count(*) AS n FROM {type_name}").first().get("n")
-    )  # nosec B608 - test-owned name
+    query = f"SELECT count(*) AS n FROM {type_name}"  # nosec B608 - test-owned name
+    return db.query("sql", query).first().get("n")
+
+
+def _check_count(db, returned, expected):
+    """The return value of a bulk insert is the number of records stored, and that is the expected number.
+
+    The native inserters (BulkOps, ArcadeNative) still return the rows sent. On that build the mismatch is reported as NOTYET, the
+    repo's marker for a known native gap that the parity run counts; the case passes once the native image counts stored rows (#693).
+    """
+    stored = _stored(db)
+    assert stored == expected
+    if returned != stored and arcadedb.__backend__ == "native":
+        raise NotOnNativeYet(
+            f"the native bulk inserters return the rows sent ({returned}), not the rows stored ({stored}) (#693)"
+        )
+    assert returned == stored
 
 
 def _rows(n=ROWS):
@@ -56,17 +63,14 @@ ROUTES = {
 }
 
 
-@NATIVE_COUNTS_ROWS_SENT
 @pytest.mark.parametrize("route", ROUTES)
 def test_insert_many_returns_the_stored_count(temp_db, route):
     _veto_odd(temp_db)
     rows = ROUTES[route]()
     returned = temp_db.insert_many("D", rows)
-    assert _stored(temp_db) == len(rows) // 2
-    assert returned == _stored(temp_db)
+    _check_count(temp_db, returned, len(rows) // 2)
 
 
-@NATIVE_COUNTS_ROWS_SENT
 @pytest.mark.parametrize("route", ROUTES)
 def test_insert_many_inside_the_callers_transaction_returns_the_stored_count(
     temp_db, route
@@ -75,29 +79,26 @@ def test_insert_many_inside_the_callers_transaction_returns_the_stored_count(
     rows = ROUTES[route]()
     with temp_db.transaction():
         returned = temp_db.insert_many("D", rows)
-    assert returned == _stored(temp_db) == len(rows) // 2
+    _check_count(temp_db, returned, len(rows) // 2)
 
 
-@NATIVE_COUNTS_ROWS_SENT
 @pytest.mark.parametrize("route", ROUTES)
 def test_insert_many_commit_every_returns_the_stored_count(temp_db, route):
     _veto_odd(temp_db)
     rows = ROUTES[route]()
     returned = temp_db.insert_many("D", rows, commit_every=7)
-    assert returned == _stored(temp_db) == len(rows) // 2
+    _check_count(temp_db, returned, len(rows) // 2)
 
 
-@NATIVE_COUNTS_ROWS_SENT
 @pytest.mark.parametrize("route", ["json", "typed_columns", "per_row", "runs"])
 def test_insert_many_parallel_returns_the_stored_count(temp_db, route):
     _veto_odd(temp_db)
     rows = ROUTES[route]()
     returned = temp_db.insert_many("D", rows, parallel=True)
     temp_db.async_executor().wait_completion()
-    assert returned == _stored(temp_db) == len(rows) // 2
+    _check_count(temp_db, returned, len(rows) // 2)
 
 
-@NATIVE_COUNTS_ROWS_SENT
 @pytest.mark.parametrize("parallel", [False, True], ids=["serial", "parallel"])
 def test_insert_columns_returns_the_stored_count(temp_db, parallel):
     _veto_odd(temp_db)
@@ -106,10 +107,9 @@ def test_insert_columns_returns_the_stored_count(temp_db, parallel):
         "s": [f"x{i}" for i in range(ROWS)],
     }
     returned = temp_db.insert_columns("D", columns, parallel=parallel)
-    assert returned == _stored(temp_db) == ROWS // 2
+    _check_count(temp_db, returned, ROWS // 2)
 
 
-@NATIVE_COUNTS_ROWS_SENT
 @pytest.mark.parametrize("parallel", [False, True], ids=["serial", "parallel"])
 def test_insert_dataframe_returns_the_stored_count(temp_db, parallel):
     import pandas as pd
@@ -119,10 +119,9 @@ def test_insert_dataframe_returns_the_stored_count(temp_db, parallel):
         {"i": np.arange(ROWS, dtype=np.int64), "s": [f"x{i}" for i in range(ROWS)]}
     )
     returned = temp_db.insert_dataframe("D", frame, batch_size=30, parallel=parallel)
-    assert returned == _stored(temp_db) == ROWS // 2
+    _check_count(temp_db, returned, ROWS // 2)
 
 
-@NATIVE_COUNTS_ROWS_SENT
 @pytest.mark.parametrize("parallel", [False, True], ids=["serial", "parallel"])
 def test_insert_arrow_returns_the_stored_count(temp_db, parallel):
     import pyarrow as pa
@@ -135,7 +134,7 @@ def test_insert_arrow_returns_the_stored_count(temp_db, parallel):
         }
     )
     returned = temp_db.insert_arrow("D", table, batch_size=30, parallel=parallel)
-    assert returned == _stored(temp_db) == ROWS // 2
+    _check_count(temp_db, returned, ROWS // 2)
 
 
 def test_a_load_without_a_veto_still_returns_the_row_count(temp_db):
