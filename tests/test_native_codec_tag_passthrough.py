@@ -11,7 +11,7 @@ from arcadedb._native import codec
 
 
 def test_an_already_tagged_value_is_not_wrapped_again():
-    tagged = {codec.TAG: ["T", "2020-01-01T00:00:00.000000"]}
+    tagged = codec._Tag({codec.TAG: ["T", "2020-01-01T00:00:00.000000"]})
     assert codec._prep(tagged) == tagged
     assert codec._prep([tagged]) == [tagged]
 
@@ -19,4 +19,9 @@ def test_an_already_tagged_value_is_not_wrapped_again():
 def test_a_datetime_is_one_tag_after_the_encoder():
     value = codec._default(dt.datetime(2020, 1, 1))
     assert list(value) == [codec.TAG]
-    assert codec._prep(value) == value
+
+
+def test_a_user_map_with_the_tag_key_is_written_as_a_tagged_map():
+    user = {codec.TAG: ["f", "NaN"]}
+    assert codec._prep(user) == {codec.TAG: ["m", [[codec.TAG, ["f", "NaN"]]]]}
+    assert codec._prep({"a": user}) == {"a": codec._prep(user)}

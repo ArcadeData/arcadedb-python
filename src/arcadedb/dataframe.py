@@ -328,7 +328,7 @@ def _temporal_to_tagged(chunk, pa):
     """
     import numpy as np
 
-    from ._native.codec import TAG
+    from ._native.codec import TAG, _Tag
 
     types = pa.types
     mask = chunk.is_null().to_numpy(zero_copy_only=False)
@@ -346,20 +346,20 @@ def _temporal_to_tagged(chunk, pa):
             values.astype(np.int64).astype(f"datetime64[{unit}]").astype(str).tolist()
         )
         tag = "T"
-    return [None if m else {TAG: [tag, s]} for s, m in zip(text, mask)]
+    return [None if m else _Tag({TAG: [tag, s]}) for s, m in zip(text, mask)]
 
 
 def _scalars_to_tagged(kind: str, chunk):
     """A decimal or binary chunk as tagged values (``n`` decimal text, ``b`` base64) for the native backend."""
-    from ._native.codec import TAG
+    from ._native.codec import TAG, _Tag
 
     values = chunk.to_pylist()
     if kind == "decimal":
-        return [None if v is None else {TAG: ["n", str(v)]} for v in values]
+        return [None if v is None else _Tag({TAG: ["n", str(v)]}) for v in values]
     import base64
 
     return [
-        None if v is None else {TAG: ["b", base64.b64encode(v).decode("ascii")]}
+        None if v is None else _Tag({TAG: ["b", base64.b64encode(v).decode("ascii")]})
         for v in values
     ]
 

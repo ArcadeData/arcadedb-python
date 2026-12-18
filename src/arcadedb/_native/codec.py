@@ -23,6 +23,13 @@ _EPOCH_AWARE = datetime(1970, 1, 1, tzinfo=timezone.utc)
 _FLOAT_LIST_MIN = 64
 
 
+class _Tag(dict):
+    """A value that is already a tag (`{TAG: [kind, payload]}`) made by this package: `_prep` passes it on, while a user map that has the
+    tag key itself is written as a tagged map (#703)."""
+
+    __slots__ = ()
+
+
 class _ExactFloats:
     """A list of Python floats that float32 holds exactly: ``f32`` is the side-buffer form, ``values`` the list it stands for."""
 
@@ -142,7 +149,9 @@ def _prep(value, binary=False):
     if t in _PLAIN:
         return value
     if isinstance(value, Mapping):
-        if all(type(k) is str for k in value):
+        if t is _Tag:
+            return value
+        if TAG not in value and all(type(k) is str for k in value):
             return {k: _prep(v, binary) for k, v in value.items()}
         return {
             TAG: [
