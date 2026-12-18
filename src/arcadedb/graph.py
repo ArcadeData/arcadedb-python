@@ -145,6 +145,8 @@ class Document:
                 "Call .modify() first to get a mutable version."
             )
         self._java_document.set(name, convert_python_to_java(value))
+        # a new property is a new name: the names read before this call are stale
+        self._property_names_cache = None
         return self
 
     def save(self) -> "Document":

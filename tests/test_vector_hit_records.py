@@ -194,3 +194,32 @@ def test_options_and_by_key_hits_are_full_records(hit_db, include_vector):
         vecs[1], k=4, allowed_rids=wanted, include_vector=include_vector
     )
     assert {r.get_rid() for r, _ in filtered} <= set(wanted)
+
+
+def test_find_nearest_by_key_with_a_unique_index_on_the_id_property(temp_db):
+    """#693: with an index on the id property, ``lookup_by_key`` answers the record, and the vector was read from a column of the
+    query row's name, so the search raised "property is null" for a record that has the vector.
+    """
+    temp_db.command("sql", "CREATE VERTEX TYPE Doc")
+    temp_db.command("sql", "CREATE PROPERTY Doc.id INTEGER")
+    temp_db.command("sql", "CREATE PROPERTY Doc.embedding ARRAY_OF_FLOATS")
+    temp_db.command("sql", "CREATE INDEX ON Doc (id) UNIQUE")
+    vecs = np.random.default_rng(5).standard_normal((20, 4)).astype(np.float32)
+    with temp_db.transaction():
+        for i in range(20):
+            temp_db.command(
+                "sql",
+                "INSERT INTO Doc SET id = ?, embedding = ?",
+                i,
+                vecs[i].tolist(),
+            )
+    index = temp_db.create_vector_index(
+        "Doc", "embedding", dimensions=4, id_property="id"
+    )
+    hits = index.find_nearest_by_key(3, k=3)
+    assert hits[0][0].get("id") == 3
+    assert [r.get("id") for r, _ in hits] == [
+        r.get("id") for r, _ in index.find_nearest(vecs[3], k=3)
+    ]
+    with pytest.raises(arcadedb.ArcadeDBError, match="No record found"):
+        index.find_nearest_by_key(999, k=3)

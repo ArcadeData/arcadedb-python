@@ -757,3 +757,21 @@ def test_lookup_by_rid_refusals_name_the_record_id(temp_db_path):
         # the refused texts did nothing to the data
         assert db.query("sql", "SELECT count(*) AS c FROM Person").first().get("c") == 2
         assert db.lookup_by_rid(rids[0]).get_rid() == rids[0]
+
+
+def test_a_property_set_after_a_read_of_the_names_is_listed(temp_db_path):
+    """#693: ``get_property_names()`` and ``to_dict(convert_types=False)`` read the names once and kept them, so a property set
+    afterwards was missing from both until the record was read again."""
+    with arcadedb.create_database(temp_db_path) as db:
+        db.command("sql", "CREATE DOCUMENT TYPE Note")
+        with db.transaction():
+            note = db.new_document("Note").set("a", 1)
+            assert note.get_property_names() == ["a"]
+            note.set("b", 2)
+            assert note.get_property_names() == ["a", "b"]
+            assert list(note.to_dict(convert_types=False)) == ["a", "b"]
+            note.save()
+            changed = db.lookup_by_rid(note.get_rid()).modify()
+            assert changed.get_property_names() == ["a", "b"]
+            changed.set("c", 3)
+            assert changed.get_property_names() == ["a", "b", "c"]
