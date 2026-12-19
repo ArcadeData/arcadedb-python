@@ -110,7 +110,120 @@ What to do with it:
 
 The JVM package is only partly read, so this page gives it no full recommendation. In the rerun, 21 of 24 point-read rows have a verdict and all 21 are faster with an index: 53.2 to 231.9 µs against 61.0 to 75.1 ms with no index (ratios 0.001 to 0.004). Of its range rows, 4 of 12 are read (the A/A control of one key type was just outside the band for the rest); the ratios are 0.012 to 0.015 with `NOTUNIQUE` and `UNIQUE` and 0.950 to 1.023 with `UNIQUE_HASH`, the same pattern as the native package, but the rule does not read the rest, so take this as the direction and not as a measured figure. All 12 `ORDER BY ... LIMIT` rows with an index are too noisy to read, so the study says nothing about that query on the JVM package.
 
-Where the figures come from: the https://github.com/ArcadeData/arcadedb-python/issues/357#issuecomment-7617419232[result comment] (native table and ranges) and the https://github.com/ArcadeData/arcadedb-python/issues/357#issuecomment-7619597874[rerun comment] (the JVM figures) of ArcadeData/arcadedb-python#357. One laptop, one key column, one thread, default engine settings; not measured are other row counts, composite keys, null keys and concurrent writers. The write side of the same choice (build before or after the load) is ArcadeData/arcadedb-python#362.
+Where the figures come from: the https://github.com/ArcadeData/arcadedb-python/issues/357#issuecomment-7617419232[result comment] (native table and ranges) and the https://github.com/ArcadeData/arcadedb-python/issues/357#issuecomment-7619597874[rerun comment] (the JVM figures) of ArcadeData/arcadedb-python#357. One laptop, one key column, one thread, default engine settings; not measured are other row counts, composite keys, null keys and concurrent writers. The write side of the same choice (build before or after the load) is the next section.
+
+== When to create a UNIQUE or UNIQUE_HASH index: before or after a bulk load
+
+Create the index after the load. On the native package, creating a `UNIQUE` or `UNIQUE_HASH` index on the empty type before the load was slower than creating it once the rows are stored, in all 8 cases measured: the wall time of the whole run (index, load, clean close) was 1.060 to 2.446 times the time with the index created after, and every 95% interval lies above 1.00. On the JVM package the same holds for `UNIQUE` on documents (1.368 to 1.778 times). The study measured nothing that favours creating the index first.
+
+The study loaded 1,000,000 documents with a `UNIQUE` or a `UNIQUE_HASH` index on one key (`int` keys in key order, the same keys in random order, and `string` keys), and 200,000 vertices followed by 20,000 edges looked up by key. "After" creates the index when the rows are stored, "before" creates it on the empty type so every row is indexed as it is inserted. The cells are the median seconds of one full run over 12 clean pairs, one laptop core pair, on the released 26.12.1 packages.
+
+Native package:
+
+[cols="2,3,1,1,1,2"]
+|===
+| Index
+| What was loaded
+| Median, index after
+| Median, index before
+| Before / after
+| 95% interval
+
+| `UNIQUE`
+| documents, int keys, 1,000,000 rows
+| 7.503 s
+| 12.16 s
+| 1.621
+| 1.614 to 1.626
+
+| `UNIQUE`
+| documents, shuffled keys, 1,000,000 rows
+| 10.8 s
+| 15.39 s
+| 1.435
+| 1.412 to 1.450
+
+| `UNIQUE`
+| documents, string keys, 1,000,000 rows
+| 8.88 s
+| 21.74 s
+| 2.446
+| 2.444 to 2.450
+
+| `UNIQUE_HASH`
+| documents, int keys, 1,000,000 rows
+| 16.3 s
+| 17.95 s
+| 1.105
+| 1.097 to 1.111
+
+| `UNIQUE_HASH`
+| documents, shuffled keys, 1,000,000 rows
+| 16.1 s
+| 18.14 s
+| 1.126
+| 1.122 to 1.134
+
+| `UNIQUE_HASH`
+| documents, string keys, 1,000,000 rows
+| 26.58 s
+| 29.12 s
+| 1.095
+| 1.093 to 1.099
+
+| `UNIQUE`
+| 200,000 vertices + 20,000 edges
+| 5.158 s
+| 5.98 s
+| 1.158
+| 1.152 to 1.166
+
+| `UNIQUE_HASH`
+| 200,000 vertices + 20,000 edges
+| 6.094 s
+| 6.469 s
+| 1.060
+| 1.057 to 1.063
+
+|===
+
+JVM package:
+
+[cols="2,3,1,1,1,2"]
+|===
+| Index
+| What was loaded
+| Median, index after
+| Median, index before
+| Before / after
+| 95% interval
+
+| `UNIQUE`
+| documents, int keys, 1,000,000 rows
+| 7.456 s
+| 10.48 s
+| 1.368
+| 1.345 to 1.482
+
+| `UNIQUE`
+| documents, shuffled keys, 1,000,000 rows
+| 8.994 s
+| 12.99 s
+| 1.453
+| 1.397 to 1.491
+
+| `UNIQUE`
+| documents, string keys, 1,000,000 rows
+| 8.221 s
+| 14.64 s
+| 1.778
+| 1.745 to 1.811
+
+|===
+
+On the JVM package the `UNIQUE_HASH` document pairs and the two graph pairs showed no difference larger than run-to-run noise: the control that times the same step twice (after against after) varied by about 5% from 1.0 on the laptop and by 5% to 10% on a second host, which is as large as any difference those five pairs show. A second run of those five on that host agreed (it also did not separate them from noise). So this page gives no advice for them on the JVM package. Not measured: other row counts, composite keys, `NOTUNIQUE`, and concurrent writers.
+
+Where the figures come from: the https://github.com/ArcadeData/arcadedb-python/issues/362#issuecomment-7646049636[result comment] (both tables) and the https://github.com/ArcadeData/arcadedb-python/issues/362#issuecomment-7815786827[rerun comment] of ArcadeData/arcadedb-python#362 (the five JVM pairs that stay unread).
 
 == Change or remove many records: one statement
 
