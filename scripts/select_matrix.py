@@ -46,7 +46,7 @@ import json
 import os
 import sys
 
-# Temporarily limited to four platforms: macOS x86_64 (runner macos-15-intel) is off. Windows ARM64 (runner
+# Four platforms. Intel Macs (macOS x86_64) are not supported. Windows ARM64 (runner
 # windows-11-arm exists) is off because neither package can be built there: jpype1 1.8.1 ships no win_arm64 wheel
 # (win_amd64 only) and GraalVM CE 25.4.4.1.1 has no Windows ARM64 build (windows-x64 only). This is the platform
 # column both workflows had before this script.

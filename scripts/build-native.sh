@@ -323,11 +323,6 @@ case "$PLATFORM" in
     linux/amd64)
         PLAT_NAME="manylinux_2_17_x86_64"
         ;;
-    darwin/amd64)
-        PLAT_NAME="macosx_10_9_x86_64"
-        MACOSX_VERSION="10.9"
-        ARCH_TAG="x86_64"
-        ;;
     darwin/arm64)
         PLAT_NAME="macosx_11_0_arm64"
         MACOSX_VERSION="11.0"
