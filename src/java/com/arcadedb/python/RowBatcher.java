@@ -36,7 +36,10 @@ import com.arcadedb.serializer.json.JSONArray;
 import com.arcadedb.serializer.json.JSONObject;
 
 import java.math.BigDecimal;
+import java.nio.ByteBuffer;
+import java.nio.ByteOrder;
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.Collection;
 import java.util.LinkedHashMap;
 import java.util.List;
@@ -210,7 +213,83 @@ public final class RowBatcher {
     }
   }
 
+  /** A top-level float[] of at least this many elements crosses as float32 bytes, not as JSON text (see nextJsonBatchVectors). */
+  public static final int MIN_BINARY_DIM = 8;
+
+  /**
+   * Like {@link #nextJsonBatch} (same rows, same short-batch rule), but every top-level {@code float[]} property of
+   * {@link #MIN_BINARY_DIM} elements or more is written as JSON {@code null} and its floats cross as raw float32 instead:
+   * writing a 128-dimension vector as text costs {@code Double.toString} for each element on this side and a float parse
+   * for each one in Python, which was most of the time of a read of vectors (#712). A float32 widens to the same double
+   * the text carried (NaN, the infinities and -0.0 included), so Python reads the same values; the key keeps its place in
+   * the row.
+   *
+   * <p>Returns {@code [json, floats, meta, names]}: the batch text; all vectors back to back as little-endian float32; for
+   * each vector, in the order they were met, three little-endian int32 in {@code meta} (row index in the batch, element
+   * count, index into {@code names}); and the distinct property names. A row that has the tag key as a property name is
+   * written as before, with no vector taken out.
+   */
+  public static Object[] nextJsonBatchVectors(final ResultSet rs, final int max) {
+    final StringBuilder sb = new StringBuilder();
+    final Vectors vectors = new Vectors();
+    sb.append('[');
+    int n = 0;
+    while (n < max && rs.hasNext()) {
+      final Result row = rs.next();
+      if (n > 0)
+        sb.append(',');
+      appendRow(sb, row, vectors, n);
+      n++;
+    }
+    if (n < max)
+      closeDrained(rs);
+    sb.append(']');
+    return new Object[] { sb.toString(), vectors.floatBytes(), vectors.metaBytes(), vectors.names.toArray(new String[0]) };
+  }
+
+  /** The vectors taken out of one batch. */
+  private static final class Vectors {
+    private float[]            data = new float[0];
+    private int                size;
+    private int[]              meta = new int[0];
+    private int                metaSize;
+    private final List<String> names = new ArrayList<>();
+
+    void add(final int row, final String name, final float[] v) {
+      if (size + v.length > data.length)
+        data = Arrays.copyOf(data, Math.max(size + v.length, data.length * 2));
+      System.arraycopy(v, 0, data, size, v.length);
+      size += v.length;
+      int nameIndex = names.indexOf(name);
+      if (nameIndex < 0) {
+        names.add(name);
+        nameIndex = names.size() - 1;
+      }
+      if (metaSize + 3 > meta.length)
+        meta = Arrays.copyOf(meta, Math.max(metaSize + 3, meta.length * 2));
+      meta[metaSize++] = row;
+      meta[metaSize++] = v.length;
+      meta[metaSize++] = nameIndex;
+    }
+
+    byte[] floatBytes() {
+      final ByteBuffer buf = ByteBuffer.allocate(size * 4).order(ByteOrder.LITTLE_ENDIAN);
+      buf.asFloatBuffer().put(data, 0, size);
+      return buf.array();
+    }
+
+    byte[] metaBytes() {
+      final ByteBuffer buf = ByteBuffer.allocate(metaSize * 4).order(ByteOrder.LITTLE_ENDIAN);
+      buf.asIntBuffer().put(meta, 0, metaSize);
+      return buf.array();
+    }
+  }
+
   private static void appendRow(final StringBuilder sb, final Result row) {
+    appendRow(sb, row, null, 0);
+  }
+
+  private static void appendRow(final StringBuilder sb, final Result row, final Vectors vectors, final int rowIndex) {
     if (row.getPropertyNames().contains(TAG)) {
       // a row with a property named like the tag key: written as a tagged map, or a lone {TAG: [kind, payload]} reads as a tag
       final Map<String, Object> properties = new LinkedHashMap<>();
@@ -226,7 +305,13 @@ public final class RowBatcher {
       // milliseconds as its ISO text (#10483), where the encoder this replaced threw and failed the whole batch. The members
       // of a list or a map go the same way
       // The one exception: NaN and the infinities, which the writers would turn into null, travel as a tag
-      final Object value = keepNonFinite(row.getProperty(property));
+      final Object raw = row.getProperty(property);
+      if (vectors != null && raw instanceof float[] floats && floats.length >= MIN_BINARY_DIM) {
+        vectors.add(rowIndex, property, floats);
+        obj.put(property, JSONObject.NULL);
+        continue;
+      }
+      final Object value = keepNonFinite(raw);
       obj.put(property, value);
     }
     sb.append(obj);

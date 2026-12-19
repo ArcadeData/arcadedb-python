@@ -5,6 +5,8 @@ ResultSet and Result classes for wrapping query results.
 """
 
 import json
+import sys as _sys
+from array import array as _array
 from datetime import date, datetime
 from decimal import Decimal
 from types import TracebackType
@@ -96,6 +98,44 @@ def _loads_nonfinite(text):
     if "\\u0001" in text or _TYPED_TAG in text:
         return json.loads(text, object_hook=_nonfinite_hook)
     return json.loads(text)
+
+
+def _has_vector_batches(row_batcher):
+    """True when the bridge jar has ``RowBatcher.nextJsonBatchVectors`` (a jar older than this module has not)."""
+    global _VECTOR_BATCHES
+    if _VECTOR_BATCHES is None:
+        _VECTOR_BATCHES = hasattr(row_batcher, "nextJsonBatchVectors")
+    return _VECTOR_BATCHES
+
+
+_VECTOR_BATCHES = None
+
+
+def _loads_vector_batch(reply):
+    """Rows of ``RowBatcher.nextJsonBatchVectors``: the JSON rows with each long ``float[]`` put back in its own key.
+
+    The vectors cross as float32 bytes, not as text: a float32 widens to the very double that the text of the widened
+    value parses to, so the values (NaN, infinities and -0.0 included) are the ones the JSON route returned.
+    """
+    text, floats, meta, names = reply
+    batch = _loads_nonfinite(str(text))
+    if len(meta) == 0:
+        return batch
+    flat = _array("f")
+    flat.frombytes(bytes(floats))
+    index = _array("i")
+    index.frombytes(bytes(meta))
+    if _sys.byteorder == "big":
+        flat.byteswap()
+        index.byteswap()
+    values = flat.tolist()
+    names = [str(n) for n in names]
+    offset = 0
+    for i in range(0, len(index), 3):
+        end = offset + index[i + 1]
+        batch[index[i]][names[index[i + 2]]] = values[offset:end]
+        offset = end
+    return batch
 
 
 def _typed_hook(side):
@@ -734,10 +774,16 @@ class ResultSet:
         size = int(batch_size)
         while True:
             try:
-                java_batch = row_batcher.nextJsonBatch(self._java_result_set, size)
+                if _has_vector_batches(row_batcher):
+                    batch = _loads_vector_batch(
+                        row_batcher.nextJsonBatchVectors(self._java_result_set, size)
+                    )
+                else:
+                    batch = _loads_nonfinite(
+                        str(row_batcher.nextJsonBatch(self._java_result_set, size))
+                    )
             except JException as exc:
                 raise _read_error(exc) from exc
-            batch = _loads_nonfinite(str(java_batch))
             if len(batch) < size:
                 # nextJsonBatch stops short only when the result set is drained, so a
                 # short batch is the last one: no second call (a JVM crossing, a
