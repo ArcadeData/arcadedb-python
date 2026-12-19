@@ -573,14 +573,14 @@ class TestResultSetReleasesTheEngineCursor:
 
 
 class _CountingBridge:
-    """Stands in for a bridge class in results._BRIDGE_CLASSES: counts each call and delegates."""
+    """Stands in for a bridge class in results._BRIDGE_CLASSES: counts each call of the named methods and delegates."""
 
-    def __init__(self, real, name):
-        self._real, self._name, self.calls = real, name, 0
+    def __init__(self, real, *names):
+        self._real, self._names, self.calls = real, names, 0
 
     def __getattr__(self, attr):
         target = getattr(self._real, attr)
-        if attr != self._name:
+        if attr not in self._names:
             return target
 
         def counted(*args):
@@ -592,7 +592,7 @@ class _CountingBridge:
 
 @pytest.fixture
 def counting_bridge(monkeypatch):
-    """Count the calls the Python layer makes into TypedRows.nextRows and RowBatcher.nextJsonBatch."""
+    """Count the calls the Python layer makes into TypedRows.nextRows and RowBatcher's two batch methods."""
     from arcadedb import results
 
     typed_rows = results._bridge_class("TypedRows")
@@ -600,7 +600,9 @@ def counting_bridge(monkeypatch):
     assert typed_rows is not None and row_batcher is not None
     counters = {
         "nextRows": _CountingBridge(typed_rows, "nextRows"),
-        "nextJsonBatch": _CountingBridge(row_batcher, "nextJsonBatch"),
+        "nextJsonBatch": _CountingBridge(
+            row_batcher, "nextJsonBatch", "nextJsonBatchVectors"
+        ),
     }
     monkeypatch.setitem(results._BRIDGE_CLASSES, "TypedRows", counters["nextRows"])
     monkeypatch.setitem(
@@ -690,10 +692,13 @@ class TestSmallResultsCostOneBridgeCall:
             assert rs._closed and rs._exhausted
         assert closes == []
 
-    @pytest.mark.parametrize("batcher", ["nextRows", "nextJsonBatch"])
+    @pytest.mark.parametrize(
+        "batcher", ["nextRows", "nextJsonBatch", "nextJsonBatchVectors"]
+    )
     def test_the_bridge_closes_what_it_drains_and_only_that(self, three, batcher):
-        """Straight at the Java side: nextRows and nextJsonBatch close a result set when it
-        has fewer rows than asked for, and leave one alone that still has rows."""
+        """Straight at the Java side: nextRows and the two JSON batch methods close a result set
+        when it has fewer rows than asked for, and leave one alone that still has rows.
+        """
         import jpype
 
         from arcadedb import results
