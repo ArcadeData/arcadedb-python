@@ -1,4 +1,4 @@
-"""The engine reads a statement's parse tree by reflection, for example to count its placeholders.
+"""The engine reads a statement's parse tree by reflection: to count its placeholders, and to decide whether it only reads.
 
 A native image can read the fields of the classes listed in reachability-metadata.json only, so a parser class that is not listed
 hides what is under it. The behaviour tests run on both builds. The test of the list runs on the JVM build, which has the engine
@@ -53,6 +53,13 @@ def test_a_missing_value_of_a_sub_select_is_refused(db):
 def test_a_placeholder_in_a_cast_is_counted(db):
     row = db.query("sql", "SELECT CAST(? AS INTEGER) AS v FROM B", "7").first()
     assert row.get("v") == 7
+
+
+def test_query_refuses_a_write_nested_in_a_projection(db):
+    with pytest.raises(arcadedb.ArcadeDBError, match="not idempotent"):
+        with db.transaction():
+            db.query("sql", "SELECT (INSERT INTO A SET id = 2) AS p FROM B").to_list()
+    assert db.query("sql", "SELECT count(*) AS n FROM A").first().get("n") == 1
 
 
 if arcadedb.__backend__ == "jvm":
