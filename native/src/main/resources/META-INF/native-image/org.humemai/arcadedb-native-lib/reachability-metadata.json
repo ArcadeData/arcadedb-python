@@ -4927,6 +4927,14 @@
    "allPublicMethods": true
   },
   {
+   "type": "com.arcadedb.query.sql.antlr.StatementExpression",
+   "allDeclaredFields": true
+  },
+  {
+   "type": "com.arcadedb.query.sql.antlr.SubqueryExpression",
+   "allDeclaredFields": true
+  },
+  {
    "type": "com.arcadedb.query.sql.parser.Alias",
    "allDeclaredFields": true
   },
@@ -5072,6 +5080,10 @@
   },
   {
    "type": "com.arcadedb.query.sql.parser.CaseExpression",
+   "allDeclaredFields": true
+  },
+  {
+   "type": "com.arcadedb.query.sql.parser.CastExpression",
    "allDeclaredFields": true
   },
   {
@@ -5256,6 +5268,10 @@
   },
   {
    "type": "com.arcadedb.query.sql.parser.DropTypeStatement",
+   "allDeclaredFields": true
+  },
+  {
+   "type": "com.arcadedb.query.sql.parser.EmptyStatement",
    "allDeclaredFields": true
   },
   {
