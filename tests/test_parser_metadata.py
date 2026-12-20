@@ -29,10 +29,6 @@ def db(temp_db):
     return temp_db
 
 
-def _count(db, name):
-    return db.query("sql", f"SELECT count(*) AS n FROM {name}").first().get("n")
-
-
 def test_a_placeholder_in_a_sub_select_of_set_is_counted(db):
     with db.transaction():
         db.command(
@@ -51,7 +47,7 @@ def test_a_missing_value_of_a_sub_select_is_refused(db):
                 "INSERT INTO B SET k = ?, v = (SELECT id FROM A WHERE id = ?)",
                 2,
             )
-    assert _count(db, "B") == 1
+    assert db.query("sql", "SELECT count(*) AS n FROM B").first().get("n") == 1
 
 
 def test_a_placeholder_in_a_cast_is_counted(db):
