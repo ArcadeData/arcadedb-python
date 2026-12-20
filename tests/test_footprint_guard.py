@@ -91,10 +91,19 @@ def _runs(candidate, baseline):
     }
 
 
-def test_the_guard_compares_medians_and_passes_inside_the_limit():
-    verdict, ok = fg.compare(_runs([110, 112, 300], [100, 101, 99]), ["empty"], 15)
-    assert ok  # one outlier among three does not move the median: 112 - 100 = 12
+def test_the_guard_compares_means_and_passes_inside_the_limit():
+    verdict, ok = fg.compare(_runs([110, 112, 114], [100, 101, 99]), ["empty"], 15)
+    assert ok
     assert verdict[0]["over"] == pytest.approx(12)
+
+
+def test_two_levels_of_one_wheel_do_not_fail_it():
+    # two wheels with the same two levels, 196 and 208: seven of twelve processes on the upper one against five
+    candidate = [208] * 7 + [196] * 5
+    baseline = [208] * 5 + [196] * 7
+    verdict, ok = fg.compare(_runs(candidate, baseline), ["empty"], 8)
+    assert ok  # the medians are 12 apart, the means 2
+    assert verdict[0]["over"] == pytest.approx(2)
 
 
 def test_the_guard_fails_above_the_limit():

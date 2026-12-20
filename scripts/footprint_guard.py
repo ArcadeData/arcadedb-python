@@ -11,8 +11,8 @@ CANDIDATE  a wheel file, or a version of the package on PyPI (26.12.1.dev2)
 For each scenario of scripts/footprint_probe.py (an empty database, 1,000 rows, 10,000 rows, an Arrow load with a 96-wide float32
 vector column) it runs a fresh process per engine, `--reps` times with the engine order rotated by the repetition: bare Python,
 SQLite, DuckDB, the baseline wheel and the candidate wheel. The figure is VmHWM (the peak resident set) at the end of the process, in
-MiB, median of the repetitions. The guard gates RssAnon (anonymous memory: what the wheel allocates) at the same point: the candidate's
-median must be at most --max-over-mib above the baseline's in every scenario. VmHWM, RssFile (mapped pages of the library, which grow
+MiB, mean of the repetitions. The guard gates RssAnon (anonymous memory: what the wheel allocates) at the same point: the candidate's
+mean must be at most --max-over-mib above the baseline's in every scenario. VmHWM, RssFile (mapped pages of the library, which grow
 whenever the engine ships more code) and the size of libarcadedb.so (native) are reported beside it and not gated. The guard also fails
 when a run reports a wrong row count. Bytes only: nothing is timed. The baseline runs on the same machine in the same
 job, so the machine's kernel and runner type cancel out; only the run-to-run spread of one wheel is left, which the threshold must
@@ -48,6 +48,8 @@ PYTHON = "3.12"
 # (2026-12-07, five A/A legs per backend: the same release as candidate and baseline, medians of three fresh processes per cell, four scenarios):
 # the difference of the two medians was at most 0.2 MiB for native and at most 4.2 MiB (standard deviation 1.7) for jvm. The limit is
 # about twice the largest difference seen. development/ci.adoc, "Memory footprint", has the table.
+# The guard compares means, not medians: the processes of one JVM wheel end on one of two levels, about 12 MiB apart, in the Arrow cell, and
+# a median jumps from one level to the other when a few processes change sides, where a mean moves a little.
 THRESHOLD_MIB = {"jvm": 8.0, "native": 3.0}
 
 # MiB of anonymous memory (RssAnon) over the newest release that the current wheel is known to hold, per (backend, scenario), each with the
@@ -157,8 +159,8 @@ def measure(withs: list[str], engine: str, scenario: str) -> dict:
     }
 
 
-def median_range(values: list[float]) -> tuple[float, float, float]:
-    return statistics.median(values), min(values), max(values)
+def mean_range(values: list[float]) -> tuple[float, float, float]:
+    return statistics.fmean(values), min(values), max(values)
 
 
 def compare(
@@ -167,11 +169,11 @@ def compare(
     threshold: float,
     accepted: dict[str, float] | None = None,
 ) -> tuple[list[dict], bool]:
-    """Per scenario: candidate median minus baseline median of the anonymous memory in MiB, and whether it is within the limit (accepted + threshold)."""
+    """Per scenario: candidate mean minus baseline mean of the anonymous memory in MiB, and whether it is within the limit (accepted + threshold)."""
     rows, ok = [], True
     for sc in scenarios:
-        c = statistics.median(r["anon_mib"] for r in runs[("candidate", sc)])
-        b = statistics.median(r["anon_mib"] for r in runs[("baseline", sc)])
+        c = statistics.fmean(r["anon_mib"] for r in runs[("candidate", sc)])
+        b = statistics.fmean(r["anon_mib"] for r in runs[("baseline", sc)])
         over = c - b
         known = (accepted or {}).get(sc, 0.0)
         limit = known + threshold
@@ -194,7 +196,7 @@ def compare(
 def summary_markdown(args, cand_v, base_v, runs, verdict, ok, engines) -> str:
     out = [f"## Memory footprint, {args.backend} wheel", ""]
     out.append(
-        f"Candidate `{PACKAGES[args.backend]} {cand_v}` against the last release `{base_v}`, in MiB, median of the fresh processes of the "
+        f"Candidate `{PACKAGES[args.backend]} {cand_v}` against the last release `{base_v}`, in MiB, mean of the fresh processes of the "
         f"cell [min, max] ({args.reps} each, more for a cell that was over and measured again). The gate is anonymous memory (RssAnon): a "
         f"cell fails when it is more than {args.max_over_mib:g} MiB over the release, beyond the figure accepted for it. Peak resident set "
         "(VmHWM), file-backed pages (RssFile) and the size of `libarcadedb.so` are reported and not gated."
@@ -214,7 +216,7 @@ def summary_markdown(args, cand_v, base_v, runs, verdict, ok, engines) -> str:
         for e in engines:
             cells = []
             for sc in SCENARIOS:
-                m, lo, hi = median_range([r[key] for r in runs[(e, sc)]])
+                m, lo, hi = mean_range([r[key] for r in runs[(e, sc)]])
                 cells.append(f"{m:.1f} [{lo:.1f}, {hi:.1f}]")
             out.append(f"| {e} | " + " | ".join(cells) + " |")
     out += ["", "Size of `libarcadedb.so` in MiB (not gated, 0 = none mapped):", ""]
@@ -357,7 +359,7 @@ def main(argv: list[str]) -> int:
             for key in ("anon_mib", "peak_mib", "file_mib", "lib_mib")
         },
     }
-    # every figure, in the log of the job: the medians above hide the spread of the repetitions
+    # every figure, in the log of the job: the means above hide the spread of the repetitions
     print("::group::all figures (MiB), one per fresh process")
     print("FOOTPRINT-JSON " + json.dumps(data, sort_keys=True))
     print("::endgroup::")
