@@ -9,7 +9,7 @@ You need this page if a program is slower than you expect and you want to know w
 . *Use the bulk calls for a load.* `insert_many`, `insert_dataframe` and `graph_batch` load rows in batches, with a commit per batch. See xref:how-to/dataframes-and-columns.adoc[DataFrames, Arrow and columns], and xref:how-to/bulk-loads.adoc#bulk-calls[Bulk calls against plain statements] for how much faster they are than a statement for each row.
 . *Bind parameters.* A statement with `?` keeps the value out of the text, so one statement text serves every value, and a value cannot change the meaning of the statement.
 . *Index what you filter on, and check the plan.* Without an index a filter reads every record of the type. `EXPLAIN` shows whether the index is used. See <<Which index kind for reads>> for the kind to pick.
-. *Read what you need.* A projection (`SELECT a, b`) is cheaper than a record, and `LIMIT` stops the engine early.
+. *Read what you need.* A projection (`SELECT a, b`) is cheaper than a record, and `LIMIT` stops the engine early. See <<Name the columns you read>>.
 . *Change or delete many records with one statement.* `UPDATE ... WHERE <condition>` or `DELETE FROM ... WHERE <condition>` in one transaction beat a loop over the keys. See <<Change or remove many records: one statement>>.
 . *Pick the package for the job.* `arcadedb` (native) is the default and `arcadedb-jvm` is for heavy, long-running loads. See xref:which-package.adoc[Which package?] for the measured differences, and xref:how-to/databases-and-queries.adoc#reopen[Reopening an existing database] for a process that starts often.
 
@@ -31,6 +31,35 @@ print(db.count_type("Reading"))
 ----
 1000
 ----
+
+== Name the columns you read
+
+Name the columns you read in the `SELECT`. The native package converts every column of a row before the first `get()`, so `SELECT FROM Doc` plus `get()` on a wide type costs as much as reading every value, and so does `list(rs)` (https://github.com/ArcadeData/arcadedb-python/issues/719[#719]). At 1,000,000 rows of 50 columns, `get()` and `list(rs)` took 48 to 60 s on the native package and 5 to 17 s on `arcadedb-jvm` (https://github.com/ArcadeData/arcadedb-python/issues/358#issuecomment-7965746674[result comment] of #358).
+
+Both loops below print the same, and the second one converts only the column it reads:
+
+[source,python]
+----
+# Slow on a wide type: every column of each row is converted
+for row in db.query("sql", "SELECT FROM Reading ORDER BY value LIMIT 3"):
+    print(row.get("sensor"))
+
+# Fast: only the column that is read
+for row in db.query("sql", "SELECT sensor FROM Reading ORDER BY value LIMIT 3"):
+    print(row.get("sensor"))
+----
+
+[source,text]
+----
+s0
+s1
+s2
+s0
+s1
+s2
+----
+
+When you want every row as a `dict`, use `to_list()` for a result without vectors and `iter_dicts()` for one with vectors. In the same study these were the fastest reads that return rows, on both packages. `to_list()` holds the whole result in memory.
 
 == An index, and the plan that proves it
 
