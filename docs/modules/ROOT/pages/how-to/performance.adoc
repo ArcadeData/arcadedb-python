@@ -59,7 +59,7 @@ s1
 s2
 ----
 
-When you want every row as a `dict`, use `to_list()` for a result without vectors and `iter_dicts()` for one with vectors. In the same study these were the fastest reads that return rows, on both packages. `to_list()` holds the whole result in memory.
+When you want every row as a `dict`, use `to_list()` for a result without vectors and `iter_dicts()` for one with vectors. Among the reads that the same part of that study compared, these were the fastest that return rows, on both packages. `to_list()` holds the whole result in memory.
 
 == An index, and the plan that proves it
 
