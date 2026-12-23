@@ -183,6 +183,31 @@ class TestLSMVectorIndex:
 
         assert called["count"] == 0
 
+    @pytest.mark.parametrize("build_graph_now, builds", [(True, 1), (False, 0)])
+    def test_create_vector_index_builds_the_graph_once_or_not_at_all(
+        self, test_db, build_graph_now, builds
+    ):
+        """The engine's own counter: the native build built the graph twice, and
+        once when told not to (the CREATE INDEX statement builds it by default)."""
+        test_db.command("sql", "CREATE VERTEX TYPE Doc")
+        test_db.command("sql", "CREATE PROPERTY Doc.embedding ARRAY_OF_FLOATS")
+        with test_db.transaction():
+            for i in range(50):
+                test_db.command(
+                    "sql",
+                    "INSERT INTO Doc SET k = ?, embedding = ?",
+                    i,
+                    [float(i), 1.0, 0.0],
+                )
+
+        index = test_db.create_vector_index(
+            "Doc", "embedding", dimensions=3, build_graph_now=build_graph_now
+        )
+
+        stats = index.get_stats()
+        assert stats["graphRebuildCount"] == builds
+        assert stats["graphNodeCount"] == 50 * builds
+
     def test_create_vector_index(self, test_db):
         """Test creating a vector index (JVector implementation)."""
         # Create schema
