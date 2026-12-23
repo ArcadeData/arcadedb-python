@@ -747,10 +747,12 @@ def create_vector_index(
         meta["graphBuildCacheSize"] = int(graph_build_cache_size)
     if mutations_before_rebuild is not None:
         meta["mutationsBeforeRebuild"] = int(mutations_before_rebuild)
+    # the statement builds the graph unless it is told not to; build_graph_now decides below, as in the JVM build
+    statement_meta = {**meta, "buildGraphNow": False}
     try:
         db.command(
             "sql",
-            f"CREATE INDEX ON `{vertex_type}` (`{vector_property}`) LSM_VECTOR METADATA {json.dumps(meta)}",
+            f"CREATE INDEX ON `{vertex_type}` (`{vector_property}`) LSM_VECTOR METADATA {json.dumps(statement_meta)}",
         ).close()
         key = (vertex_type, vector_property)
         db._vector_meta[key] = meta
