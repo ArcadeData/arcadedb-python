@@ -32,9 +32,10 @@ esac
 LIBFILE=libarcadedb.$EXT # not LIB: the MSVC environment on Windows exports LIB (library search path)
 sha256() { if command -v sha256sum > /dev/null; then sha256sum "$@"; else shasum -a 256 "$@"; fi; }
 export JAVA_HOME=$G PATH=$G/bin:$PATH
+# -H:CompilationExpirationPeriod: seconds one method may compile before the build fails (default 300; a slow macOS runner passed it, #721).
 # -H:+PrintAnalysisCallTree: the analysis reports (used_classes_*.txt), the JDK module list that gen_notices.py checks for notice coverage.
 # GraalVM CE has no `--emit build-report` (Oracle GraalVM only). The call tree itself is big and is deleted after the copy below.
-export NATIVE_IMAGE_OPTIONS="-J-Dfastops.mode=1 -J-Xmx$XMX -H:-VectorAPISupport -H:+PrintAnalysisCallTree -march=$MARCH${NI_EXTRA:+ $NI_EXTRA}"
+export NATIVE_IMAGE_OPTIONS="-J-Dfastops.mode=1 -J-Xmx$XMX -H:-VectorAPISupport -H:CompilationExpirationPeriod=900 -H:+PrintAnalysisCallTree -march=$MARCH${NI_EXTRA:+ $NI_EXTRA}"
 cd "$WT/native"
 rm -f "target/$LIBFILE" "$OUT/$LIBFILE" "$OUT/used_classes.txt"
 rm -f target/reports/used_classes_*.txt reports/used_classes_*.txt
