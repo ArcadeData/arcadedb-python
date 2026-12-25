@@ -65,12 +65,12 @@ def clash_db(temp_db):
 
 
 def _assert_same_distances(got, expected):
-    """Exactly on the native build; to a few float32 ulps on the JVM build, whose repeated calls can differ in the last float32 bit
+    """Exactly on the native build; to a few float32 steps on the JVM build, whose repeated calls can differ in the last float32 bit
     (the rule of ``_assert_same`` in ``test_find_nearest_query_forms.py``)."""
     if arcadedb.__backend__ == "native":
         assert got == expected
     else:
-        assert got == pytest.approx(expected, rel=1e-6, abs=1e-9)
+        assert got == pytest.approx(expected, rel=1e-6, abs=5e-7)
 
 
 def _same_record(hit, ref):
