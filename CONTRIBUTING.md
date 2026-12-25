@@ -105,7 +105,7 @@ bash native/scripts/build-image.sh <outdir>
 uv run --no-project --python 3.12 python native/wheel/build_wheel.py --lib-dir <outdir> --version <version> --engine <engine> --out <wheeldir>
 ```
 
-`build-image.sh` takes GraalVM Community Edition 25.4.4.1.1 from `GRAALVM_HOME_P5`; set it to your install. `build_wheel.py` takes `--graalvm-home`.
+`build-image.sh` takes GraalVM Community Edition 25.6.5.1 from `GRAALVM_HOME_P5`; set it to your install. `build_wheel.py` takes `--graalvm-home`.
 
 `native/wheel/parity_wheel.py` runs the test suite against the installed wheel; its arguments are in the "Run the parity suite" step of `test-native.yml`. See [Continuous integration](docs/modules/ROOT/pages/development/ci.adoc) for when each workflow runs.
 

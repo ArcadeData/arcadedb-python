@@ -24,7 +24,7 @@ import argparse
 import json
 import sys
 
-GRAALVM_VERSION = "25.4.4.1.1"
+GRAALVM_VERSION = "25.6.5.1"
 
 # key -> the build leg. `graalvm_sha256` is the release asset's digest (GitHub API), equal to the release's own <asset>.sha256.
 PLATFORMS: dict[str, dict] = {
@@ -32,8 +32,8 @@ PLATFORMS: dict[str, dict] = {
         "kind": "linux",
         "runner": "ubuntu-latest",
         "container": "quay.io/pypa/manylinux_2_28_x86_64:latest",
-        "graalvm_asset": "graalvm-community-jdk-25i4-25.0.4.1.1_linux-x64_bin.tar.gz",
-        "graalvm_sha256": "05ccbbe783210b6886ff7b08fcd0b061c5dce4852b05db87284fc0e24abb08e2",
+        "graalvm_asset": "graalvm-community-jdk-25i6-25.0.5.1_linux-x64_bin.tar.gz",
+        "graalvm_sha256": "d792848db26f1602f0a5cf2cd9279d9a652d32ab450d891ce616c9ca67e359d0",
         "plat_re": "manylinux_2_28_x86_64",
         "xmx": "12g",
         "ni_extra": "",
@@ -45,8 +45,8 @@ PLATFORMS: dict[str, dict] = {
         "kind": "linux",
         "runner": "ubuntu-24.04-arm",
         "container": "quay.io/pypa/manylinux_2_28_aarch64:latest",
-        "graalvm_asset": "graalvm-community-jdk-25i4-25.0.4.1.1_linux-aarch64_bin.tar.gz",
-        "graalvm_sha256": "e5f5e2f59643cf96765c741dc00b206f86c69c8c1bf843fe26050c871e0e2dbc",
+        "graalvm_asset": "graalvm-community-jdk-25i6-25.0.5.1_linux-aarch64_bin.tar.gz",
+        "graalvm_sha256": "d8e6edf0009bb5d70c6a670eb030d36aa804795427306434c0f7f63c01435307",
         "plat_re": "manylinux_2_28_aarch64",
         "xmx": "12g",
         "ni_extra": "",
@@ -58,8 +58,8 @@ PLATFORMS: dict[str, dict] = {
         "kind": "macos",
         "runner": "macos-15",
         "container": "",
-        "graalvm_asset": "graalvm-community-jdk-25i4-25.0.4.1.1_macos-aarch64_bin.tar.gz",
-        "graalvm_sha256": "4ec9932aa4aab1afca0ea31982d32d6f956615c61fe21a227b49756b25adda4f",
+        "graalvm_asset": "graalvm-community-jdk-25i6-25.0.5.1_macos-aarch64_bin.tar.gz",
+        "graalvm_sha256": "19ef5175f18fe2a957a5ec4cc3dd263a164e88ae621cf80ee1c715ede72469f0",
         "plat_re": "macosx_[0-9]+_[0-9]+_arm64",
         # 7 GB runner: a capped builder heap and two threads; -mmacosx-version-min because the link ignores
         # MACOSX_DEPLOYMENT_TARGET alone
@@ -73,8 +73,8 @@ PLATFORMS: dict[str, dict] = {
         "kind": "windows",
         "runner": "windows-latest",
         "container": "",
-        "graalvm_asset": "graalvm-community-jdk-25i4-25.0.4.1.1_windows-x64_bin.zip",
-        "graalvm_sha256": "2733ea1331f1a98b05dd55a768b07347051dad48f030dbbfa191b11a2ccf4144",
+        "graalvm_asset": "graalvm-community-jdk-25i6-25.0.5.1_windows-x64_bin.zip",
+        "graalvm_sha256": "1f534c46337f838880553c47f973a3d769b4058036288afcec930e2abddf06a1",
         "plat_re": "win_amd64",
         "xmx": "12g",
         "ni_extra": "",

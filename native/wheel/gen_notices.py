@@ -673,13 +673,19 @@ def main():
         appendix_java.setdefault(sha(b_), [f, text(b_), []])[2].append(who)
 
     # ---- GraalVM / JDK ----
+    # versions from the classpath: the engine release brings its own GraalVM SDK version, which need not be the builder's
+    graal_artifacts = ", ".join(
+        f"`{j['art']}` {j['ver']}"
+        for j in sorted(jars, key=lambda j: j["art"])
+        if j["grp"].startswith("org.graalvm.")
+    )
     w("## GraalVM Community Edition runtime and JDK classes in libarcadedb.so\n")
     w(
         f"`libarcadedb.so` contains the Substrate VM runtime and the parts of the OpenJDK class library the engine reaches, built with "
         f"GraalVM CE {rel.get('GRAALVM_VERSION')} (Java {rel.get('JAVA_VERSION')}, implementor {rel.get('IMPLEMENTOR')}). Licence: GNU General Public License "
         "version 2 with the Classpath Exception (verbatim below, from `LICENSE.txt` of the GraalVM CE home; also in `licenses/`). The exception "
-        "permits linking and distributing these parts with code under other licences. `graal-sdk`, `polyglot`, `collections` (25.0.2, Maven Central) "
-        f"and `word` ({rel.get('GRAALVM_VERSION')}) are UPL-1.0. Oracle GraalVM (GFTC) is not used. Sources: {ptr['graal_url']} ({ptr['graal_text']}); "
+        "permits linking and distributing these parts with code under other licences. "
+        f"The GraalVM artifacts from Maven Central ({graal_artifacts}) are UPL-1.0. Oracle GraalVM (GFTC) is not used. Sources: {ptr['graal_url']} ({ptr['graal_text']}); "
         f"{ptr['jdk_url']} ({ptr['jdk_text']}).\n"
     )
     w(

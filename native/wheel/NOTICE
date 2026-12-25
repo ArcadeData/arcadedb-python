@@ -3,7 +3,7 @@ Copyright 2021-present Arcade Data Ltd (info@arcadedata.com) and HumemAI (info@h
 Licensed under the Apache License, Version 2.0 (licenses/Apache-2.0.txt, LICENSE).
 
 This wheel contains the ArcadeDB engine (https://github.com/ArcadeData/arcadedb, release named in
-arcadedb.ENGINE_VERSION) compiled ahead of time with GraalVM Community Edition 25.4.4.1.1 into libarcadedb.so.
+arcadedb.ENGINE_VERSION) compiled ahead of time with GraalVM Community Edition 25.6.5.1 into libarcadedb.so.
 The NOTICE file of ArcadeDB (components developed for OrientDB, the openCypher grammar) and the NOTICE files of the bundled Apache
 libraries (Lucene, Commons Lang, Micrometer, Swagger) are reproduced verbatim in THIRD_PARTY_NOTICES.md.
 
@@ -12,8 +12,8 @@ GraalVM native-image runtime and JDK classes in libarcadedb.so
   into the library. These parts are licensed under the GNU General Public License version 2 WITH the "Classpath" Exception
   (licenses/GraalVM-CE-LICENSE.txt, licenses/GraalVM-native-image-LICENSE.txt, and verbatim in THIRD_PARTY_NOTICES.md). The exception lets you link and distribute them with code
   under other licences, and it is why this wheel as a whole stays Apache-2.0 for ArcadeDB's own code. The corresponding source:
-    GraalVM:  https://github.com/oracle/graal  (tag vm-25.4.4.1.1; the release file of the GraalVM CE home names commit 95ce1499c8c96ab7d5a6697c5b4bf42160f3b68b of substratevm)
-    OpenJDK:  https://github.com/graalvm/labs-openjdk  (the labsjdk that GraalVM CE 25.4.4.1.1 is built on, JAVA_RUNTIME_VERSION 25.0.4.1.1+1-jvmci-25.4-b23; the release file names commit 391a5a739cb6; the OpenJDK update it is based on: https://github.com/openjdk/jdk25u tag jdk-25.0.4-ga)
+    GraalVM:  https://github.com/oracle/graal  (tag vm-25.6.5.1; the release file of the GraalVM CE home names commit db58d6521e3030e12eb3a26bfb1a92f0123c6de9 of substratevm)
+    OpenJDK:  https://github.com/graalvm/labs-openjdk  (the labsjdk that GraalVM CE 25.6.5.1 is built on, JAVA_RUNTIME_VERSION 25.0.5.1+2-jvmci-25.6-b29; the release file names commit 216bad020e32; the OpenJDK update it is based on: https://github.com/openjdk/jdk25u tag jdk-25.0.5-ga)
   Other GraalVM modules carry the licences in licenses/GraalVM-THIRD_PARTY_LICENSE.txt (graal-sdk and polyglot: UPL-1.0).
   Oracle GraalVM (GFTC) is not used; only Community Edition.
 
