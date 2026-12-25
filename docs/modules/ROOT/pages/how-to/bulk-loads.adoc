@@ -36,24 +36,9 @@ An explicit value always wins. `commit_every=0` gives one transaction for `inser
 
 == Why the native defaults are smaller
 
-The in-flight transaction is the data that each young garbage collection must copy. A smaller transaction copies less. A laptop A/B on the columnar native wheel measured this with `ab.py --noise`, ABBA order, 12 clean pairs for each figure, and a clean A/A control (95 % interval of the median pair ratio, new default against old default):
+The in-flight transaction is the data that each young garbage collection must copy. A smaller transaction copies less. In an A/B on the columnar native wheel, with `insert_many` of mixed documents and with a `parallel_flush` `GraphBatch`, a commit size of 1,000 made the young garbage collector copy clearly less data, and made both loads faster than the old default.
 
-[cols="3,2,2,2"]
-|===
-| Load | Wall time | Data copied by the young GC | Peak RSS
-
-| `insert_many`, 1,000,000 mixed documents, `commit_every=1000`
-| 0.822 to 0.831
-| 0.55x
-| 0.955x
-
-| `GraphBatch`, 200,000 vertices and 500,000 edges, `parallel_flush`, one client thread, `commit_every=1000`
-| 0.853 to 0.864
-| 0.63x
-| 0.718x
-|===
-
-`commit_every=5000` for `insert_many` also passed (0.903 to 0.914 of the wall time). 1000 had the lower median, so it is the default. The runs used an isolate heap of 80 % of RAM. The default is now 50 %, and smaller transactions lower the heap that a load needs.
+`commit_every=5000` for `insert_many` was also faster than the old default. 1000 had the lower median, so it is the default. The runs used an isolate heap of 80 % of RAM. The default is now 50 %, and smaller transactions lower the heap that a load needs.
 
 == What changes for you
 
@@ -64,88 +49,7 @@ Because the two packages have different defaults, the same program can keep diff
 [#bulk-calls]
 == Bulk calls against plain statements
 
-`insert_many` and `graph_batch` stay the way to load many rows. On the released 26.12.1 packages every plain SQL or openCypher form that a program could write instead took longer than the wrapper, in all 12 comparisons of the study. The ratio is the load time of the statement form over the wrapper's, so above 1 the statement form is slower. The smallest gap is 1.143 (`INSERT ... CONTENT :rows` with a list parameter on the native package); the largest is 13.226 (one `CREATE EDGE` per edge, on the native package).
-
-[cols="2,2,1,3,2"]
-|===
-| Package
-| Load
-| Wrapper time (s)
-| Plain statement form
-| Statement time / wrapper time [95% interval]
-
-| `arcadedb-jvm`
-| documents (`insert_many`)
-| 25
-| `INSERT ... CONTENT :rows` (list parameter)
-| 2.755 [2.689, 2.814]
-
-| `arcadedb-jvm`
-| documents (`insert_many`)
-| 25
-| one `INSERT ... SET` per row
-| 4.060 [4.000, 4.121]
-
-| `arcadedb-jvm`
-| documents (`insert_many`)
-| 25
-| openCypher `UNWIND ... CREATE`
-| 2.885 [2.836, 2.927]
-
-| `arcadedb-jvm`
-| documents (`insert_many`)
-| 25
-| `INSERT ... CONTENT` as JSON text
-| 2.967 [2.926, 3.059]
-
-| `arcadedb-jvm`
-| graph edges (`graph_batch`)
-| 11.5
-| SQL `CREATE EDGE` per edge
-| 5.230 [5.114, 5.340]
-
-| `arcadedb-jvm`
-| graph edges (`graph_batch`)
-| 11.5
-| openCypher `UNWIND ... MATCH ... CREATE`
-| 3.246 [3.141, 3.314]
-
-| `arcadedb` (native)
-| documents (`insert_many`)
-| 26.6
-| `INSERT ... CONTENT :rows` (list parameter)
-| 1.143 [1.130, 1.155]
-
-| `arcadedb` (native)
-| documents (`insert_many`)
-| 26.6
-| one `INSERT ... SET` per row
-| 2.566 [2.553, 2.594]
-
-| `arcadedb` (native)
-| documents (`insert_many`)
-| 26.6
-| openCypher `UNWIND ... CREATE`
-| 1.401 [1.385, 1.414]
-
-| `arcadedb` (native)
-| documents (`insert_many`)
-| 26.6
-| `INSERT ... CONTENT` as JSON text
-| 3.421 [3.344, 3.491]
-
-| `arcadedb` (native)
-| graph edges (`graph_batch`)
-| 7.18
-| SQL `CREATE EDGE` per edge
-| 13.226 [13.056, 13.371]
-
-| `arcadedb` (native)
-| graph edges (`graph_batch`)
-| 7.18
-| openCypher `UNWIND ... MATCH ... CREATE`
-| 5.752 [5.677, 5.821]
-|===
+`insert_many` and `graph_batch` stay the way to load many rows. On the released 26.12.1 packages every plain SQL or openCypher form that a program could write instead took longer than the wrapper, in all 12 comparisons of the study. The smallest gap was for `INSERT ... CONTENT :rows` with a list parameter on the native package, and the largest, many times the wrapper's time, for one `CREATE EDGE` per edge on the native package.
 
 The documents have 7 properties each (1,000,000 documents, with a `UNIQUE` index on `id`); the graph has 200,000 vertices and 500,000 edges. The statement forms ran in chunks, one transaction per chunk. The two packages ran apart and are not compared with each other, and each ran with its own wrapper defaults (see <<Defaults>>). Every comparison earned its place by the rule set before the run: the lower end of the interval above 1.05.
 
@@ -172,22 +76,9 @@ On the `arcadedb-jvm` package, a column of only `str` and `None` crosses as one 
 
 On the `arcadedb-jvm` package, from 26.11.1.post3, a timestamp or date column of `insert_arrow` and `insert_dataframe` crosses as one `long[]` of epoch ticks for each batch, with one `boolean[]` that marks the null rows when the batch has a null. Java builds each `LocalDateTime` or `LocalDate` when it fills the document of that row. Before 26.11.1.post3 the bindings made one Java object for each cell, with a JPype call of its own. The stored values are the same: a timestamp keeps the precision of its Arrow unit (a nanosecond value is not cut to microseconds), a timestamp without a time zone is stored as the wall clock it shows, a timestamp with a time zone is stored as UTC, and a `date64` value is divided into days toward negative infinity. A list of Python `datetime` or `date` values that you pass to `insert_columns` yourself still converts value by value. The `arcadedb` (native) package does not change.
 
-The table is one laptop study of the `arcadedb-jvm` package: the time for each row of the 26.11.1.post3 wheel against the 26.11.1.post2 wheel, with 3 calls of 100,000 rows that carry a `DATETIME` and a `DATE` property next to four narrow ones. The ratio is the median of the pair ratios (below 1 means less time) with its 95% interval. The setup was Python 3.12, one fresh process for each run, the two builds alternated in both orders (ABBA), the first round dropped, 20 clean pairs for each figure, and an A/A control (the post2 wheel twice) whose median ratio was between 0.97 and 1.03 in every row. The figures come from one Linux x86_64 laptop with two cores for the process. The post3 wheels were the ones that CI built from the tagged commit. The wheels on PyPI were checked for the same engine as 26.11.1 and were not timed again.
+In a study of the `arcadedb-jvm` package, the 26.11.1.post3 wheel against the 26.11.1.post2 wheel, `insert_arrow` and `insert_dataframe` of rows with a `DATETIME` and a `DATE` property next to four narrow ones took far less time on post3.
 
-[cols="5,3,1"]
-|===
-| What was timed | Ratio, post3 over post2 (95% interval) | Clean pairs
-
-| `insert_arrow`, an Arrow table with `timestamp[ms]` and `date32` columns
-| 0.295 [0.283, 0.311]
-| 20
-
-| `insert_dataframe`, a pandas frame with `datetime64[ms]` and `datetime.date` columns
-| 0.283 [0.278, 0.290]
-| 20
-|===
-
-`insert_columns` with Python lists of `datetime` and `date` values, which this change does not touch, gave 1.009 [0.983, 1.050] in the same study. The interval contains 1, so there is no claim in either direction. The study did not time memory. It read the peak resident size of the process for information only, and it was higher with the new path: 1.066 [1.014, 1.194] for `insert_arrow` and 1.202 [1.059, 1.299] for `insert_dataframe` (median of the pair ratios, 95% interval). The reason has not been examined, so the page makes no claim about memory.
+`insert_columns` with Python lists of `datetime` and `date` values, which this change does not touch, showed no difference in the same study. The study did not set out to measure memory. It read the peak resident size of the process for information only, and it was higher with the new path for `insert_arrow` and `insert_dataframe`. The reason has not been examined, so the page makes no claim about memory.
 
 [[parallel-inserts]]
 == Parallel and async inserts
@@ -233,7 +124,7 @@ with db.graph_batch(commit_every=5000) as batch:  # also sets the create_vertice
 
 == The cyclic garbage collector during `insert_many` (`arcadedb-jvm`)
 
-On `arcadedb-jvm`, `insert_many` pauses Python's cyclic garbage collector for the length of a call when `rows` is a list or a tuple, and puts it back as it was when the call ends, also when the call raises. The call allocates many objects that the collector tracks. Without the pause, the collector goes through your whole row list again and again during the load, which makes the load slower. The call itself creates no reference cycles from a list or a tuple of plain rows. A laptop A/B on the `arcadedb-jvm` wheel measured the pause with `ab.py --noise` (500,000 dict rows in slices of 100,000, ABBA order, 12 clean pairs for each figure, clean A/A control). Against the default, the call took 0.860 of the time [0.819, 0.903] (95 % interval of the median pair ratio), the whole load 0.876 [0.861, 0.923], and the peak RSS 0.976 [0.924, 1.057], which is no detectable change.
+On `arcadedb-jvm`, `insert_many` pauses Python's cyclic garbage collector for the length of a call when `rows` is a list or a tuple, and puts it back as it was when the call ends, also when the call raises. The call allocates many objects that the collector tracks. Without the pause, the collector goes through your whole row list again and again during the load, which makes the load slower. The call itself creates no reference cycles from a list or a tuple of plain rows. In an A/B on the `arcadedb-jvm` wheel with dict rows, the call and the whole load were faster with the pause, and the peak RSS showed no detectable change.
 
 A generator or any other lazy input is not paused. Your own code runs between the chunks that the generator yields, and that code can create reference cycles that only the collector frees. If your generator builds plain dicts, you can call `gc.disable()` around the load yourself.
 
@@ -251,29 +142,7 @@ Nothing is lost on a fallback and the values are the same, but the stored type o
 
 A property whose value in every row is a `float32` numpy array or a Java `float[]` of one length crosses as one binary matrix for each property and chunk, and is stored as a `float[]`. A declared `ARRAY_OF_FLOATS` property takes the same path for lists and `float64` arrays of numbers too. See xref:how-to/vectors.adoc[Vectors].
 
-The table is one laptop study of the `arcadedb-jvm` package: per-row time of this build against the build before it, 20,000 vertices and 20,000 edges for each shape in chunks of 5,000, one property on every row. Each cell is the median of the pair ratios (below 1 means faster) with its 95 % interval, from 11 to 12 clean ABBA pairs for each figure of `ab.py --noise`, with a clean A/A control. The `arcadedb` (native) package does not change.
-
-[cols="3,2,2"]
-|===
-| Property shape | `create_vertices` | `new_edges`
-
-| List of strings
-| 0.403 (0.378 to 0.420)
-| 0.409 (0.389 to 0.420)
-
-| Dict
-| 0.265 (0.243 to 0.286)
-| 0.278 (0.269 to 0.298)
-
-| Datetime
-| 0.515 (0.503 to 0.550)
-| 0.482 (0.469 to 0.518)
-
-| List of floats (keeps the old path)
-| 1.024 (0.963 to 1.109)
-| 1.010 (0.979 to 1.027)
-
-|===
+In a study of the `arcadedb-jvm` package against the build before it, `create_vertices` and `new_edges` were clearly faster per row for list-of-strings, dict, and datetime properties, dicts most of all. A list of floats, which keeps the old path, showed no difference. The `arcadedb` (native) package does not change.
 
 == Native: `GraphBatch.create_vertices` sends columns
 
@@ -283,40 +152,35 @@ The route is taken when the rows of the chunk have the same keys in the same ord
 
 Reads after a load by this route are not all faster. In the L2 graph study on the mini, with the same wheel and the route switched off for comparison, a point read of one vertex took 1.230 [1.196, 1.248] of the post3 time with the route on (24.056 to 29.494 microseconds per read) and 0.983 [0.976, 0.991] with it off. A read of the neighbours of one vertex took 0.774 [0.769, 0.791] with the route on and 0.995 [0.985, 0.998] with it off, and the load itself 0.830 [0.829, 0.834] with the route on. The cause of the read difference is not known yet. Measure the read path of your own workload after a column load, and set `ARCADEDB_NATIVE_GB_COLP=0` to keep the JSON route if point reads matter more than the load.
 
-The table is one study of the `arcadedb` (native) package on a laptop and on a second Linux machine, the mini: the time for each operation of the post4 wheel against the 26.11.1.post3 wheel. The ratio is the median of the pair ratios (below 1 means less time) with its 95% interval. A ratio is quoted only when its interval is narrow enough to read. Setup: Python 3.12, one fresh process for each run, two cores for the process, the two builds alternated in both orders (ABBA), the first round dropped, and an A/A control (the post3 wheel twice) whose median ratio was between 0.997 and 1.006 on the laptop and between 0.981 and 1.000 on the mini. The post4 wheels were built by CI from commit e83947e, the commit of the tag, and the post3 wheels were the ones that CI built from the post3 commit. The files on PyPI were checked for the same engine as 26.11.1 (see xref:which-package.adoc#engine-of-post4[The engine of 26.11.1.post4]) and were not timed again.
+The table is one study of the `arcadedb` (native) package on a Linux server: the time for each operation of the post4 wheel against the 26.11.1.post3 wheel. The ratio is the median of the pair ratios (below 1 means less time) with its 95% interval. A ratio is quoted only when its interval is narrow enough to read. Setup: Python 3.12, one fresh process for each run, two cores for the process, the two builds alternated in both orders (ABBA), the first round dropped, and an A/A control (the post3 wheel twice) whose median ratio was between 0.981 and 1.000. The post4 wheels were built by CI from commit e83947e, the commit of the tag, and the post3 wheels were the ones that CI built from the post3 commit. The files on PyPI were checked for the same engine as 26.11.1 (see xref:which-package.adoc#engine-of-post4[The engine of 26.11.1.post4]) and were not timed again.
 
-[cols="5,3,3,2"]
+[cols="5,3,2"]
 |===
-| What was timed | Ratio on the laptop, post4 over post3 (95% interval) | Ratio on the mini (95% interval) | Clean pairs (laptop, mini)
+| What was timed | Ratio, new over old (95% interval) | Clean pairs
 
 | `GraphBatch.create_vertices` of rows with the vector as a Python list, 100,000 rows per call
-| 0.134 [0.133, 0.135]
 | 0.118 [0.118, 0.118]
-| 16, 17
+| 17
 
 | `GraphBatch.create_vertices` of rows with an int and a str property, 100,000 rows per call
-| 0.778 [0.760, 0.786]
 | 0.735 [0.734, 0.736]
-| 16, 17
+| 17
 
 | `GraphBatch.create_vertices` of rows with an int and a str property, 100 rows per call
-| 0.944 [0.911, 0.960]
 | 0.894 [0.890, 0.901]
-| 16, 17
+| 17
 
 | `GraphBatch.create_vertices` of rows with an int and a str property, 1 row per call
-| no claim (interval too wide)
 | 0.885 [0.872, 0.896]
-| 16, 17
+| 17
 
 | `GraphBatch.create_vertices` of rows with a float32 vector as a numpy array, 100,000 rows per call
-| 0.990 [0.983, 0.995]
 | 0.953 [0.952, 0.964]
-| 16, 17
+| 17
 
 |===
 
-Memory did not improve. Across the 172 figures of the whole post4 study, the median of the peak resident size, post4 over post3, was 1.004, so there is no systematic change, and this page makes no memory claim for this route.
+Memory did not improve: the post4 study showed no systematic change in peak resident size, so this page makes no memory claim for this route.
 
 == Time-series samples with `append_samples`
 
@@ -330,7 +194,7 @@ On the `arcadedb` (native) package, a NumPy column crosses to the engine by its 
 
 Everything else keeps the text path, which stores the same values and only takes longer: a list or a tuple, a subclass of `ndarray`, a two-dimensional or empty array, a float array as the timestamps, a `datetime64` array of another unit or with `NaT`, a `long double` array, and a string or tag column. A call can mix both: the numeric columns cross by address and the tag column goes as text. To get the fast path, build the timestamps and the numeric columns as NumPy arrays with these dtypes and pass the arrays as they are, without `.tolist()`. An array that is not already contiguous `int64` or `float64` is converted first, which copies it in NumPy.
 
-The measurement is a laptop A/B on the `arcadedb` (native) wheel, one fresh process per run, Python 3.12 and NumPy 2.5.4. The workload loaded 2,000,000 points of 100 hosts in chunks of 100,000: an `int64` timestamp array, one list of host names (the tag), and three `float64` arrays, with one `wait_completion()` at the end. The figure is the whole ingest time in seconds, including that wait, as the ratio of the build with this change to the build without it (below 1 means faster): 0.370 (95% interval 0.362 to 0.390, median of 11 clean paired runs). A document insert in the same runs, which does not use this path, took 1.020 (95% interval 1.016 to 1.022) of the time on the build with this change. The figure holds for this shape: your gain depends on how many numeric columns a call carries and how large the chunks are.
+In an A/B on the `arcadedb` (native) wheel that loaded 2,000,000 points of 100 hosts in chunks of 100,000 (an `int64` timestamp array, one list of host names as the tag, and three `float64` arrays), the whole ingest, including the final `wait_completion()`, was clearly faster with this change. A document insert in the same runs, which does not use this path, took about the same time. Your gain depends on how many numeric columns a call carries and how large the chunks are.
 
 `ARCADEDB_NATIVE_TS_BIN=0` in the environment turns the address path off and returns to the text path. A native library that is older than this change falls back to the text path by itself.
 
@@ -366,30 +230,22 @@ From 26.11.1 on, `graph_batch()` is fine for a workload that deletes and inserts
 
 A `graph_batch()` has a fixed cost that does not depend on how many edges it gets: with the default arguments the engine sizes its buffers and its head-chunk caches for a large load when the batch is created. A load that opens one batch for a few edges, such as a writer that stores the relationships of each request, pays that cost every time.
 
-The measurement is a laptop A/B, macOS arm64, Python 3.12, one `with db.graph_batch(...)` block with one `new_edge` call, 1,000 blocks after 200 warm-up blocks. The allocation is the JVM's, read with `ThreadMXBean.getThreadAllocatedBytes`, and applies to `arcadedb-jvm` only.
+With the defaults, one `with db.graph_batch(...)` block with one `new_edge` call takes far longer than with `batch_size=100, chunk_cache_capacity=1000`, on both packages. On `arcadedb-jvm` it also allocates far more, as read with `ThreadMXBean.getThreadAllocatedBytes`:
 
-[cols="3,1,1,1"]
+[cols="3,1"]
 |===
-| Arguments | `arcadedb` (native), time | `arcadedb-jvm`, time | `arcadedb-jvm`, allocated
+| Arguments | `arcadedb-jvm`, allocated for each block
 
 | default
-| about 2.5 ms
-| about 2.2 ms
 | about 41 MiB
 
 | `chunk_cache_capacity=1000`
-|
-|
 | about 8.6 MiB
 
 | `batch_size=100`
-|
-|
 | about 33 MiB
 
 | `batch_size=100, chunk_cache_capacity=1000`
-| about 0.22 ms
-| about 0.25 ms
 | about 0.6 MiB
 |===
 

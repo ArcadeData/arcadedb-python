@@ -167,50 +167,7 @@ True
 
 Every commit is work: the engine writes the changes to its write-ahead log (WAL), and with a WAL flush level of `yes_nometadata` or `yes_full` it waits for the disk (see xref:how-to/durability.adoc[Durability settings]). A loop of single writes pays that price once for every row, with auto-transaction on and also when you wrote `with db.transaction():` around each statement. One transaction around the loop pays it once. This is the one place where the default can be slow.
 
-The table is a set of measurements on one laptop: Python 3.12, the Linux x86-64 wheels built from `main` on 24 November 2026, a fresh database in a directory on disk for each run, one `INSERT` with three parameters for each row, 5 repeats, and the median of the repeats. The laptop was hot and had other work running, so read the figures as an order of magnitude and run your own. The bare writes and the `with db.transaction():` around each row ran at the same rate in every row of the table (within 10 percent), so the cost is the commit, not the setting.
-
-[cols="3,2,2,2,1"]
-|===
-| WAL flush and rows | Package | One transaction, rows per second | Bare writes, rows per second | Ratio
-
-| default (`set_wal_flush("no")`), 10,000 rows
-| `arcadedb-jvm`
-| 122,000
-| 46,000
-| 2.7
-
-| default (`set_wal_flush("no")`), 10,000 rows
-| `arcadedb`
-| 105,000
-| 23,200
-| 4.5
-
-| `set_wal_flush("yes_nometadata")`, 2,000 rows
-| `arcadedb-jvm`
-| 110,000
-| 194
-| 566
-
-| `set_wal_flush("yes_nometadata")`, 2,000 rows
-| `arcadedb`
-| 60,700
-| 183
-| 331
-
-| `set_wal_flush("yes_full")`, 500 rows
-| `arcadedb-jvm`
-| 45,500
-| 174
-| 262
-
-| `set_wal_flush("yes_full")`, 500 rows
-| `arcadedb`
-| 39,600
-| 190
-| 209
-|===
-
-With the default WAL level, a bare write is 3 to 5 times slower than a row in one transaction. With a flush level that waits for the disk, one commit took about 5 milliseconds on this laptop, so a loop of bare writes ran at 170 to 190 rows per second against tens of thousands of rows per second in one transaction. Put a loop of writes in one transaction, or use `insert_many` for documents and `graph_batch` for vertices and edges (see xref:how-to/bulk-loads.adoc[Bulk loads and commit size]):
+In measurements with one `INSERT` with three parameters for each row, the bare writes and the `with db.transaction():` around each row ran at the same rate, so the cost is the commit, not the setting. With the default WAL level, a bare write was several times slower than a row in one transaction. With a flush level that waits for the disk, every commit waits for the disk, and a loop of bare writes was hundreds of times slower than the same rows in one transaction. Put a loop of writes in one transaction, or use `insert_many` for documents and `graph_batch` for vertices and edges (see xref:how-to/bulk-loads.adoc[Bulk loads and commit size]):
 
 [source,python]
 ----
@@ -230,26 +187,9 @@ print(db.query("sql", "SELECT count(*) AS total FROM Note").first().get("total")
 
 On the `arcadedb` (native) package, `begin()`, `commit()`, `rollback()`, the block `with db.transaction():` and `db.is_transaction_active()` each make a call into the library, and the library answers with the state of the transaction. From 26.11.1.post3 it answers with that state as one number. Before, it answered with a JSON text that the bindings copied, freed and decoded. What a transaction does, and what an error does to it, are the same as before. The `arcadedb-jvm` package does not change.
 
-The table is one laptop study of the `arcadedb` (native) package: the time for each operation of the 26.11.1.post3 wheel against the 26.11.1.post2 wheel, with 20,000 operations in each run. The ratio is the median of the pair ratios (below 1 means less time) with its 95% interval. Auto-transaction was off in all three rows, which was the default then. The setup was Python 3.12, one fresh process for each run, the two builds alternated in both orders (ABBA), the first round dropped, 20 clean pairs for each figure, and an A/A control (the post2 wheel twice) whose median ratio was between 0.97 and 1.03 in every row. The figures come from one Linux x86_64 laptop with two cores for the process. The post3 wheels were the ones that CI built from the tagged commit. The wheels on PyPI were checked for the same engine as 26.11.1 and were not timed again.
+A study compared the 26.11.1.post3 wheel of the `arcadedb` (native) package with the 26.11.1.post2 wheel, with auto-transaction off, which was the default then. An empty `with db.transaction(): pass` became much faster. One `INSERT` inside `with db.transaction():`, and `set()` with `save()` of a saved vertex in transactions of 1,000 records, became a little faster.
 
-[cols="5,3,1"]
-|===
-| What was timed | Ratio, post3 over post2 (95% interval) | Clean pairs
-
-| `with db.transaction(): pass`, one begin and one commit with an empty body
-| 0.370 [0.368, 0.374]
-| 20
-
-| `with db.transaction():` around one `INSERT` through `db.command`
-| 0.875 [0.873, 0.878]
-| 20
-
-| `set()` and `save()` of one saved vertex, in transactions of 1,000 records
-| 0.932 [0.928, 0.935]
-| 20
-|===
-
-In the third row each `save()` asks once for the transaction state, because auto-transaction was off. With auto-transaction on, which is the default from 26.12.1, it no longer asks (see xref:how-to/databases-and-queries.adoc#record-ids-in-rows[Record ids in rows]). The study did not time that case, so this page gives no speed for it. The study claims no gain in memory.
+In the `set()` and `save()` case each `save()` asks once for the transaction state, because auto-transaction was off. With auto-transaction on, which is the default from 26.12.1, it no longer asks (see xref:how-to/databases-and-queries.adoc#record-ids-in-rows[Record ids in rows]). The study did not time that case, so this page gives no speed for it. The study claims no gain in memory.
 
 == What a transaction sees
 
