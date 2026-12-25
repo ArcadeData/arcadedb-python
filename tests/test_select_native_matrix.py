@@ -380,3 +380,16 @@ def test_the_skip_list_of_the_examples_job_names_a_reason_and_an_example_that_ex
         name, sep, reason = (part.strip() for part in line.partition("|"))
         assert sep and reason, line
         assert (ROOT / "examples" / name).is_file(), line
+
+
+def test_the_combined_image_runs_the_linux_platforms_of_its_tier(capsys):
+    assert [b["key"] for b in sel.combined_legs("pull_request")] == ["linux-x86_64"]
+    for event in ("pull_request_full", "workflow_dispatch"):
+        assert [b["key"] for b in sel.combined_legs(event)] == [
+            "linux-x86_64",
+            "linux-aarch64",
+        ], event
+    assert sel.main(["--combined", "workflow_dispatch"]) == 0
+    out = dict(line.split("=", 1) for line in capsys.readouterr().out.splitlines())
+    assert json.loads(out["combined"]) == sel.combined_legs("workflow_dispatch")
+    assert out["graalvm"] == sel.GRAALVM_VERSION

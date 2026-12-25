@@ -10,7 +10,7 @@ platforms and test Python 3.12 and 3.15 on each. A release (release-native.yml c
 supported Python (3.11 to 3.15) on all four. A pull request that asks for the full tier (the label `ci:full`, or a Dependabot author;
 scripts/ci_tier.py decides and passes the event `pull_request_full`) runs the legs of a push to main.
 
-usage: select_native_matrix.py EVENT     EVENT: pull_request | pull_request_full | push | schedule | workflow_dispatch | release
+usage: select_native_matrix.py [--combined] EVENT     EVENT: pull_request | pull_request_full | push | schedule | workflow_dispatch | release
 
 Prints `build=<json>`, `test=<json>`, `pyver=<json>` and `examples=<json>` lines (GITHUB_OUTPUT format). Publishing is not decided here:
 release-native.yml does it. `pyver` is the cheap Python-version job (see PYVER_NOTE): a subset of the tests against the built
@@ -190,6 +190,12 @@ def select(event: str) -> dict:
     }
 
 
+def combined_legs(event: str) -> list[dict]:
+    """The platforms of test-native-combined.yml (the combined image, #660): the Linux legs of the event. Its build and export check
+    are for Linux only, so macOS and Windows have no leg yet."""
+    return [leg for leg in select(event)["build"] if leg["kind"] == "linux"]
+
+
 def main(argv: list[str] | None = None) -> int:
     ap = argparse.ArgumentParser()
     ap.add_argument(
@@ -203,7 +209,17 @@ def main(argv: list[str] | None = None) -> int:
             "release",
         ],
     )
+    ap.add_argument(
+        "--combined",
+        action="store_true",
+        help="print the platforms and the GraalVM version of test-native-combined.yml",
+    )
     a = ap.parse_args(argv)
+    if a.combined:
+        legs = combined_legs(a.event)
+        print(f"combined={json.dumps(legs, separators=(',', ':'))}")
+        print(f"graalvm={GRAALVM_VERSION}")
+        return 0
     chosen = select(a.event)
     print(f"build={json.dumps(chosen['build'], separators=(',', ':'))}")
     print(f"test={json.dumps(chosen['test'], separators=(',', ':'))}")

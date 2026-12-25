@@ -1,7 +1,7 @@
 # Prototype of ArcadeData/arcadedb-python#660 (checks 1 to 3): ONE GraalVM native image built from the engine and server jars of the pinned
 # ArcadeDB release, the Java sources of the libarcadedb tag of the same version (ArcadeData/libarcadedb, Apache-2.0, native-combined/libarcadedb-pin.sh)
 # and this repository's own org.humemai.nativelib entry points (all arcadedbpy_*); libarcadedb's C shim is built against it. Embedded mode only:
-# server mode keeps our own entry points until libarcadedb#18 is released. Linux x86_64 only for now. It ships nothing and does not touch
+# server mode keeps our own entry points until libarcadedb#18 is released. Linux x86_64 and aarch64; no macOS or Windows yet. It ships nothing and does not touch
 # native/ or the wheel that test-native.yml builds.
 #   check 1  native-combined/build.sh: the libarcadedb tag and the ArcadeDB release are one version (the build fails otherwise), the checkout is the pinned commit
 #   check 2  native-combined/check-exports.sh: the exported symbols and arcadedb_abi_version()
@@ -12,6 +12,8 @@
 #            and the sizes of the library and the wheel (reported, not gated: footprint.yml has no size limit)
 #   check 10 the wheel carries the LICENSE and NOTICE of the pinned libarcadedb tag (native-combined/check-wheel-licenses.py)
 # The ArcadeData organisation shares a runner cap with upstream ArcadeDB: this runs on a manual dispatch and on a pull request that changes its own files only.
+# Such a pull request runs linux-x86_64. linux-aarch64 runs too on a dispatch, on a pull request with the label ci:full, on one that Dependabot
+# opened, and when the labels cannot be read (the `plan` job, scripts/ci_tier.py).
 name: Test native combined image (prototype)
 
 on:
@@ -20,6 +22,8 @@ on:
     paths:
       - "native-combined/**"
       - "native/wheel/build_wheel.py"
+      - "scripts/ci_tier.py"
+      - "scripts/select_native_matrix.py"
       - "scripts/footprint_guard.py"
       - "scripts/footprint_probe.py"
       - "tests/test_libarcadedb_covered_entry_points.py"
@@ -35,20 +39,50 @@ permissions:
   contents: read
 
 env:
-  GRAALVM_VERSION: "25.4.4.1.1"
-  GRAALVM_ASSET: graalvm-community-jdk-25i4-25.0.4.1.1_linux-x64_bin.tar.gz
-  GRAALVM_SHA256: 05ccbbe783210b6886ff7b08fcd0b061c5dce4852b05db87284fc0e24abb08e2
-  GRAALVM_BASE: https://github.com/graalvm/graalvm-ce-builds/releases/download/graal-25.4.4.1.1
   UV_VERSION: "0.13.10"
   ENGINE: "26.12.1"
   WHEEL_VERSION: "27.1.1.dev0"
 
 jobs:
-  build:
-    name: Combined image, exports, wheel (linux-x86_64)
+  plan:
+    name: Plan the platforms
     if: ${{ github.event_name != 'pull_request' || !github.event.pull_request.draft }}
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-26.04
+    timeout-minutes: 10
+    outputs:
+      combined: ${{ steps.plan.outputs.combined }}
+      graalvm: ${{ steps.plan.outputs.graalvm }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Choose the legs
+        id: plan
+        env:
+          EVENT: ${{ github.event_name }}
+          GH_TOKEN: ${{ github.token }}
+          PR_NUMBER: ${{ github.event.pull_request.number }}
+          PR_AUTHOR: ${{ github.event.pull_request.user.login }}
+          PR_LABELS: ${{ toJSON(github.event.pull_request.labels.*.name) }}
+        run: |
+          set -euo pipefail
+          event="$(python3 -I scripts/ci_tier.py "$EVENT")"
+          echo "legs of the event: $event"
+          python3 -I scripts/select_native_matrix.py --combined "$event" | tee -a "$GITHUB_OUTPUT"
+
+  build:
+    name: "Combined image, exports, wheel (${{ matrix.leg.key }})"
+    needs: plan
+    env:
+      GRAALVM_VERSION: ${{ needs.plan.outputs.graalvm }}
+      GRAALVM_BASE: https://github.com/graalvm/graalvm-ce-builds/releases/download/graal-${{ needs.plan.outputs.graalvm }}
+    runs-on: ${{ matrix.leg.runner }}
     timeout-minutes: 150
+    strategy:
+      fail-fast: false
+      matrix:
+        leg: ${{ fromJSON(needs.plan.outputs.combined) }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -61,7 +95,20 @@ jobs:
           sh "$installer"
           echo "$HOME/.local/bin" >> "$GITHUB_PATH"
 
+      # The builder heap is 12g: swap keeps a 16 GB runner from being killed (as in test-native.yml).
+      - name: Add swap
+        run: |
+          set -euo pipefail
+          sudo fallocate -l 8G /swapfile.native
+          sudo chmod 600 /swapfile.native
+          sudo mkswap /swapfile.native
+          sudo swapon /swapfile.native
+          free -m
+
       - name: Install GraalVM CE and verify its sha256
+        env:
+          GRAALVM_ASSET: ${{ matrix.leg.graalvm_asset }}
+          GRAALVM_SHA256: ${{ matrix.leg.graalvm_sha256 }}
         run: |
           set -euo pipefail
           T="$RUNNER_TEMP"
@@ -103,7 +150,7 @@ jobs:
           W="$RUNNER_TEMP/wheel-lib"
           mkdir -p "$W"
           cp "$RUNNER_TEMP/combined/libarcadedb_core.so" "$W/libarcadedb.so"
-          cp "$RUNNER_TEMP/combined/libjvector-x86_64.so" "$W/"
+          cp "$RUNNER_TEMP"/combined/libjvector-*.so "$W/"
           uv run --no-project --python 3.12 python native/wheel/build_wheel.py --lib-dir "$W" --version "$WHEEL_VERSION" --engine "$ENGINE" \
             --graalvm-home "$GRAALVM_HOME_P5" --skip-notices-check --libarcadedb-src "$RUNNER_TEMP/combined/libarcadedb-src" --out "$RUNNER_TEMP/wheel"
           ls -l "$RUNNER_TEMP"/wheel/dist
@@ -127,26 +174,27 @@ jobs:
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: ${{ always() }}
         with:
-          name: combined-build-record
+          name: combined-build-record-${{ matrix.leg.key }}
           path: ${{ runner.temp }}/record/
           if-no-files-found: ignore
           retention-days: 14
 
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
-          name: combined-wheel
+          name: combined-wheel-${{ matrix.leg.key }}
           path: ${{ runner.temp }}/dist-out/*.whl
           if-no-files-found: error
           retention-days: 14
 
   test:
-    name: "Check 3: parity suite on the combined image (shard ${{ matrix.shard }})"
-    needs: build
-    runs-on: ubuntu-latest
+    name: "Check 3: parity suite on the combined image (${{ matrix.leg.key }}, shard ${{ matrix.shard }})"
+    needs: [plan, build]
+    runs-on: ${{ matrix.leg.runner }}
     timeout-minutes: 60
     strategy:
       fail-fast: false
       matrix:
+        leg: ${{ fromJSON(needs.plan.outputs.combined) }}
         shard: ["1/4", "2/4", "3/4", "4/4"]
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -162,7 +210,7 @@ jobs:
 
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
-          name: combined-wheel
+          name: combined-wheel-${{ matrix.leg.key }}
           path: ${{ runner.temp }}/wheel
 
       - name: Run the parity suite
@@ -200,17 +248,21 @@ jobs:
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: ${{ always() }}
         with:
-          name: combined-parity-${{ strategy.job-index }}
+          name: combined-parity-${{ matrix.leg.key }}-${{ strategy.job-index }}
           path: ${{ runner.temp }}/parity/
           if-no-files-found: ignore
           retention-days: 14
 
   # Check 6 on the combined image, named on its own so a failure reads as that check (the parity shards above run the file too).
   covered:
-    name: "Check 6: covered entry points on the combined image"
-    needs: build
-    runs-on: ubuntu-latest
+    name: "Check 6: covered entry points on the combined image (${{ matrix.leg.key }})"
+    needs: [plan, build]
+    runs-on: ${{ matrix.leg.runner }}
     timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        leg: ${{ fromJSON(needs.plan.outputs.combined) }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -225,7 +277,7 @@ jobs:
 
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
-          name: combined-wheel
+          name: combined-wheel-${{ matrix.leg.key }}
           path: ${{ runner.temp }}/wheel
 
       - name: Run tests/test_libarcadedb_covered_entry_points.py
@@ -244,10 +296,17 @@ jobs:
   # Today's wheel, built in this run from native/ with the same GraalVM and engine, as the baseline of check 7. It is built on the runner, not in the
   # manylinux container of test-native.yml: the image is the same source and the same flags (build-image.sh), and the two are compared here only.
   baseline:
-    name: Today's image and wheel (baseline of check 7)
-    if: ${{ github.event_name != 'pull_request' || !github.event.pull_request.draft }}
-    runs-on: ubuntu-latest
+    name: "Today's image and wheel, baseline of check 7 (${{ matrix.leg.key }})"
+    needs: plan
+    env:
+      GRAALVM_VERSION: ${{ needs.plan.outputs.graalvm }}
+      GRAALVM_BASE: https://github.com/graalvm/graalvm-ce-builds/releases/download/graal-${{ needs.plan.outputs.graalvm }}
+    runs-on: ${{ matrix.leg.runner }}
     timeout-minutes: 150
+    strategy:
+      fail-fast: false
+      matrix:
+        leg: ${{ fromJSON(needs.plan.outputs.combined) }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -260,7 +319,20 @@ jobs:
           sh "$installer"
           echo "$HOME/.local/bin" >> "$GITHUB_PATH"
 
+      # The builder heap is 12g: swap keeps a 16 GB runner from being killed (as in test-native.yml).
+      - name: Add swap
+        run: |
+          set -euo pipefail
+          sudo fallocate -l 8G /swapfile.native
+          sudo chmod 600 /swapfile.native
+          sudo mkswap /swapfile.native
+          sudo swapon /swapfile.native
+          free -m
+
       - name: Install GraalVM CE and verify its sha256
+        env:
+          GRAALVM_ASSET: ${{ matrix.leg.graalvm_asset }}
+          GRAALVM_SHA256: ${{ matrix.leg.graalvm_sha256 }}
         run: |
           set -euo pipefail
           T="$RUNNER_TEMP"
@@ -287,16 +359,21 @@ jobs:
 
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
-          name: baseline-wheel
+          name: baseline-wheel-${{ matrix.leg.key }}
           path: ${{ runner.temp }}/dist-out/*.whl
           if-no-files-found: error
           retention-days: 14
 
   footprint:
-    name: "Check 7: memory and size, combined wheel against today's wheel"
-    needs: [build, baseline]
-    runs-on: ubuntu-26.04 # the runner image of footprint.yml, whose limits were measured on it
+    name: "Check 7: memory and size, combined wheel against today's wheel (${{ matrix.leg.key }})"
+    needs: [plan, build, baseline]
+    # x86_64: the runner image of footprint.yml, whose limits were measured on it
+    runs-on: ${{ matrix.leg.key == 'linux-x86_64' && 'ubuntu-26.04' || matrix.leg.runner }}
     timeout-minutes: 40
+    strategy:
+      fail-fast: false
+      matrix:
+        leg: ${{ fromJSON(needs.plan.outputs.combined) }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -310,18 +387,19 @@ jobs:
 
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
-          name: combined-wheel
+          name: combined-wheel-${{ matrix.leg.key }}
           path: ${{ runner.temp }}/combined-wheel
 
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
-          name: baseline-wheel
+          name: baseline-wheel-${{ matrix.leg.key }}
           path: ${{ runner.temp }}/baseline-wheel
 
       - name: Sizes of the image and the wheel (reported, not gated)
         run: |
           set -euo pipefail
           T="$RUNNER_TEMP"
+          echo "### ${{ matrix.leg.key }}" >> "$GITHUB_STEP_SUMMARY"
           uv run --no-project --python 3.12 python -I - "$T"/baseline-wheel/*.whl "$T"/combined-wheel/*.whl <<'PY' | tee -a "$GITHUB_STEP_SUMMARY"
           import sys
           import zipfile

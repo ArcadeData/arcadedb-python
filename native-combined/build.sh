@@ -5,17 +5,20 @@
 #   and this repository's own org.humemai.nativelib entry points (all arcadedbpy_*),
 # plus libarcadedb's C shim built against it. It does not touch native/ and ships nothing.
 # Output in OUTDIR:  libarcadedb_core.so (the image: arcadedb__raw_*, arcadedbpy_*, graal_*), libarcadedb.so (the shim: the arcadedb_* API of the header),
-#   libjvector-x86_64.so, libarcadedb-src/{include/arcadedb.h,LICENSE,NOTICE} (the pinned libarcadedb files the checks read), build.log, build.done.
+#   libjvector-<x86_64|aarch64>.so, libarcadedb-src/{include/arcadedb.h,LICENSE,NOTICE} (the pinned libarcadedb files the checks read), build.log, build.done.
 # usage: GRAALVM_HOME_P5=<graalvm ce 25.4.4.1.1> [ARCADEDB_ENGINE_VERSION=26.12.1] [XMX=12g] [MARCH=compatibility] build.sh OUTDIR
-# Linux x86_64 only for now.
+# Linux x86_64 and aarch64 only for now.
 set -euo pipefail
 HERE=$(cd "$(dirname "$0")" && pwd)
 REPO=$(cd "$HERE/.." && pwd)
 : "${GRAALVM_HOME_P5:?set GRAALVM_HOME_P5 to the GraalVM CE 25.4.4.1.1 home}"
-[ "$(uname -sm)" = "Linux x86_64" ] || {
-    echo "the combined image builds on Linux x86_64 only for now, not $(uname -sm)" >&2
-    exit 1
-}
+case "$(uname -sm)" in
+    "Linux x86_64" | "Linux aarch64") JARCH=$(uname -m) ;;
+    *)
+        echo "the combined image builds on Linux x86_64 and aarch64 only for now, not $(uname -sm)" >&2
+        exit 1
+        ;;
+esac
 OUT=${1:?usage: build.sh OUTDIR}
 mkdir -p "$OUT"
 OUT=$(cd "$OUT" && pwd)
@@ -95,12 +98,12 @@ cc -shared -o "$OUT/libarcadedb.so" "$OUT/shim.o" -L"$OUT" -larcadedb_core -Wl,-
 
 # Highway (jvector's native library), next to the image as in the shipped build
 JAR="$HOME/.m2/repository/io/github/jbellis/jvector/4.0.2/jvector-4.0.2.jar"
-J=$(unzip -l "$JAR" | awk 'index($4, "libjvector-x86_64.so") {print $4}' | head -1)
+J=$(unzip -l "$JAR" | awk -v n="libjvector-$JARCH.so" 'index($4, n) {print $4}' | head -1)
 [ -n "$J" ] || {
-    echo "libjvector-x86_64.so is not in $JAR" >&2
+    echo "libjvector-$JARCH.so is not in $JAR" >&2
     exit 1
 }
-unzip -p "$JAR" "$J" > "$OUT/libjvector-x86_64.so"
+unzip -p "$JAR" "$J" > "$OUT/libjvector-$JARCH.so"
 
-sha256sum "$OUT/libarcadedb_core.so" "$OUT/libarcadedb.so" "$OUT/libjvector-x86_64.so" > "$OUT/sha256.txt"
+sha256sum "$OUT/libarcadedb_core.so" "$OUT/libarcadedb.so" "$OUT/libjvector-$JARCH.so" > "$OUT/sha256.txt"
 echo "combined image done: engine $ENGINE; libarcadedb $TAG ($GOT); march $MARCH; $(grep -a 'Finished generating' "$OUT/build.log")" | tee "$OUT/build.done"
