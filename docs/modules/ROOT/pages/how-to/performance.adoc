@@ -126,7 +126,7 @@ The gap was largest for `UNIQUE` with string keys on the native package, where c
 
 On the JVM package the `UNIQUE_HASH` document pairs and the two graph pairs showed no difference larger than run-to-run noise: the control that times the same step twice (after against after) varied by about 5% from 1.0 on one host and by 5% to 10% on a second host, which is as large as any difference those five pairs show. A second run of those five on that host agreed (it also did not separate them from noise). So this page gives no advice for them on the JVM package. Not measured: other row counts, composite keys, `NOTUNIQUE`, and concurrent writers.
 
-Where the figures come from: the https://github.com/ArcadeData/arcadedb-python/issues/362#issuecomment-7646049636[result comment] (both tables) and the https://github.com/ArcadeData/arcadedb-python/issues/362#issuecomment-7815786827[rerun comment] of ArcadeData/arcadedb-python#362 (the five JVM pairs that stay unread).
+Where the figures come from: the https://github.com/ArcadeData/arcadedb-python/issues/362#issuecomment-7646049636[result comment] and the https://github.com/ArcadeData/arcadedb-python/issues/362#issuecomment-7815786827[rerun comment] of ArcadeData/arcadedb-python#362 (the five JVM pairs that stay unread).
 
 == Change or remove many records: one statement
 

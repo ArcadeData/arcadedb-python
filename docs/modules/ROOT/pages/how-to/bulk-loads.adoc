@@ -38,7 +38,7 @@ An explicit value always wins. `commit_every=0` gives one transaction for `inser
 
 The in-flight transaction is the data that each young garbage collection must copy. A smaller transaction copies less. In an A/B on the columnar native wheel, with `insert_many` of mixed documents and with a `parallel_flush` `GraphBatch`, a commit size of 1,000 made the young garbage collector copy clearly less data, and made both loads faster than the old default.
 
-`commit_every=5000` for `insert_many` was also faster than the old default. 1000 had the lower median, so it is the default. The runs used an isolate heap of 80 % of RAM. The default is now 50 %, and smaller transactions lower the heap that a load needs.
+`commit_every=5000` for `insert_many` was also faster than the old default. 1000 had the lower median wall time, so it is the default. The runs used an isolate heap of 80 % of RAM. The default is now 50 %, and smaller transactions lower the heap that a load needs.
 
 == What changes for you
 
@@ -51,7 +51,7 @@ Because the two packages have different defaults, the same program can keep diff
 
 `insert_many` and `graph_batch` stay the way to load many rows. On the released 26.12.1 packages every plain SQL or openCypher form that a program could write instead took longer than the wrapper, in all 12 comparisons of the study. The smallest gap was for `INSERT ... CONTENT :rows` with a list parameter on the native package, and the largest, many times the wrapper's time, for one `CREATE EDGE` per edge on the native package.
 
-The documents have 7 properties each (1,000,000 documents, with a `UNIQUE` index on `id`); the graph has 200,000 vertices and 500,000 edges. The statement forms ran in chunks, one transaction per chunk. The two packages ran apart and are not compared with each other, and each ran with its own wrapper defaults (see <<Defaults>>). Every comparison earned its place by the rule set before the run: the lower end of the interval above 1.05.
+The documents have 7 properties each (1,000,000 documents, with a `UNIQUE` index on `id`); the graph has 200,000 vertices and 500,000 edges. The statement forms ran in chunks, one transaction per chunk. The two packages ran apart and are not compared with each other, and each ran with its own wrapper defaults (see <<Defaults>>). Every comparison earned its place by the rule set before the run: the lower end of the interval of the statement time over the wrapper time above 1.05.
 
 Use the wrappers for a load of many rows. The study measured large loads only, so it says nothing about a handful of rows. The graph wrapper does no key lookups, because it resolves keys through the returned record ids in Python, and that advantage is part of what the study measured. The study did not cover vector columns, other row counts, other index setups or concurrent writers. Where the figures come from: the https://github.com/ArcadeData/arcadedb-python/issues/356#issuecomment-7621094639[result comment] of ArcadeData/arcadedb-python#356, the rules in the https://github.com/ArcadeData/arcadedb-python/issues/356#issuecomment-7439854436[rules comment].
 
