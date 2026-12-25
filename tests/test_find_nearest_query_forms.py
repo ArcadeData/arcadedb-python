@@ -43,14 +43,16 @@ def _assert_same(got, expected, msg=""):
     The native build is compared exactly: that is the path these tests guard (a query that float32 would round must
     answer like its float32 form, which a tolerance of float32 size could not tell apart). The JVM build can return
     distances that differ in the last float32 bit between two calls with the same query values (seen in CI:
-    0.9530812501907349 against 0.9530811309814453), so there distances compare to a few float32 ulps.
+    0.9530812501907349 against 0.9530811309814453), so there distances compare to a few float32 steps near 1 (2**-23). The
+    tolerance is absolute, because a distance is 1 minus the similarity: 0.07670581340789795 against 0.0767056941986084 is one
+    step too, and more than 1e-6 of the distance.
     """
     assert [i for i, _ in got] == [i for i, _ in expected], msg
     if arcadedb.__backend__ == "native":
         assert got == expected, msg
     else:
         assert [d for _, d in got] == pytest.approx(
-            [d for _, d in expected], rel=1e-6, abs=1e-9
+            [d for _, d in expected], rel=1e-6, abs=5e-7
         ), msg
 
 

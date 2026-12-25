@@ -357,7 +357,10 @@ def test_vector_search_hits_match_the_per_hit_path(temp_db):
             for p in pairs
         ]
         plain.sort(key=lambda item: item[1])
-        assert [(r.get_rid(), s) for r, s in hits] == plain
+        assert [r.get_rid() for r, _s in hits] == [rid for rid, _s in plain]
+        # Two searches of the JVM build can differ by a float32 step of the similarity (2**-23 near 1), so a distance, which is
+        # 1 minus it, has an absolute tolerance: a relative one is too small for a near hit.
+        assert scores == pytest.approx([s for _rid, s in plain], rel=1e-6, abs=5e-7)
         assert all(isinstance(r, arcadedb.Vertex) for r, _s in hits)
 
 
