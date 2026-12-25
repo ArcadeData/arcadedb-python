@@ -1,0 +1,67 @@
+# Prototype (ArcadeData/arcadedb-python#656): the ctypes backend on ArcadeData/libarcadedb, tested against the official release asset.
+# The asset is downloaded, its SHA-256 is checked against the release's SHA256SUMS, and it is only unpacked, never executed as a script.
+# libarcadedb 26.12.1 ships linux-x86_64 and macos-arm64 (linux-aarch64 and windows-x86_64 from the release after it), so this runs on one leg.
+# docs/libarcadedb-gap.md says what the prototype covers and what libarcadedb lacks.
+name: Test libarcadedb prototype
+
+on:
+  pull_request:
+    paths:
+      - "src/arcadedb/_libarcadedb.py"
+      - "tests_libarcadedb/**"
+      - ".github/workflows/test-libarcadedb.yml"
+  push:
+    branches: [main]
+    paths:
+      - "src/arcadedb/_libarcadedb.py"
+      - "tests_libarcadedb/**"
+      - ".github/workflows/test-libarcadedb.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.sha }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+env:
+  LIBARCADEDB_VERSION: "26.12.1"
+
+jobs:
+  test:
+    name: Test libarcadedb (linux-x86_64)
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Setup UV package manager
+        shell: bash
+        run: |
+          installer="$(mktemp)"
+          curl -LsSf --retry 5 --retry-all-errors --retry-delay 5 -o "$installer" https://astral.sh/uv/0.13.10/install.sh
+          sh "$installer"
+          echo "$HOME/.local/bin" >> "$GITHUB_PATH"
+
+      - name: Download and verify the libarcadedb release
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          dir="$RUNNER_TEMP/libarcadedb"
+          mkdir -p "$dir"
+          cd "$dir"
+          asset="libarcadedb-${LIBARCADEDB_VERSION}-linux-x86_64.tar.gz"
+          gh release download "$LIBARCADEDB_VERSION" -R ArcadeData/libarcadedb -p "$asset" -p SHA256SUMS
+          sha256sum --ignore-missing -c SHA256SUMS
+          tar -xzf "$asset"
+          test -f "libarcadedb-${LIBARCADEDB_VERSION}-linux-x86_64/lib/libarcadedb.so"
+          echo "ARCADEDB_LIBARCADEDB=$dir/libarcadedb-${LIBARCADEDB_VERSION}-linux-x86_64" >> "$GITHUB_ENV"
+
+      - name: Run the prototype tests
+        run: uv run --no-project --with "pytest>=9.0.3" python -m pytest tests_libarcadedb
