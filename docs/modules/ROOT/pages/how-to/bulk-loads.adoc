@@ -156,7 +156,7 @@ The table is one study of the `arcadedb` (native) package on a Linux server: the
 
 [cols="5,3,2"]
 |===
-| What was timed | Ratio, new over old (95% interval) | Clean pairs
+| What was timed | Ratio, post4 over post3 (95% interval) | Clean pairs
 
 | `GraphBatch.create_vertices` of rows with the vector as a Python list, 100,000 rows per call
 | 0.118 [0.118, 0.118]

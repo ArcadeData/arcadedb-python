@@ -496,7 +496,7 @@ The table is one study of the `arcadedb-jvm` package on a Linux server: the time
 
 [cols="5,3,2"]
 |===
-| What was timed | Ratio, new over old (95% interval) | Clean pairs
+| What was timed | Ratio, post4 over post3 (95% interval) | Clean pairs
 
 | `Result.get_rid()` over 1 row of a document type
 | 0.680 [0.666, 0.688]

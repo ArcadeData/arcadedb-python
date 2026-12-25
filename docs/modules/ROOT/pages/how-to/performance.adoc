@@ -6,7 +6,7 @@
 You need this page if a program is slower than you expect and you want to know what to try before you measure in detail. The order matters: the first items cost nothing and change the most.
 
 . *Commit in batches, not per record.* A commit is the expensive step of a write. Put a loop of inserts in one transaction instead of one transaction per insert. See xref:how-to/bulk-loads.adoc[Bulk loads and commit size] for the size to use.
-. *Use the bulk calls for a load.* `insert_many`, `insert_dataframe` and `graph_batch` load rows in batches, with a commit per batch. See xref:how-to/dataframes-and-columns.adoc[DataFrames, Arrow and columns], and xref:how-to/bulk-loads.adoc#bulk-calls[Bulk calls against plain statements] for how much faster they are than a statement for each row.
+. *Use the bulk calls for a load.* `insert_many`, `insert_dataframe` and `graph_batch` load rows in batches, with a commit per batch. See xref:how-to/dataframes-and-columns.adoc[DataFrames, Arrow and columns], and xref:how-to/bulk-loads.adoc#bulk-calls[Bulk calls against plain statements] for how they compare with a statement for each row.
 . *Bind parameters.* A statement with `?` keeps the value out of the text, so one statement text serves every value, and a value cannot change the meaning of the statement.
 . *Index what you filter on, and check the plan.* Without an index a filter reads every record of the type. `EXPLAIN` shows whether the index is used. See <<Which index kind for reads>> for the kind to pick.
 . *Read what you need.* A projection (`SELECT a, b`) is cheaper than a record, and `LIMIT` stops the engine early. See <<Name the columns you read>>.
