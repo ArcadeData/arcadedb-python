@@ -5,7 +5,8 @@
 #
 # It reacts to the end of `Test JVM (arcadedb-jvm)`, `Test native (arcadedb)`, `Test native (engine snapshot)` (the weekly native run
 # against upstream's engine snapshot), `Test Python Examples` and `Vector parity` (the nightly comparison of the two wheels) and `Docs check` (the nightly check of the docs pages, which is red the
-# night after a final release if a page still names its pre-release), and only when the run was
+# night after a final release if a page still names its pre-release), `Native build reproducibility` (weekly, with the release smoke of the combined
+# image, #660) and `libarcadedb canary` (weekly, the newest libarcadedb release), and only when the run was
 #   - on `main` (a push, the nightly schedule, or a manual run on `main`) and from this repository: never a pull request, and the
 #     release workflows are other workflows (a workflow that another one calls does not start a `workflow_run` of its own);
 #   - red: the run ended as `failure`, `timed_out` or `startup_failure`. A run that was `cancelled` is not red, because a newer push to `main` cancels
@@ -15,6 +16,8 @@
 # One issue per workflow, titled "Full CI is red on main: <workflow name>". A red run adds a comment to the open issue with that title, or opens it.
 # A green run of the same workflow adds the comment "Green again" and nothing else: a person closes the issue (a green run can be a run that
 # tested less, for example the nightly native run that skips itself when nothing changed, which is why it must have more passed than skipped jobs).
+#
+# The exception: of `Native build reproducibility` only the weekly (`schedule`) run is reported, red or green. A manual run of it is an experiment.
 #
 # What it does not do: it does not name the failing test. The job log is the only place for that, and the log endpoint needs `actions: read`
 # (it answers 403 without it), which this job does not hold. A known flaky failure (the vector read-your-writes race, #409) is linked by a person.
@@ -38,6 +41,8 @@ on:
       - "Test Python Examples"
       - "Vector parity"
       - "Docs check"
+      - "Native build reproducibility"
+      - "libarcadedb canary"
     types: [completed]
 
 permissions: {}
@@ -79,6 +84,12 @@ jobs:
 
           # The jobs of the attempt that just ended (an empty list when none started or the call fails).
           jobs_json="$(gh api --paginate "repos/$REPO/actions/runs/$RUN_ID/jobs?filter=latest&per_page=100" --jq '.jobs[]' | jq -s .)" || jobs_json='[]'
+
+          # A manual run of native-repro.yml is an experiment (another engine, extra native-image options): only the weekly run is reported.
+          if [ "$WORKFLOW" = "Native build reproducibility" ] && [ "$EVENT" != schedule ]; then
+            echo "$WORKFLOW on $EVENT: nothing to report"
+            exit 0
+          fi
 
           # Is this run red, green, or neither?
           what=""
@@ -148,7 +159,7 @@ jobs:
             gh api --method POST "repos/$REPO/issues/$number/comments" -F body=@"$body" --jq .html_url
           else
             case "$WORKFLOW" in
-              "Test native"*) package=native ;;
+              "Test native"* | "Native build reproducibility" | "libarcadedb canary") package=native ;;
               "Docs check") package=documentation ;;
               *) package=jvm ;;
             esac
