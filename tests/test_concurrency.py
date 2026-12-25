@@ -193,11 +193,12 @@ def _engine_version(db):
 
 @pytest.mark.parametrize("reads_the_page", [False, True])
 def test_a_commit_that_read_a_page_another_transaction_changed(temp_db, reads_the_page):
-    """Two transactions insert into the same page, and the one that commits second is merged, unless it also read that page.
+    """Two transactions insert into the same page, and the one that commits second is merged, unless it read stale rows.
 
-    From engine 26.12.1 (ArcadeData/arcadedb#11671) a transaction that has written a page reads its own copy of it, so a scan
-    after another commit to the page decided on stale rows, and its commit is refused with ``ConflictError``. Older engines
-    merge it. Blind inserts merge on both.
+    On engine 26.12.1 (ArcadeData/arcadedb#11671) a transaction that has written a page scans its own copy of it. The scan
+    misses the row of the other transaction, and the commit is refused with ``ConflictError``. An engine with
+    ArcadeData/arcadedb#15892 returns that row and merges the commit. Snapshots of 27.1.1 exist with and without that change, so
+    what the scan returned decides for them, not the version. Engines before 26.12.1 merge the commit. Blind inserts merge on all.
     """
     temp_db.command("sql", "CREATE DOCUMENT TYPE Item")
     with temp_db.transaction():
@@ -211,7 +212,12 @@ def test_a_commit_that_read_a_page_another_transaction_changed(temp_db, reads_th
         except Exception as exc:  # pragma: no cover - reported by the assert below
             other_errors.append(exc)
 
-    refused = reads_the_page and _engine_version(temp_db) >= (26, 12, 1)
+    version = str(temp_db.query("sql", "SELECT version() AS v").first().get("v"))
+    refuses_stale_reads = _engine_version(temp_db) >= (26, 12, 1)
+    must_see_the_row = (
+        _engine_version(temp_db) >= (27, 1, 1) and "SNAPSHOT" not in version
+    )
+    refused = False
     temp_db.begin()
     temp_db.command("sql", "INSERT INTO Item SET n = 1")
     other = threading.Thread(target=insert_in_another_transaction)
@@ -219,7 +225,9 @@ def test_a_commit_that_read_a_page_another_transaction_changed(temp_db, reads_th
     other.join()
     assert other_errors == []
     if reads_the_page:
-        temp_db.query("sql", "SELECT FROM Item").to_list()
+        scanned = sorted(r.get("n") for r in temp_db.query("sql", "SELECT FROM Item"))
+        assert scanned == [0, 1, 2] or (scanned == [0, 1] and not must_see_the_row)
+        refused = refuses_stale_reads and 2 not in scanned
     if refused:
         with pytest.raises(arcadedb.ConflictError):
             temp_db.commit()
