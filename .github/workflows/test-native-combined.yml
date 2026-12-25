@@ -8,7 +8,7 @@
 #   check 3  the test suite of this repository in embedded mode against a wheel that carries the combined image (native/wheel/parity_wheel.py, as test-native.yml)
 #   check 6  tests/test_libarcadedb_covered_entry_points.py: the values and error categories of the nine entry points libarcadedb covers (docs/libarcadedb-gap.md
 #            on proto/libarcadedb). The file is written against the public API only: it passes on today's wheel (test-native.yml runs it) and here, unchanged.
-#   check 7  the combined wheel against a wheel of today's native/ build, both built in this run: scripts/footprint_guard.py (RssAnon, the limit of footprint.yml)
+#   check 7  the combined wheel against a wheel of today's native/ build, both built in this run: scripts/footprint_guard.py (RssAnon, the limit of footprint.yml over that wheel; its ceilings are not checked here)
 #            and the sizes of the library and the wheel (reported, not gated: footprint.yml has no size limit)
 #   check 10 the wheel carries the LICENSE and NOTICE of the pinned libarcadedb tag (native-combined/check-wheel-licenses.py)
 # The ArcadeData organisation shares a runner cap with upstream ArcadeDB: this runs on a manual dispatch and on a pull request that changes its own files only.

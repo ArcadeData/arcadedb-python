@@ -147,3 +147,48 @@ def test_the_accepted_table_names_known_cells_only():
     scenarios = {"empty", "rows1k", "rows10k", "arrow96"}
     for backend, scenario in fg.ACCEPTED_OVER_MIB:
         assert backend in fg.PACKAGES and scenario in scenarios
+
+
+def test_a_cell_above_its_ceiling_fails_even_when_the_release_is_as_high():
+    runs = {
+        ("candidate", "a"): [{"anon_mib": 41}],
+        ("baseline", "a"): [{"anon_mib": 41}],
+        ("candidate", "b"): [{"anon_mib": 40}],
+        ("baseline", "b"): [{"anon_mib": 40}],
+    }
+    verdict, ok = fg.compare(runs, ["a", "b"], 3, ceilings={"a": 40, "b": 40})
+    assert [v["passed"] for v in verdict] == [False, True]
+    assert not ok
+
+
+def test_the_ceiling_does_not_lift_the_limit_over_the_release():
+    _, ok = fg.compare(_runs([30, 30], [20, 20]), ["empty"], 3, ceilings={"empty": 40})
+    assert not ok
+
+
+def test_every_package_has_a_ceiling_for_every_scenario():
+    assert set(fg.CEILING_MIB) == {(b, sc) for b in fg.PACKAGES for sc in fg.SCENARIOS}
+
+
+def test_the_workflow_checks_the_ceilings():
+    lines = (WORKFLOWS / "footprint.yml").read_text(encoding="utf-8").splitlines()
+    (args,) = [line for line in lines if line.strip().startswith("args=(")]
+    assert " --ceilings " in args
+
+
+@pytest.mark.parametrize(
+    "candidate_mib, flags, code",
+    [(29.0, ["--ceilings"], 0), (31.0, ["--ceilings"], 1), (31.0, [], 0)],
+)
+def test_the_guard_run_fails_a_wheel_above_its_ceiling_when_asked(
+    monkeypatch, capsys, candidate_mib, flags, code
+):
+    def measure(withs, engine, scenario):
+        anon = candidate_mib if scenario == "empty" else 20.0
+        keys = ("peak_mib", "rss_mib", "file_mib", "lib_mib")
+        return {"anon_mib": anon, "valid": True, **{k: 1.0 for k in keys}}
+
+    monkeypatch.setattr(fg, "measure", measure)
+    argv = ["native", "27.1.1", "--baseline", "26.12.1", "--reps", "1", *flags]
+    assert fg.main(argv) == code
+    assert ("OVER THE LIMIT" in capsys.readouterr().out) == bool(code)

@@ -77,7 +77,7 @@ By hand, against the wheels you have: `uv run --no-project --with "<wheel>[test]
 [[memory-footprint]]
 == Memory footprint
 
-`footprint.yml` measures the memory of the wheel a run built, and fails when its anonymous memory (`RssAnon`) is more than a set number of MiB above the newest release on PyPI (issues 346, 370 and 348). `test-jvm.yml` and `test-native.yml` call it as the job `Memory footprint`, with the linux wheel of the run, on every pull request that starts them, on `main`, in the nightly run and on a release. It takes about two minutes for `arcadedb-jvm` and one minute for `arcadedb` once the wheel exists: the wheels are not built again, and the release is installed from PyPI.
+`footprint.yml` measures the memory of the wheel a run built, and fails when its anonymous memory (`RssAnon`) is more than a set number of MiB above the newest release on PyPI, or above the ceiling of its package (issues 346, 370 and 348). `test-jvm.yml` and `test-native.yml` call it as the job `Memory footprint`, with the linux wheel of the run, on every pull request that starts them, on `main`, in the nightly run and on a release. It takes about two minutes for `arcadedb-jvm` and one minute for `arcadedb` once the wheel exists: the wheels are not built again, and the release is installed from PyPI.
 
 `scripts/footprint_probe.py` runs one fresh process for one engine and one scenario, and prints `VmHWM` (the peak resident set), `RssAnon` and `RssFile` from `/proc/self/status` at its end, and the size of the mapped `libarcadedb.so`. The scenarios are an empty database, 1,000 rows and 10,000 rows (an integer key and a string of 100 bytes), and an Arrow table of 20,000 rows with a 96-wide `float32` vector column loaded with `insert_arrow` in two batches. `scripts/footprint_guard.py` runs each scenario five times for bare Python, SQLite, DuckDB, the release and the wheel of the run, with the order of the engines rotated by repetition, and compares the mean `RssAnon` of the wheel with the mean of the release. It is the mean and not the median, because the processes of one JVM wheel end on one of two levels, about 12 MiB apart, in the Arrow scenario: a median jumps between the levels when a few processes change sides. `RssAnon` is what the wheel allocates (the heap). `VmHWM`, `RssFile` (the mapped pages of the native library) and the size of `libarcadedb.so` are in the job summary beside it and are not gated: they grow whenever the engine ships more code (engine 26.12.1 added 15 MiB to the image and 32 to 45 MiB of `RssFile`, issue 617), which is a finding about the engine and not a regression of the wheel. `RssAnon` is read at the end of the process, where the probe reads `VmHWM`; the probe does not sample a peak of it. A cell that is over its limit is measured seven more times, the two wheels alternating, and judged on all its figures together: a JVM process holds more or less memory depending on when its garbage collector ran, and one unlucky triple of processes must not fail a pull request. The job summary lists all engines, so SQLite and DuckDB are the reference next to the two ArcadeDB packages. Nothing is timed: only bytes are compared, so a busy shared runner does not move the result. The release is measured in the same job as the wheel, because the same release moved by up to 13 MiB (native) and 10 MiB (JVM) from one runner to the next.
 
@@ -98,7 +98,28 @@ The limit is per package: 3 MiB for `arcadedb` and 8 MiB for `arcadedb-jvm`, ove
 | 8
 |===
 
-`ACCEPTED_OVER_MIB` in the script lists the cells where the current wheel is already above the release (issue 346 tracks them). The limit of such a cell is the accepted figure plus the threshold, so a further rise still fails. The table may only shrink: when a fix lowers a cell, lower its figure.
+`ACCEPTED_OVER_MIB` in the script lists the cells where the current wheel is already above the release (issue 346 tracks them). The limit of such a cell is the accepted figure plus the threshold, so a further rise still fails. The table may only shrink: when a fix lowers a cell, lower its figure. It is empty now.
+
+The memory target of each package (issue 346) is a ceiling on the same mean `RssAnon`, in `CEILING_MIB` in the script. The limit over the release lets every release add up to the threshold to the one before it, and the ceiling stops that. It was set on the x86-64 runner of `footprint.yml`, which passes `--ceilings`. A run by hand does not check it unless it passes the flag, because another machine reads differently (the JVM's default heap follows the RAM).
+
+[cols="2,1,1,1,1"]
+|===
+| Package (MiB) | Empty database | 1,000 rows | 10,000 rows | Arrow
+
+| `arcadedb`
+| 30
+| 40
+| 76
+| 105
+
+| `arcadedb-jvm`
+| 108
+| 130
+| 195
+| 215
+|===
+
+A wheel that needs more than its ceiling raises it in the same pull request, with the reason.
 
 By hand, against a wheel you built or downloaded: `uv run --no-project --python 3.12 python scripts/footprint_guard.py jvm dist/arcadedb_jvm-*.whl` (`native` for the other package). A manual run of `footprint.yml` measures a version on PyPI instead (`candidate-version`, and `baseline-version` when the release before it is not the one to compare with). The figures of every process (`anon_mib`, `peak_mib`, `file_mib`, `lib_mib`) are in the log of the job, in the group `all figures`.
 
