@@ -111,7 +111,41 @@ def test_the_table_flags_every_difference_and_the_verdict_follows_the_hash(
     assert "reproducible" in capsys.readouterr().out
 
 
-def test_the_leg_is_the_one_test_native_builds():
-    leg = nr.leg()
-    assert leg["MANYLINUX_IMAGE"].startswith("quay.io/pypa/manylinux_2_28_x86_64")
-    assert len(leg["GRAALVM_SHA256"]) == 64 and leg["XMX"] == "12g"
+def test_the_native_image_is_the_leg_test_native_builds_and_the_combined_one_has_both_linux_platforms():
+    images = nr.images()
+    assert [(i["image"], i["key"]) for i in images] == [
+        ("native", "linux-x86_64"),
+        ("combined", "linux-x86_64"),
+        ("combined", "linux-aarch64"),
+    ]
+    for i in images:
+        assert i["container"].startswith("quay.io/pypa/manylinux_2_28_")
+        assert len(i["graalvm_sha256"]) == 64 and i["xmx"] == "12g"
+
+
+def test_an_engine_other_than_the_libarcadedb_pin_builds_no_combined_image(capsys):
+    assert nr.images(nr.pinned_engine()) == nr.images()
+    assert nr.main(["images", "--engine", "1.2.3"]) == 0
+    name, _, value = capsys.readouterr().out.strip().partition("=")
+    assert name == "images"
+    assert [i["image"] for i in json.loads(value)] == ["native"]
+
+
+def test_the_fingerprint_of_a_combined_build_reads_the_image_and_the_shim(
+    tmp_path, monkeypatch
+):
+    (tmp_path / "libarcadedb_core.so").write_bytes(b"image")
+    (tmp_path / "libarcadedb.so").write_bytes(b"shim")
+    (tmp_path / "build.log").write_text(
+        "Finished generating 'libarcadedb_core' in 2m 3s.\n", encoding="utf-8"
+    )
+    (tmp_path / "build.done").write_text("combined image done\n", encoding="utf-8")
+    monkeypatch.setattr(
+        nr.subprocess, "run", lambda *a, **k: type("P", (), {"stdout": ""})()
+    )
+    fp = nr.fingerprint(tmp_path)
+    assert fp["library"] == "libarcadedb_core.so" and fp["shim_sha256"]
+    assert fp["log"]["build_seconds"] == 3 and fp["used_classes_lines"] is None
+    text = nr.table(fp, fp | {"shim_sha256": "0" * 64}, "not measured")
+    assert "`libarcadedb_core.so` sha256" in text and "used classes" not in text
+    assert not nr.reproducible(fp, fp | {"shim_sha256": "0" * 64})

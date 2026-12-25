@@ -3,18 +3,20 @@
 
 Issue 404 found that two native wheels of one commit ran the single-record UPDATE 32 percent apart, and that their `libarcadedb.so` files
 differ in 147 million byte positions. `native-repro.yml` builds the library twice from one commit on two runners, with the same command
-as `test-native.yml` (`native/scripts/build-image.sh` in the manylinux_2_28 container). This script reads what each build leaves and
-compares the two. Nothing is timed.
+as `test-native.yml` (`native/scripts/build-image.sh` in the manylinux_2_28 container), and does the same with the combined image of
+#660 (`native-combined/build.sh`, check 9). This script reads what each build leaves and compares the two. Nothing is timed.
 
-    native_repro.py leg                      the build parameters of the linux-x86_64 leg (GraalVM archive, its sha256, container, heap)
+    native_repro.py images [--engine E]      the images to build twice and the parameters of each (GraalVM archive, sha256, container, heap);
+                                             the combined image is left out when E is not the release of its libarcadedb pin
     native_repro.py fingerprint LIBDIR OUT   the figures of one build as JSON: sha256 of the library, its section sizes (readelf -S),
                                              and what the native-image output states (reachable types, code area, image heap, objects)
     native_repro.py compare A.json B.json [--lib-a FILE --lib-b FILE] [--table FILE] [--strict]
                                              the table of the two builds; with both libraries it also counts the byte positions that differ
 
 A build is reproducible when the two library sha256 agree. When they do not, the table says which sections differ in size and whether
-the image heap and the code area are the same size. The job passes when both builds ran (the answer is the data, and today the answer is
-"not reproducible", GraalVM CE has no option for it, oracle/graal#291); `--strict` makes a difference an error, for the day that changes.
+the image heap and the code area are the same size. A difference does not turn the run red (the answer is the data, and today the answer is
+"not reproducible", GraalVM CE has no option for it, oracle/graal#291); a failed build does, and so does a combined wheel that does
+not build or fails the smoke. `--strict` makes a difference an error, for the day that changes.
 
 Output is ASCII only.
 """
@@ -32,23 +34,35 @@ from pathlib import Path
 CHUNK = 16 * 1024 * 1024
 
 
-# --- the parameters of the leg ---------------------------------------------------------------------------------------------
+# --- the images to build ---------------------------------------------------------------------------------------------------
+
+PIN = Path(__file__).resolve().parents[1] / "native-combined" / "libarcadedb-pin.sh"
 
 
-def leg() -> dict[str, str]:
-    """The linux-x86_64 leg of test-native.yml: the same GraalVM archive (pinned by sha256), container and heap."""
+def pinned_engine() -> str:
+    """The one ArcadeDB release the combined image builds with: the TAG of its libarcadedb pin."""
+    return re.search(r"^TAG=(\S+)$", PIN.read_text(encoding="utf-8"), re.M).group(1)
+
+
+def images(engine: str = "") -> list[dict[str, str]]:
+    """`native` is the linux-x86_64 leg of test-native.yml; `combined` (#660) is every platform test-native-combined.yml knows."""
     sys.path.insert(0, str(Path(__file__).resolve().parent))
     import select_native_matrix  # noqa: E402
 
-    leg_ = select_native_matrix.PLATFORMS["linux-x86_64"]
-    return {
-        "GRAALVM_ASSET": leg_["graalvm_asset"],
-        "GRAALVM_SHA256": leg_["graalvm_sha256"],
-        "MANYLINUX_IMAGE": leg_["container"],
-        "XMX": leg_["xmx"],
-        "NI_EXTRA": leg_["ni_extra"],
-        "BUILD_MINUTES": str(leg_["build_minutes"]),
-    }
+    wanted = [("native", {"key": "linux-x86_64"})]
+    if engine in ("", pinned_engine()):
+        wanted += [
+            ("combined", leg) for leg in select_native_matrix.combined_legs("schedule")
+        ]
+    out = []
+    for image, leg in wanted:
+        p = select_native_matrix.PLATFORMS[leg["key"]]
+        fields = ("runner", "container", "graalvm_asset", "graalvm_sha256", "xmx")
+        out.append(
+            {"image": image, "key": leg["key"], "ni_extra": p["ni_extra"]}
+            | {name: p[name] for name in fields}
+        )
+    return out
 
 
 # --- reading one build -----------------------------------------------------------------------------------------------------
@@ -97,7 +111,7 @@ def parse_build_log(text: str) -> dict[str, float | int]:
             None,
         ),
         (
-            r"Finished generating 'libarcadedb' in (?:(\d+)m )?(\d+)s",
+            r"Finished generating 'libarcadedb(?:_core)?' in (?:(\d+)m )?(\d+)s",
             ("build_minutes", "build_seconds"),
             None,
         ),
@@ -127,7 +141,10 @@ def sha256_of(path: Path) -> str:
 
 
 def fingerprint(libdir: Path) -> dict:
-    lib = libdir / "libarcadedb.so"
+    # the combined image is libarcadedb_core.so; its libarcadedb.so is the C shim built against it
+    core = libdir / "libarcadedb_core.so"
+    lib = core if core.exists() else libdir / "libarcadedb.so"
+    shim = libdir / "libarcadedb.so" if core.exists() else None
     readelf = (
         subprocess.run(  # nosec B603 B607 - fixed argument list, a file of this job
             ["readelf", "-S", "-W", str(lib)],
@@ -141,6 +158,8 @@ def fingerprint(libdir: Path) -> dict:
     done = (libdir / "build.done").read_text(encoding="utf-8", errors="replace")
     report = re.search(r"used_classes (\d+) lines, analysis reports (\d+) KB", done)
     return {
+        "library": lib.name,
+        "shim_sha256": sha256_of(shim) if shim else None,
         "sha256": sha256_of(lib),
         "bytes": lib.stat().st_size,
         "sections": parse_sections(readelf),
@@ -176,9 +195,10 @@ def rows(
     def verdict(x, y) -> str:
         return "same" if x == y else "DIFFERENT"
 
+    name = a.get("library", "libarcadedb.so")
     out = [
         (
-            "`libarcadedb.so` sha256",
+            f"`{name}` sha256",
             a["sha256"][:16],
             b["sha256"][:16],
             verdict(a["sha256"], b["sha256"]),
@@ -186,12 +206,15 @@ def rows(
     ]
     out.append(
         (
-            "`libarcadedb.so` bytes",
+            f"`{name}` bytes",
             f"{a['bytes']:,}",
             f"{b['bytes']:,}",
             verdict(a["bytes"], b["bytes"]),
         )
     )
+    if a.get("shim_sha256"):
+        x, y = a["shim_sha256"], b["shim_sha256"]
+        out.append(("shim `libarcadedb.so` sha256", x[:16], y[:16], verdict(x, y)))
     if differing != "not measured":
         shown = (
             "sizes differ, positions shift" if differing is None else f"{differing:,}"
@@ -238,22 +261,21 @@ def rows(
                 verdict(x, y),
             )
         )
-    out.append(
-        (
-            "analysis reports (KB before deletion)",
-            f"{a['analysis_reports_kb']:,}",
-            f"{b['analysis_reports_kb']:,}",
-            verdict(a["analysis_reports_kb"], b["analysis_reports_kb"]),
-        )
-    )
-    out.append(
-        (
-            "used classes (lines)",
-            f"{a['used_classes_lines']:,}",
-            f"{b['used_classes_lines']:,}",
-            verdict(a["used_classes_lines"], b["used_classes_lines"]),
-        )
-    )
+    # the combined build writes no analysis report
+    for key, label in (
+        ("analysis_reports_kb", "analysis reports (KB before deletion)"),
+        ("used_classes_lines", "used classes (lines)"),
+    ):
+        x, y = a[key], b[key]
+        if x is not None or y is not None:
+            out.append(
+                (
+                    label,
+                    f"{x:,}" if x is not None else "none",
+                    f"{y:,}" if y is not None else "none",
+                    verdict(x, y),
+                )
+            )
     return out
 
 
@@ -264,13 +286,14 @@ def table(a: dict, b: dict, differing: int | None | str) -> str:
 
 
 def reproducible(a: dict, b: dict) -> bool:
-    return a["sha256"] == b["sha256"]
+    return (a["sha256"], a.get("shim_sha256")) == (b["sha256"], b.get("shim_sha256"))
 
 
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__.split("\n\n", 1)[0])
     sub = parser.add_subparsers(dest="command", required=True)
-    sub.add_parser("leg")
+    images_ = sub.add_parser("images")
+    images_.add_argument("--engine", default="")
     fp = sub.add_parser("fingerprint")
     fp.add_argument("libdir", type=Path)
     fp.add_argument("out", type=Path)
@@ -285,9 +308,8 @@ def main(argv: list[str] | None = None) -> int:
     )
     args = parser.parse_args(argv)
 
-    if args.command == "leg":
-        for key, value in leg().items():
-            print(f"{key}={value}")
+    if args.command == "images":
+        print(f"images={json.dumps(images(args.engine), separators=(',', ':'))}")
         return 0
     if args.command == "fingerprint":
         data = fingerprint(args.libdir)
