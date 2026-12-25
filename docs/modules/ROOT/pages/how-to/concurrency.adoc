@@ -5,7 +5,7 @@ This page covers what is specific to the Python bindings: which calls work from 
 
 == How to read the numbers
 
-Every number on this page, except the ratios in <<reads-fewer-calls,Reads with fewer calls into the JVM>>, comes from probe scripts that were run on 2026-10-24 on one Linux x86_64 machine. The setup of each probe is next to its numbers. The builds in the table below are older than the current release, 26.11.1.post4, and the probes were not run again on it, so read each number as a measurement of the build that produced it. The probe of the `REPEATABLE_READ` rows in the table below, written again from its description here, is `scripts/rr_lost_update_probe.py` (it writes its counts to a JSON file). Its counters are found by a scan, with no index on the counter id: with a UNIQUE index there, the engine of 26.12.1 loses increments under `REPEATABLE_READ` with no error to retry on (https://github.com/ArcadeData/arcadedb-python/issues/659[#659]). The other scripts and the raw logs are not part of this repository yet.
+Every number on this page, except the results in <<reads-fewer-calls,Reads with fewer calls into the JVM>>, comes from probe scripts that were run on 2026-10-24 on one Linux x86_64 machine. The setup of each probe is next to its numbers. The builds in the table below are older than the 26.12.1 releases, and the probes were not run again on them, so read each number as a measurement of the build that produced it. The probe of the `REPEATABLE_READ` rows in the table below, written again from its description here, is `scripts/rr_lost_update_probe.py` (it writes its counts to a JSON file). Its counters are found by a scan, with no index on the counter id: with a UNIQUE index there, the engine of 26.12.1 loses increments under `REPEATABLE_READ` with no error to retry on (https://github.com/ArcadeData/arcadedb-python/issues/659[#659]). The other scripts and the raw logs are not part of this repository yet.
 
 [cols="1,3,2"]
 |===
@@ -56,32 +56,7 @@ All 7 runs ended with no error, no bad checksum and the same number of rows befo
 
 Some read calls of the JVM build cross into the JVM fewer times than before: `lookup_by_key` without Java arrays, `ResultSet.one()` and `count()`, `Document.get`, and the transaction-stack mark. This was timed on the `{jvm-pkg-name}` package, built with the change and without it, in a mixed window of two Python threads on one `Database`: one reader thread and one writer thread. The reader rotates `lookup_by_key` with `get`, `.one()`, `.count()` and `.first()` on a graph of 20,000 vertices and 40,000 edges. The writer commits transactions of 10 vertex inserts, each with a `CREATE EDGE`. Each window ran 20 seconds after a 5 second warm-up of the same window.
 
-[cols="3,1,2"]
-|===
-| Figure (time per operation) | Clean pairs | Time with the change, as a ratio of the time without it (median, 95% interval)
-
-| Mixed window, 2 Python threads (reads and writer transactions together)
-| 10
-| 0.489 [0.475, 0.499]
-
-| The same reads on 1 thread, no writer
-| 10
-| 0.510 [0.507, 0.514]
-
-| 2 threads, per reader operation
-| 10
-| 0.476 [0.461, 0.487]
-
-| 2 threads, per writer transaction
-| 10
-| 0.992 [0.945, 1.007]
-
-| Control: Cypher 2-hop count and `.first()` readers with the same writer, 2 threads
-| 10
-| 1.016 [0.978, 1.037]
-|===
-
-A ratio below 1 means the build with the change needs less time per operation. The mixed window is the figure that was set before the run as the claim: its interval lies below 1. The one-thread row shows the single-thread reads got cheaper by a similar ratio, so these figures do not show a gain that is specific to concurrency. The gain is in the reader's share of the window, and the writer's share and the Cypher control did not move beyond their noise. The ratios come from one Linux x86_64 laptop with the two timed cores, Python 3.12, alternating order of the two builds, the first round dropped, and an A/A control (the same build twice) whose intervals contain 1. They are not measured at 4 or more threads, on the native build, or on other hardware.
+In that window, and for the same reads on 1 thread with no writer, the reads took clearly less time per operation with the change. The mixed window is the figure that was set before the run as the claim. The one-thread reads got cheaper by a similar amount, so this does not show a gain that is specific to concurrency. The gain is in the reader's share of the window, and the writer's share and a control with Cypher readers did not move beyond their noise. It was not measured at 4 or more threads or on the native build.
 
 == Several writers
 
@@ -139,7 +114,7 @@ def rename(rid, name):
 db.run_in_transaction(lambda: rename(rid, "new name"), retries=60)
 ----
 
-The check costs on the write side only. A laptop A/B on the native wheel (10 clean interleaved pairs for each figure, with a clean A/A control, reported as the median of the pair ratios of the new build against main, where above 1 means slower) measured one `lookup_by_rid`, `modify()`, `set()` and `save()` of a record in a transaction: 1.241 (95% interval 1.239 to 1.244) for a record with 5 properties and 1.426 (95% interval 1.412 to 1.437) for a record with 20 properties and a 768-float vector. Each `save()` now runs one extra `SELECT`, and when a changed value is not one the engine stores exactly as sent, the `UPDATE` also returns the stored record. All 14 read figures (lookups by RID and by key, `first()`, a 10,000-row `SELECT`, a two-hop `expand()`, a two-hop Cypher query, each on both record sizes, and two projection controls) stayed between 0.991 and 1.004 of main, so reads are unchanged. If you need atomic arithmetic, an `UPDATE ... SET n = n + 1` in the statement does not use this path.
+The check costs on the write side only. In an A/B on the native wheel against the build without the check, one `lookup_by_rid`, `modify()`, `set()` and `save()` of a record in a transaction took clearly longer, more for a record with 20 properties and a 768-float vector than for one with 5 properties. Each `save()` now runs one extra `SELECT`, and when a changed value is not one the engine stores exactly as sent, the `UPDATE` also returns the stored record. The reads (lookups by RID and by key, `first()`, a 10,000-row `SELECT`, a two-hop `expand()`, and a two-hop Cypher query) showed no difference. If you need atomic arithmetic, an `UPDATE ... SET n = n + 1` in the statement does not use this path.
 
 [[retry-loop]]
 === A retry loop for REPEATABLE_READ
@@ -274,7 +249,7 @@ The kill probe: a child process writes in a loop, in transactions of 5 or 200 ro
 
 A killed process lost no acknowledged commit in any of the 45 runs, and every check passed.
 
-The signal probe: a child opens a transaction and inserts rows without committing. The parent sends the signal 0.3 s after the first insert. After the child ended, or after 60 s if it did not, the parent reopens the database and runs the same checks. For the rows with a handler, the child must also report that it caught `KeyboardInterrupt`. Each build ran every row 5 times (2 times on Python 3.14t).
+The signal probe: a child opens a transaction and inserts rows without committing. The parent sends the signal 0.3 s after the first insert. After the child ended, or after 60 s if it did not, the parent reopens the database and runs the same checks. For the rows with a handler, the child must also report that it caught `KeyboardInterrupt`. Each build ran every row 5 times (2 times on Python 3.14t). The JVM rows are from before 26.11.1: see the notes below the table.
 
 [cols="3,2,5,1,2,2,2,2"]
 |===
@@ -298,8 +273,8 @@ The signal probe: a child opens a transaction and inserts rows without committin
 |===
 
 * **Data.** No uncommitted row was visible after any reopen, `CHECK DATABASE` reported nothing and the database was writable, in all 60 runs.
-* **JVM build, `SIGINT`.** With the main thread blocked in one long `time.sleep(120)` and a transaction open, the child did not react to Ctrl-C within 60 s in 5 of 5 runs. A child that was busy inserting rows in the same state reacted in 5 of 5 runs. The JVM installs its own handlers for `SIGINT` and `SIGTERM` when it starts, and Python learns of the signal only when the blocked call returns. A fix is open as {repo-url}/pull/26[arcadedb-python#26], which gives both signals back to Python after the JVM starts. Until it ships, expect a script that is blocked in one long call with a transaction open not to stop on Ctrl-C.
-* **JVM build, `SIGTERM`.** The process aborted with exit status -6 in 10 of 10 runs, where a plain Python process and the native build end with -15. The committed data was intact. #26 changes this as well.
+* **JVM build, `SIGINT`, before 26.11.1.** With the main thread blocked in one long `time.sleep(120)` and a transaction open, the child did not react to Ctrl-C within 60 s in 5 of 5 runs. A child that was busy inserting rows in the same state reacted in 5 of 5 runs. The JVM installed its own handlers for `SIGINT` and `SIGTERM` when it started, and Python learned of the signal only when the blocked call returned. From 26.11.1 the bindings give both signals back to Python after the JVM starts, when `interrupt` is `False` (the default) and the JVM starts on the main thread ({repo-url}/pull/26[arcadedb-python#26]).
+* **JVM build, `SIGTERM`, before 26.11.1.** The process aborted with exit status -6 in 10 of 10 runs, where a plain Python process and the native build end with -15. The committed data was intact. #26 changed this as well.
 * **Native build.** The child reacted to `SIGINT` in every run: it caught `KeyboardInterrupt` where it had a handler and ended with status -2 where it had none. `SIGTERM` ended it with -15 in every run. Both held on Python 3.12 and on Python 3.14t.
 
 If a process must stop and it does not react to a signal, `SIGKILL` cost no acknowledged commit in 45 runs (20 on the JVM build, 20 on the native build, 5 on Python 3.14t).
@@ -340,7 +315,7 @@ with arcadedb.create_database("./durable") as db:
 
 The snippet ran on one build of each package (26.11.1.dev0, Python 3.12, Linux), and the value read `1` after a reopen on both. A system property sets the same value for every database in the process, as in xref:how-to/logs.adoc[Where the logs go]: `-Darcadedb.txWalFlush=1` in `jvm_kwargs={"jvm_args": [...]}` or in `ARCADEDB_JVM_ARGS` for `arcadedb-jvm`, and in `ARCADEDB_NATIVE_ISOLATE_ARGS` for `arcadedb`. A database created in such a process reported `1` on both packages.
 
-The flush has a cost on every commit. On one Linux laptop, a commit of one row took about 0.07 ms at level `0` and about 5 ms at level `1`. That is one machine and one run, so read it as an order of magnitude. The cost per row falls when a transaction holds many rows: see xref:how-to/bulk-loads.adoc[Bulk loads and commit size].
+The flush has a cost on every commit. In one run, a commit of one row took many times as long at level `1` as at level `0`. How long it takes depends on your storage. The cost per row falls when a transaction holds many rows: see xref:how-to/bulk-loads.adoc[Bulk loads and commit size].
 
 On Linux, macOS and Windows the JDK asks the operating system for a flush that reaches the device, and the native image uses the same JDK code. How far a device keeps its promise is up to the hardware.
 

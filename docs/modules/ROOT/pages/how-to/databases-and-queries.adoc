@@ -105,122 +105,15 @@ Use it when a process only reads a finished database, so that a stray write fail
 [#reopen]
 === Reopening an existing database
 
-A process that opens a database that already exists pays for the open, and then the first query pays for what the engine loads lazily. The measurement below compares the two packages on one engine version (26.12.1): `arcadedb` (native) against `arcadedb-jvm`, one fresh process per run, the database files warm in the operating system's page cache, and a control run of the native package against itself. The study has 16 gating figures: the native package was faster or smaller in 15 of them, and the JVM package in 1, the `warm_up()` call.
-
-[cols="3,2,1,1,2"]
-|===
-| Database
-| Figure (seconds, or MiB for memory)
-| `arcadedb` (native), median
-| `arcadedb-jvm`, median
-| Native / JVM [95% interval]
-
-| D1 100,000 documents, unique index
-| Open
-| 0.0907
-| 1.12
-| 0.080 [0.080, 0.081]
-
-| D1 100,000 documents, unique index
-| First query
-| 0.0207
-| 0.614
-| 0.034 [0.033, 0.035]
-
-| D1 100,000 documents, unique index
-| Peak memory
-| 97
-| 179
-| 0.544 [0.540, 0.549]
-
-| D2 1,000,000 documents, unique and non-unique index
-| Open
-| 0.0941
-| 1.14
-| 0.083 [0.083, 0.084]
-
-| D2 1,000,000 documents, unique and non-unique index
-| First query
-| 0.0218
-| 0.623
-| 0.035 [0.034, 0.036]
-
-| D2 1,000,000 documents, unique and non-unique index
-| Peak memory
-| 198
-| 291
-| 0.680 [0.652, 0.702]
-
-| D3 graph of 100,000 vertices and 500,000 edges (first 2-hop)
-| Open
-| 0.0914
-| 1.12
-| 0.081 [0.081, 0.082]
-
-| D3 graph of 100,000 vertices and 500,000 edges (first 2-hop)
-| First query
-| 0.028
-| 0.729
-| 0.039 [0.038, 0.040]
-
-| D3 graph of 100,000 vertices and 500,000 edges (first 2-hop)
-| Peak memory
-| 121
-| 189
-| 0.637 [0.600, 0.646]
-
-| D4 100,000 x 768-d vectors (first find_nearest)
-| Open
-| 0.0979
-| 1.24
-| 0.078 [0.078, 0.079]
-
-| D4 100,000 x 768-d vectors (first find_nearest)
-| First query
-| 0.659
-| 1.14
-| 0.579 [0.560, 0.590]
-
-| D4 100,000 x 768-d vectors (first find_nearest)
-| Peak memory
-| 923
-| 1330
-| 0.696 [0.686, 0.719]
-
-| D4, `warm_up()` first
-| Open
-| 0.098
-| 1.25
-| 0.079 [0.077, 0.080]
-
-| D4, `warm_up()` first
-| First query
-| 0.222
-| 0.794
-| 0.271 [0.267, 0.278]
-
-| D4, `warm_up()` first
-| Peak memory
-| 928
-| 1300
-| 0.716 [0.683, 0.748]
-
-| D4, `warm_up()` first
-| `warm_up()` call
-| 0.651
-| 0.305
-| 2.141 [2.028, 2.203]
-|===
-
-The databases are D1 to D3 and D4 as listed in the first column. Below 1.00 the native package is faster or smaller. D4 is a vector index of 768 dimensions: its first query loads or builds the vector graph.
+A process that opens a database that already exists pays for the open, and then the first query pays for what the engine loads lazily. A study compared the two packages on one engine version (26.12.1): one fresh process per run, the database files warm in the operating system's page cache, and a control run of the native package against itself. The databases were D1 (100,000 documents with a unique index), D2 (1,000,000 documents with a unique and a non-unique index), D3 (a graph of 100,000 vertices and 500,000 edges), and D4 (100,000 vectors of 768 dimensions, whose first query loads or builds the vector graph). The native package was faster or smaller in 15 of the 16 gating figures, and the JVM package in 1, the `warm_up()` call. The native package opened each database more than ten times as fast, answered the first query many times faster on D1 to D3 and clearly faster on D4, and had a lower peak memory on all four.
 
 What to do with it:
 
-* For a short-lived process that reopens a database, such as a command-line tool, a hook or an agent step that starts a process for each call, use the native package: on the D1 database it opened in 0.0907 s and answered its first query in 0.0207 s, against 1.12 s and 0.614 s for the JVM package.
-* Do not call `warm_up()` to make a process faster. On D4 the call plus the first query took 0.873 s on the native package against 0.659 s for the first query alone, and 1.1 s against 1.14 s on the JVM package, so warm-up was not worth it on either. The call took 0.651 s on the native package and 0.305 s on the JVM package, and the first query after it took 0.222 s and 0.794 s. Call `warm_up()` only to choose when the cost is paid, for example in a service that has not taken traffic yet. See xref:how-to/vectors.adoc#rebuild-the-graph[Rebuild the graph].
-* Heap floor: every reopen of the D4 database (768-dimensional vectors) passed with a maximum heap of 512m on both packages. That was the smallest heap the study tried, so the true floor is at most that and can be lower. It is one data size, a sizing point and not a formula. The timed runs used a heap of 3g, and the peak memory of the whole process on D4 was 923 MiB (native) and 1330 MiB (JVM). To set the heap, see xref:installation.adoc#native-heap[Heap size] and xref:installation.adoc#jvm-options[JVM options].
+* For a short-lived process that reopens a database, such as a command-line tool, a hook or an agent step that starts a process for each call, use the native package: it opens many times faster than the JVM package, and it answers its first query many times faster on D1 to D3 and clearly faster on D4.
+* Do not call `warm_up()` to make a process faster. On D4 the call plus the first query took longer than the first query alone on the native package, and about the same on the JVM package, so warm-up was not worth it on either. Call `warm_up()` only to choose when the cost is paid, for example in a service that has not taken traffic yet. See xref:how-to/vectors.adoc#rebuild-the-graph[Rebuild the graph].
+* Heap floor: every reopen of the D4 database (768-dimensional vectors) passed with a maximum heap of 512m on both packages. That was the smallest heap the study tried, so the true floor is at most that and can be lower. It is one data size, a sizing point and not a formula. The timed runs used a heap of 3g. To set the heap, see xref:installation.adoc#native-heap[Heap size] and xref:installation.adoc#jvm-options[JVM options].
 
-Where the figures come from: the https://github.com/ArcadeData/arcadedb-python/issues/355#issuecomment-7608264309[result comment] and the https://github.com/ArcadeData/arcadedb-python/issues/355#issuecomment-7610916262[rerun comment] of ArcadeData/arcadedb-python#355 (the rerun replaces only the D2 peak memory, which the first run could not read), the rules in the https://github.com/ArcadeData/arcadedb-python/issues/355#issuecomment-7432883718[rules comment]. One laptop, two pinned cores, relative figures: run your own.
+Where the figures come from: the https://github.com/ArcadeData/arcadedb-python/issues/355#issuecomment-7608264309[result comment] and the https://github.com/ArcadeData/arcadedb-python/issues/355#issuecomment-7610916262[rerun comment] of ArcadeData/arcadedb-python#355 (the rerun replaces only the D2 peak memory, which the first run could not read), the rules in the https://github.com/ArcadeData/arcadedb-python/issues/355#issuecomment-7432883718[rules comment]. The study ran on one machine with two cores: run your own.
 
 [#locking]
 === Locking
@@ -241,68 +134,68 @@ Both languages run through the same two calls, so the choice depends on the ques
 
 ==== What each language costs
 
-The same question was written in SQL and in openCypher and timed on a graph of 100,000 vertices with 1,000,000 documents, 11 query shapes, each shape on its own on each package. A ratio below 1.00 means the openCypher form took less time than the SQL form. The two packages are never put in one ratio. A pair is read only when its A/A control (SQL against SQL) is clean or the pair's interval lies wholly outside the control's; a shape that fails that rule reports nothing.
+The same question was written in SQL and in openCypher and timed on a graph of 100,000 vertices with 1,000,000 documents, 11 query shapes, each shape on its own on each package. The two packages are never compared with each other. A pair is read only when its A/A control (SQL against SQL) is clean or the pair's interval lies wholly outside the control's; a shape that fails that rule reports nothing.
 
 [cols="3,2,2"]
 |===
 | Shape
-| `arcadedb` (native): openCypher time / SQL time [95% interval], verdict
-| `arcadedb-jvm`: openCypher time / SQL time [95% interval], verdict
+| `arcadedb` (native): openCypher against SQL
+| `arcadedb-jvm`: openCypher against SQL
 
 | `point`: Read by key (indexed, parameter)
-| 1.022 [1.013, 1.026], openCypher slower
+| openCypher slower
 | not read
 
 | `scan`: Filter, `ORDER BY` and `LIMIT` on a document type
-| 0.937 [0.925, 0.948], openCypher faster
-| 0.893 [0.863, 0.942], openCypher faster (read in the rerun)
+| openCypher faster
+| openCypher faster
 
 | `groupby`: Group by a category
-| 1.134 [1.111, 1.144], openCypher slower
+| openCypher slower
 | not read
 
 | `hop1`: Traversal, one hop
-| 0.646 [0.645, 0.652], openCypher faster
-| 0.553 [0.526, 0.582], openCypher faster
+| openCypher faster
+| openCypher faster
 
 | `hop2`: Traversal, two hops
-| 0.783 [0.779, 0.786], openCypher faster
-| 0.728 [0.692, 0.792], openCypher faster
+| openCypher faster
+| openCypher faster
 
 | `varlen`: Count of distinct vertices within a fixed number of hops
-| 0.541 [0.536, 0.548], openCypher faster
-| 0.581 [0.551, 0.617], openCypher faster
+| openCypher faster
+| openCypher faster
 
 | `shortest`: Shortest path
-| 0.999 [0.995, 1.003], no difference
+| no difference
 | not read
 
 | `create1`: Create one record per call
-| 1.061 [1.050, 1.066], openCypher slower
+| openCypher slower
 | not read
 
 | `upsert`: `UPDATE ... UPSERT` against `MERGE`
-| 1.034 [1.017, 1.048], openCypher slower
+| openCypher slower
 | not read
 
 | `update`: Update records
-| 1.045 [1.031, 1.056], openCypher slower
+| openCypher slower
 | not read
 
 | `batch`: Many rows per call from a list parameter
-| 1.208 [1.203, 1.216], openCypher slower
-| 1.138 [1.087, 1.192], openCypher slower
+| openCypher slower
+| openCypher slower
 |===
 
 What to do with it:
 
-* Traversals: use openCypher for one hop, two hops and variable-length counts. It took 0.646, 0.783 and 0.541 of the SQL time on the native package, and the same direction on the JVM package. Shortest path is the same in both languages on the native package (0.999).
-* Writes: use SQL. On the native package openCypher was slower for `batch` (1.208), `create1` (1.061), `update` (1.045) and `upsert` (1.034). On the JVM package only `batch` was read, in the same direction.
-* Reads by key and group by: use SQL (`point` 1.022, `groupby` 1.134 on the native package). The difference for `point` is small; choose by readability.
-* A filter with `ORDER BY` and `LIMIT`: openCypher was faster on both packages (0.937 on the native package).
+* Traversals: use openCypher for one hop, two hops and variable-length counts. It took clearly less time than SQL on the native package, and the same direction on the JVM package. Shortest path is the same in both languages on the native package.
+* Writes: use SQL. On the native package openCypher was slower for `batch` (the largest gap), `create1`, `update`, and `upsert`. On the JVM package only `batch` was read, in the same direction.
+* Reads by key and group by: use SQL (`point` and `groupby` on the native package). The difference for `point` is small; choose by readability.
+* A filter with `ORDER BY` and `LIMIT`: openCypher was faster on both packages.
 * The JVM package is only partly read: 5 of 11 pairs. The other 6 report nothing because the A/A control of their family was too noisy even after the one rerun the rules allow, so this page gives no advice for them on the JVM package. Do not read their absence as "no difference".
 
-These are relative figures from one laptop on two pinned cores, with `-Xmx3g`. Where the figures come from: the https://github.com/ArcadeData/arcadedb-python/issues/361#issuecomment-7608697862[result comment] and the https://github.com/ArcadeData/arcadedb-python/issues/361#issuecomment-7612754771[rerun comment] of ArcadeData/arcadedb-python#361 (the rerun replaces only the pairs that reported nothing), the rules in the https://github.com/ArcadeData/arcadedb-python/issues/361#issuecomment-7523022622[rules comment].
+The study ran on one machine with two cores and `-Xmx3g`. Where the figures come from: the https://github.com/ArcadeData/arcadedb-python/issues/361#issuecomment-7608697862[result comment] and the https://github.com/ArcadeData/arcadedb-python/issues/361#issuecomment-7612754771[rerun comment] of ArcadeData/arcadedb-python#361 (the rerun replaces only the pairs that reported nothing), the rules in the https://github.com/ArcadeData/arcadedb-python/issues/361#issuecomment-7523022622[rules comment].
 
 === Write and read
 
@@ -459,7 +352,7 @@ A query vector for `vectorNeighbors` can be a numpy array or a list. This sectio
 * `to_json_list(batch_size=10_000)` returns the rows as a list of JSON-native dicts, the same on both builds. A `DATE` or `DATETIME` is a number of epoch milliseconds, with one exception: a date or datetime property that an openCypher `RETURN` gives as a column of its own is ISO text on both builds (`RETURN t.day` gives `+"2026-01-02"+` and `RETURN t.ts` gives `+"2026-01-02T03:04:05.678"+`), while the same values inside a list or a map are numbers (https://github.com/ArcadeData/arcadedb-python/issues/453[#453]). A record id is its text, and every `DECIMAL` is a `float` whatever its scale, so `Decimal("3")` is `3.0` and one column has one Python type. A `float` keeps about 17 significant digits, so a `DECIMAL` with more digits is rounded: `to_list()` returns the `Decimal` with every digit.
 * `iter_json_batches(batch_size=10_000)` yields the rows as lists of JSON-native dicts, `batch_size` rows per list (the last may be shorter), with the same values as `to_json_list()`. On the native build `batch_size` bounds memory: the result set holds one reply of the cursor (2048 rows) and one batch at a time, and reads the next reply only when the next batch is asked for, so a large result is never held whole. On the JVM build a batch is serialised on the Java side one at a time. `to_list()`, `to_json_list()`, `to_dataframe()`, `to_columns()`, `to_arrow()` and `to_polars()` still hold the whole result, because they return it whole.
 +
-One laptop study on the native build, 1,000,000 rows read with `batch_size=10_000`, 10 clean pairs of this change against the previous behaviour; each figure is the ratio of the new value to the old one, so below 1 is lower. Peak RSS: 0.286 (95% interval 0.284 to 0.289). Time to the first batch: 0.010 (95% interval 0.009 to 0.010). Wall time of the whole read: 0.958 (95% interval 0.952 to 0.966). This is one machine and one result shape, not a speed promise.
+In a study on the native build that read 1,000,000 rows with `batch_size=10_000`, this change against the previous behaviour lowered the peak RSS to less than a third, made the first batch arrive about a hundred times sooner, and left the time of the whole read about the same. This is one machine and one result shape, not a speed promise.
 * `Result.to_json()` returns the text of one row. The two builds do not always write the same text, and for some dates and times they do not write the same value either (see the table below and https://github.com/ArcadeData/arcadedb-python/issues/453[#453]). A `float32` array (`ARRAY_OF_FLOATS`) is written as the shortest `float32` text of each element on both builds (`0.1`), and an infinity or a NaN is `null` in a projection row and inside a list or a map, and is left out of a record row, because `to_json()` is the engine's JSON. A scalar `FLOAT` is still the shortest `float32` text on `arcadedb-jvm` (`0.1`) and the exact `float64` that the `float32` widens to on `arcadedb` (`0.10000000149011612`); both read back as the same `float32`. Text in a string is written the same on both: a character outside ASCII as it is, and a `\u` escape only for control characters, U+2028 and U+2029. Parse the text with `json.loads` and compare the numbers, and do not hash, diff or measure the text itself across the two builds. `to_json_list()` and `to_list()` keep the float value on both builds: an infinity is `inf`, and a `float32` is the exact widening.
 +
 How `to_json()` writes a date or a time depends on the kind of row and, in some cells, on the build. The table shows a `DATE` of 2026-01-02, a `DATETIME` of 2026-01-02 03:04:05.678 and a `DATETIME_MICROS` of 2026-01-02 03:04:05.678901. Where a cell names no build, both builds write the value shown. `20455` is days since 1970-01-01, and the 13-digit numbers are epoch milliseconds (for a `DATE`, those of its UTC midnight).
@@ -504,47 +397,11 @@ How `to_json()` writes a date or a time depends on the kind of row and, in some 
 +
 The text of a projected `DATETIME` on `arcadedb-jvm` follows the date-time format of the schema, and the default format, used here, has no fraction of a second. `SELECT *, 1 AS one` is a projection too and writes the same date and time values. On `arcadedb`, `to_json()` does not write the microseconds of a `DATETIME_MICROS` column in either SQL row. For both SQL rows, `to_json_list()` returns epoch milliseconds for every value in this table on both builds, so use it when a program must read these dates alike on the two. For the openCypher row, `to_json_list()` also returns ISO text for the top-level values, the same on both builds.
 
-On the JVM build, `Document.to_dict()`, `Result.to_dict()` and `get_property_names()` cross into the JVM once per record or row, not once per property, and stepping through a result set takes one crossing per row, not two. The values and their Python types are the same as before. This was timed on the `{jvm-pkg-name}` package, built with the change and without it, one fresh process per run. The time is per record or row, in microseconds, and the table gives the ratio of the time with the change to the time without it (median over 12 clean pairs, 95% interval). Below 1 means less time.
-
-[cols="3,2"]
-|===
-| What was timed | Ratio with the change / without it
-
-| `to_dict()` of a `Document`, 1,000 records of 3 properties (`INTEGER`, `STRING`, `DOUBLE`)
-| 0.307 [0.303, 0.311]
-
-| `to_dict()` of a `Document`, 1,000 records of 12 properties
-| 0.133 [0.132, 0.135]
-
-| `[row.to_dict() for row in db.query(...)]`, 100 rows of 3 properties, the query start included
-| 0.657 [0.649, 0.664]
-
-| `[row.to_dict() for row in db.query(...)]`, 10,000 rows of 3 properties, the query start included
-| 0.474 [0.454, 0.480]
-|===
-
-The control times `json.dumps` of rows already fetched, which uses no query and no JPype call. Its ratios on the four workloads are 0.996, 0.987, 0.993 and 1.000, and the same build measured twice gave ratios whose intervals contain 1. The figures come from one Linux x86_64 laptop with two cores for the process, Python 3.12, the median of 21 timed passes per run, and builds alternated in both orders. They cover the JVM build and these four workloads only, not wider rows, other value types, `to_list()`, or the native build.
+On the JVM build, `Document.to_dict()`, `Result.to_dict()` and `get_property_names()` cross into the JVM once per record or row, not once per property, and stepping through a result set takes one crossing per row, not two. The values and their Python types are the same as before. In a study on the `{jvm-pkg-name}` package, built with the change and without it, `to_dict()` of a `Document` became several times faster, most for records of 12 properties, and `[row.to_dict() for row in db.query(...)]` became clearly faster. The study covered the JVM build and these workloads only, not wider rows, other value types, `to_list()`, or the native build.
 
 On the JVM build, `to_list()` and `iter_dicts()` read the rows from the JVM as JSON text, in batches, and the C `json` module parses each batch. A value that JSON cannot carry exactly (a `DECIMAL`, a date or date-time, a set, a record id, an embedded document, a non-finite float) is tagged in the text, and a hook restores it after the parse. From 26.11.1.post3 a batch whose text holds no tag is parsed without the hook, and the bindings do not read the side array that the hook needs. The rows and their Python types are the same. A batch that holds a tagged value takes the hook as before; the study checked that its values are the same and claims no speed for it.
 
-The table gives the time for each row of `iter_dicts()` over a table of `LONG`, `DOUBLE` and `STRING` properties, so that no value is tagged, for the 26.11.1.post3 wheel against the 26.11.1.post2 wheel. The query was issued before the timer started. The ratio is the median of the pair ratios (below 1 means less time) with its 95% interval. The setup was Python 3.12, one fresh process for each run, the two builds alternated in both orders (ABBA), the first round dropped, 20 clean pairs for each figure, and an A/A control (the post2 wheel twice) whose median ratio was between 0.97 and 1.03 in every row. The figures come from one Linux x86_64 laptop with two cores for the process. The post3 wheels were the ones that CI built from the tagged commit. The wheels on PyPI were checked for the same engine as 26.11.1 and were not timed again.
-
-[cols="5,3,1"]
-|===
-| What was timed | Ratio, post3 over post2 (95% interval) | Clean pairs
-
-| `iter_dicts()` over a result of 1 row
-| 0.749 [0.735, 0.777]
-| 20
-
-| `iter_dicts()` over a result of 100 rows
-| 0.763 [0.733, 0.782]
-| 20
-
-| `iter_dicts()` over a result of 100,000 rows
-| 0.755 [0.744, 0.770]
-| 20
-|===
+In a study of `iter_dicts()` over a table of `LONG`, `DOUBLE` and `STRING` properties, so that no value is tagged, the 26.11.1.post3 wheel was clearly faster per row than the 26.11.1.post2 wheel for results of 1, 100, and 100,000 rows. The query was issued before the timer started.
 
 `to_list()` goes through the same parse, but its figures at 1 and 100 rows were too noisy to read at the round cap of the study, and the one at 100,000 rows did not resolve, so this page gives no figure for `to_list()`. The figures cover the JVM build and untagged rows only, not the native build. The study claims no gain in memory.
 
@@ -617,7 +474,7 @@ A record id inside a row value (`SELECT @rid AS r`, a `LINK` property, a list of
 
 On the native build the record wrappers send their record id to the engine as a parameter, not in the statement text. The engine keeps a parsed statement in a cache keyed by its text (`arcadedb.sqlStatementCache`, 300 entries by default) and leaves a record id written in a `FROM` target as part of that text, so each record would be a cache entry of its own. `get_out_edges()`, `get_in_edges()`, `get_both_edges()`, `new_edge()`, `Edge.get_in()`, `Edge.get_out()`, `save()` and `delete()` send the id as a parameter, so every record shares one text. `db.lookup_by_rid()` keeps the id in the statement text: measured, the parameter path was 2 % slower for a lookup, so it stays as it is.
 
-On the native build, `save()` of a new record and `Vertex.new_edge` read the record they create from the reply of the statement that creates it, so a create is one call into the library. `save()` of a saved record makes three calls: the transaction check, the `SELECT` of the stale-record check, and the `UPDATE`. With auto-transaction on (see xref:how-to/transactions.adoc[Transactions]) the transaction check cannot refuse, because the engine opens a transaction for a bare write, so from 26.11.1.post3 the check is left out and `save()` makes two calls. With auto-transaction off, the default, the check is still made, and a `save()` outside a transaction raises before it reads or writes anything. The records, their values and the errors are the same as before.
+On the native build, `save()` of a new record and `Vertex.new_edge` read the record they create from the reply of the statement that creates it, so a create is one call into the library. `save()` of a saved record makes three calls: the transaction check, the `SELECT` of the stale-record check, and the `UPDATE`. With auto-transaction on (see xref:how-to/transactions.adoc[Transactions]) the transaction check cannot refuse, because the engine opens a transaction for a bare write, so from 26.11.1.post3 the check is left out and `save()` makes two calls. With auto-transaction off (`set_auto_transaction(False)`; on is the default from 26.12.1), the check is still made, and a `save()` outside a transaction raises before it reads or writes anything. The records, their values and the errors are the same as before.
 
 `Vertex.new_edge()` works on a vertex object that you read in an earlier transaction, on both builds. The first edge of a vertex rewrites its record, so an object read before that commit is out of date. The native build goes by record id. The JVM build looks up the current source vertex by its record id inside the active transaction and passes the target as its record id, so the engine loads that one too. The vertex object you hold is not refreshed: call `db.lookup_by_rid()` again to see its current properties.
 
@@ -635,50 +492,43 @@ Compare record ids as `str(rid)`. A row also has an identity of its own: `result
 
 On the `arcadedb-jvm` package, from 26.11.1.post4, `Result.get_rid()`, `Result.get_vertex()`, `Result.get_edge()` and `Result.get_element()` each make one call into the JVM, through one method of a small Java helper in the bridge jar. Before, each of these made three or four JPype calls. When the bridge class is not available, the methods keep the plain path. `Document.get_rid()` of a record object is not changed: it keeps the plain path of 26.11.1.post3. The `arcadedb` (native) package does not change.
 
-The table is one study of the `arcadedb-jvm` package on a laptop and on a second Linux machine, the mini: the time for each operation of the post4 wheel against the 26.11.1.post3 wheel. The ratio is the median of the pair ratios (below 1 means less time) with its 95% interval. Setup: Python 3.12, one fresh process for each run, two cores for the process, the two builds alternated in both orders (ABBA), the first round dropped, and an A/A control (the post3 wheel twice) whose median ratio was between 0.988 and 1.011 on the laptop and between 0.994 and 1.010 on the mini. The post4 wheels were built by CI from commit e83947e, the commit of the tag, and the post3 wheels were the ones that CI built from the post3 commit. The files on PyPI were checked for the same engine as 26.11.1 (see xref:which-package.adoc#engine-of-post4[The engine of 26.11.1.post4]) and were not timed again.
+The table is one study of the `arcadedb-jvm` package on a Linux server: the time for each operation of the post4 wheel against the 26.11.1.post3 wheel. The ratio is the median of the pair ratios (below 1 means less time) with its 95% interval. Setup: Python 3.12, one fresh process for each run, two cores for the process, the two builds alternated in both orders (ABBA), the first round dropped, and an A/A control (the post3 wheel twice) whose median ratio was between 0.994 and 1.010. The post4 wheels were built by CI from commit e83947e, the commit of the tag, and the post3 wheels were the ones that CI built from the post3 commit. The files on PyPI were checked for the same engine as 26.11.1 (see xref:which-package.adoc#engine-of-post4[The engine of 26.11.1.post4]) and were not timed again.
 
-[cols="5,3,3,2"]
+[cols="5,3,2"]
 |===
-| What was timed | Ratio on the laptop, post4 over post3 (95% interval) | Ratio on the mini (95% interval) | Clean pairs (laptop, mini)
+| What was timed | Ratio, post4 over post3 (95% interval) | Clean pairs
 
 | `Result.get_rid()` over 1 row of a document type
-| 0.735 [0.699, 0.754]
 | 0.680 [0.666, 0.688]
-| 15, 13
+| 13
 
 | `Result.get_rid()` over 100,000 rows of a document type
-| 0.618 [0.605, 0.630]
 | 0.596 [0.592, 0.605]
-| 15, 13
+| 13
 
 | `Result.get_rid()` over 100,000 rows of a vertex type
-| 0.604 [0.592, 0.622]
 | 0.599 [0.589, 0.605]
-| 15, 13
+| 13
 
 | `Result.get_rid()` over 100,000 rows of an edge type
-| 0.616 [0.612, 0.626]
 | 0.595 [0.591, 0.600]
-| 15, 13
+| 13
 
 | `Result.get_vertex()` over 100,000 rows
-| 0.743 [0.728, 0.767]
 | 0.738 [0.724, 0.756]
-| 15, 13
+| 13
 
 | `Result.get_edge()` over 100,000 rows
-| 0.742 [0.727, 0.752]
 | 0.739 [0.722, 0.763]
-| 15, 13
+| 13
 
 | `Result.get_element()` over 100,000 rows
-| 0.762 [0.748, 0.764]
 | 0.755 [0.740, 0.777]
-| 15, 13
+| 13
 
 |===
 
-Memory did not improve: across the 172 figures of the whole post4 study the median of the peak resident size, post4 over post3, was 1.004, and this page makes no memory claim for these calls.
+Memory did not improve: the post4 study showed no systematic change in peak resident size, and this page makes no memory claim for these calls.
 
 === Pagination
 

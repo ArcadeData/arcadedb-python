@@ -57,10 +57,9 @@ def bulk_documents(db, n_rows: int) -> None:
         f"({inserted / dt:,.0f} rows/s)"
     )
 
-    # The parallel mode hands the rows to the async executor's writers. On a
-    # laptop (4 performance cores, engine b22b5e9954, 6 runs per arm) it was
-    # 1.11x to 1.14x faster than synchronous batches at 1, 3, 4, and 8 buckets
-    # alike. The maintainers' rule (ArcadeData/arcadedb#8478): as many buckets
+    # The parallel mode hands the rows to the async executor's writers. In one
+    # study it was somewhat faster than synchronous batches, and the number of
+    # buckets (1 to 8) made no difference. The maintainers' rule (ArcadeData/arcadedb#8478): as many buckets
     # as the executor has writers (default cores - 1), or a multiple of that,
     # set when the type is created. A rejected record raises after the load.
     buckets = max(2, db.async_executor().get_parallel_level())

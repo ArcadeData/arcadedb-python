@@ -160,7 +160,7 @@ A commit message starts with a short subject that says what changes and where, f
 
 ### Performance changes
 
-A change that claims a speed or memory difference comes with a timed A/B result: interleaved runs of the new build against `main`, a control run of `main` against itself to show the noise, and the median ratio with its interval. The pages [Bulk loads and commit size](docs/modules/ROOT/pages/how-to/bulk-loads.adoc) and [Concurrency, processes and crashes](docs/modules/ROOT/pages/how-to/concurrency.adoc) each state one such measurement.
+A change that claims a speed or memory difference comes with a timed A/B result: interleaved runs of the new build against `main`, a control run of `main` against itself to show the noise, and the median ratio with its interval. The page [Bulk loads and commit size](docs/modules/ROOT/pages/how-to/bulk-loads.adoc) states one such measurement, which compares one release with another.
 
 ### Documentation
 

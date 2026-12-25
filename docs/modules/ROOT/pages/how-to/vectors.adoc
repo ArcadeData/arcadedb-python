@@ -194,7 +194,7 @@ print(db.count_type("Chunk"))
 200
 ----
 
-`GraphBatch.create_vertices` rows and the properties of `new_edge` and `new_edges` take the same arrays. On the `arcadedb` (native) package, a non-empty one-dimensional `float32` array in a row or an edge property crosses in a binary side buffer, and the stored values are bit-identical to the ones the text path gave. A list or a `float64` array still crosses as number text, so make the array with `np.asarray(v, dtype=np.float32)` before the load. When a property holds a `float32` array of one length in every row of a `create_vertices` call, the whole column crosses as one float32 matrix in that buffer, with no tag or Python call for each row. A laptop A/B on the native wheel (100,000 vertices for each load, `ab.py --noise`, ABBA order, 12 clean pairs for each figure, clean A/A control) gave this wall time of the new path against the old one (95 % interval of the median pair ratio): 0.517 [0.515, 0.520] at 128 dimensions, 0.218 [0.217, 0.219] at 96, and 0.271 [0.270, 0.272] at 64. A load without vectors was unchanged (1.009 [1.003, 1.012]).
+`GraphBatch.create_vertices` rows and the properties of `new_edge` and `new_edges` take the same arrays. On the `arcadedb` (native) package, a non-empty one-dimensional `float32` array in a row or an edge property crosses in a binary side buffer, and the stored values are bit-identical to the ones the text path gave. A list or a `float64` array still crosses as number text, so make the array with `np.asarray(v, dtype=np.float32)` before the load. When a property holds a `float32` array of one length in every row of a `create_vertices` call, the whole column crosses as one float32 matrix in that buffer, with no tag or Python call for each row. In an A/B on the native wheel, loading vertices with vectors of 64, 96, and 128 dimensions was clearly faster on the new path (at 96 and 64 dimensions, several times as fast), and a load without vectors was unchanged.
 
 On the `arcadedb-jvm` package, `create_vertices` sends the values of a property declared `ARRAY_OF_FLOATS` as one binary float32 matrix when every row holds a list, a numpy array or a Java `float[]` or `double[]` of numbers of one length. A property that is not declared takes the same matrix when every row holds a `float32` numpy array or a Java `float[]` (what `to_java_float_array` returns on this package) of one length, and the stored value is a `float[]`, as before. A list or a `float64` array on an undeclared property keeps its doubles and the older path. So `float32` arrays and `to_java_float_array` values take the binary path on both packages, declared or not.
 
@@ -400,28 +400,7 @@ The second element of each tuple is a distance, and lower is closer, for every s
 
 `VectorIndex.find_nearest_by_key(key, k=10, ef_search=None, allowed_rids=None)` searches with the stored vector of an existing record as the query, so you do not fetch the vector first. `key` is the value of the index's id property for that record. `get_metadata()["id_property"]` names that property, and `create_vector_index(..., id_property=...)` sets it. The other arguments and the result are those of `find_nearest`. The call raises `ArcadeDBError` when no record has that key, or when the record's vector property is null.
 
-On the native package the query vector crosses as one `float32` buffer whatever its form (a list, a `float64` array, or a `float32` array), so you do not need to convert it first. A vector index stores `float32`, so the numbers are rounded the same way as before. The table gives the median `find_nearest` latency with this change over the median without it (95% interval, below 1 is faster), measured on the native wheel `26.11.1.dev0` on one Linux x86_64 laptop with 11 to 12 clean pairs per figure. The wheel built before this change was the baseline.
-
-[cols="3,2,2",options="header"]
-|===
-| Query passed as | 1536 dimensions | 256 dimensions
-
-| `find_nearest`, a `float32` array
-| 0.951 [0.945, 0.954]
-| 0.952 [0.942, 0.96]
-
-| `find_nearest`, a `float64` array
-| 0.616 [0.614, 0.621]
-| 0.777 [0.774, 0.781]
-
-| `find_nearest`, a list of Python floats
-| 0.631 [0.627, 0.635]
-| 0.792 [0.787, 0.798]
-
-| `vectorNeighbors` statement with a `float32` array (not changed)
-| 1.003 [0.995, 1.014]
-| 1.004 [0.991, 1.006]
-|===
+On the native package the query vector crosses as one `float32` buffer whatever its form (a list, a `float64` array, or a `float32` array), so you do not need to convert it first. A vector index stores `float32`, so the numbers are rounded the same way as before. In a study on the native wheel `26.11.1.dev0`, against the wheel built before this change, `find_nearest` with a `float64` array or a list of Python floats became clearly faster at 256 and 1536 dimensions, more so at 1536. With a `float32` array it became slightly faster. The `vectorNeighbors` statement, which this change does not touch, showed no difference.
 
 [source,python]
 ----
@@ -441,36 +420,7 @@ Every hit of `find_nearest` carries its indexed vector, so a search at 1536 dime
 
 This is an opt-in for callers that do not read the vector. The default stays `include_vector=True`: every hit carries its vector, and the default call is the one described above, unchanged. A loop that reads the vector of every hit after passing `include_vector=False` pays one lookup per hit and does more work than the default call, so do not pass it for that.
 
-The table gives the median `find_nearest` latency over the median of the default call before this change (95% interval, below 1 is faster), with k = 10 on 100,000 vectors per dimension count. It was measured on the native wheel `26.11.1.dev0` (the engine inside it is 26.10.2) on one Linux x86_64 laptop with 12 clean pairs per figure. The default call has not changed: its intervals lie between 0.993 and 1.011. With the keyword set, a search whose hits are not read, or whose ids are read, is faster at both sizes. If every vector is read afterwards, the call takes 1.0 [0.999, 1.004] times as long as the default call at 1536 dimensions and 1.348 [1.34, 1.352] times as long at 256 dimensions.
-
-[cols="3,2,2",options="header"]
-|===
-| Call | 1536 dimensions | 256 dimensions
-
-| `include_vector=False`, hits not read
-| 0.637 [0.633, 0.641]
-| 0.8 [0.793, 0.818]
-
-| `include_vector=False`, hit ids read
-| 0.637 [0.633, 0.638]
-| 0.797 [0.793, 0.803]
-
-| `include_vector=False`, then the vector of every hit read
-| 1.0 [0.999, 1.004]
-| 1.348 [1.34, 1.352]
-
-| the default call, hits not read (not changed)
-| 1.0 [0.996, 1.002]
-| 1.005 [0.996, 1.011]
-
-| the default call, hit ids read (not changed)
-| 1.001 [0.997, 1.005]
-| 1.002 [0.994, 1.005]
-
-| the default call, the vector of every hit read (not changed)
-| 0.997 [0.995, 1.005]
-| 0.997 [0.993, 1.007]
-|===
+In a study with k = 10 on 100,000 vectors of 256 and 1536 dimensions (native wheel `26.11.1.dev0`, engine 26.10.2), the default call did not change. With the keyword set, a search whose hits are not read, or whose ids are read, was clearly faster at both sizes. If every vector is read afterwards, the call takes as long as the default call at 1536 dimensions and clearly longer at 256 dimensions.
 
 [source,python]
 ----
@@ -598,7 +548,7 @@ True
 
 The reads of a `VectorIndex` you hold (`get_size()`, `get_metadata()`, `get_quantization()`, `get_stats()`) ask the engine each time. After `DROP INDEX` they raise an error that names the index, and after the index is created again they report its new configuration.
 
-After you open a database, an index loads its saved graph on the first search, and that search pays the load. A service that restarts can call `warm_up()` on the index right after `open_database`, to pay it before the first query. It loads the saved graph and does not rebuild it, and it does nothing when the graph is in memory already. It does not make the process faster as a whole: on the measured database the call plus the first query took 0.873 s on the native package, against 0.659 s for the first query alone. Use it to choose when the cost is paid. See xref:how-to/databases-and-queries.adoc#reopen[Reopening an existing database].
+After you open a database, an index loads its saved graph on the first search, and that search pays the load. A service that restarts can call `warm_up()` on the index right after `open_database`, to pay it before the first query. It loads the saved graph and does not rebuild it, and it does nothing when the graph is in memory already. It does not make the process faster as a whole: on the measured database the call plus the first query took longer than the first query alone on the native package, and about the same on the JVM package. Use it to choose when the cost is paid. See xref:how-to/databases-and-queries.adoc#reopen[Reopening an existing database].
 
 [source,python]
 ----
@@ -621,32 +571,16 @@ A search finds every vector whose transaction committed before the search starte
 
 If the tail of the search latency matters more than the agent's total time, you can move the rebuild to a moment of your choosing: raise `mutations_before_rebuild` far above the number of writes, set the database setting `arcadedb.vectorIndex.maxDeltaScanRatio` to 0, and call `build_graph_now()` right before a step in which the agent does not search, such as its call to the language model.
 
-The table compares the two on {jvm-pkg-name} and {native-pkg-name} 26.11.1.dev0: 768-dimensional COSINE vectors, 10,000 records at the start, one insert and four k = 10 searches per turn at efSearch 100, `build_graph_now()` every 1,000 turns, two efficiency cores of a laptop, the first 3,000 turns. Each ratio is the median over paired runs of the same package; the two packages ran separately and are not compared with each other.
+A study compared the two on {jvm-pkg-name} and {native-pkg-name} 26.11.1.dev0: 768-dimensional COSINE vectors, 10,000 records at the start, one insert and four k = 10 searches per turn at efSearch 100, `build_graph_now()` every 1,000 turns, and the first 3,000 turns. The two packages ran separately and are not compared with each other. With `build_graph_now()` before the model call, the search p99 was lower than with the default background rebuild on both packages, and the whole loop took longer.
 
-.Default background rebuild against `build_graph_now()` before the model call
-[cols="1,2,2,2,1",options="header"]
-|===
-| Package | Search p99, default | Search p99, `build_graph_now()` | Loop seconds, default to `build_graph_now()` | Insert p99, ratio
-| `{jvm-pkg-name}`
-| 5.10 ms (5.50 ms during the rebuild)
-| 1.82 ms (ratio 0.361, 95% CI 0.339 to 0.394)
-| 22 to 37 (1.633 times)
-| 0.408 times
-| `{native-pkg-name}`
-| 2.41 ms (2.53 ms during the rebuild)
-| 1.54 ms (ratio 0.643, 95% CI 0.639 to 0.646)
-| 24 to 43 (1.782 times)
-| 2.998 times
-|===
-
-The agent waits for each `build_graph_now()` call, so the loop takes longer, and on {native-pkg-name} the insert p99 rose while on {jvm-pkg-name} it fell. Reads stayed complete and recall@10 did not move in either arm. Giving the background rebuild more threads (`arcadedb.vectorIndex.graphBuildParallelism` set to the number of cores) raised the search p99 instead, with a ratio of 1.12 on {jvm-pkg-name} and 2.205 on {native-pkg-name}.
+The agent waits for each `build_graph_now()` call, so the loop takes longer, and on {native-pkg-name} the insert p99 rose while on {jvm-pkg-name} it fell. Reads stayed complete and recall@10 did not move in either arm. Giving the background rebuild more threads (`arcadedb.vectorIndex.graphBuildParallelism` set to the number of cores) raised the search p99 instead, slightly on {jvm-pkg-name} and about twofold on {native-pkg-name}.
 
 [[native-provider]]
 == Distance kernels in the native package
 
 The two packages compute vector distances differently. `{jvm-pkg-name}` runs jvector's Panama kernels on the Java Vector API. `{native-pkg-name}` is built without the Vector API, so on Linux x86_64 and aarch64 it uses jvector's Highway kernels, a native library the wheel ships next to the engine, and on macOS and Windows jvector's scalar Java kernels.
 
-To choose, set `ARCADEDB_VECTOR_PROVIDER` before the first database is opened in the process: `native` for Highway (the default where the wheel ships it) or `default` for the scalar kernels. In our laptop measurement (medians, 100,000 vectors, `26.11.1.dev0`) Highway built indexes 2.2 to 2.5 times faster and answered queries 14 to 30 percent faster than the scalar kernels at 768 and 1536 dimensions; at 128 dimensions the build took the same time and queries were 6 percent slower. Both return the same results.
+To choose, set `ARCADEDB_VECTOR_PROVIDER` before the first database is opened in the process: `native` for Highway (the default where the wheel ships it) or `default` for the scalar kernels. In our measurement (100,000 vectors, `26.11.1.dev0`) Highway built indexes more than twice as fast and answered queries clearly faster than the scalar kernels at 768 and 1536 dimensions; at 128 dimensions the build took the same time and queries were slightly slower. Both return the same results.
 
 For vector search the JVM package is faster still: see xref:which-package.adoc#vector-search[Which package?].
 
