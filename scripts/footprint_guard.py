@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Memory-footprint guard: anonymous memory of a wheel at four small sizes, against the last release (ArcadeData/arcadedb-python#346).
 
-usage: footprint_guard.py BACKEND CANDIDATE [--baseline SPEC] [--reps N] [--max-over-mib X] [--json FILE] [--summary FILE]
+usage: footprint_guard.py BACKEND CANDIDATE [--baseline SPEC] [--reps N] [--max-over-mib X] [--ceilings] [--json FILE] [--summary FILE]
 
 BACKEND    jvm (package arcadedb-jvm) or native (package arcadedb)
 CANDIDATE  a wheel file, or a version of the package on PyPI (26.12.1.dev2)
@@ -12,7 +12,7 @@ For each scenario of scripts/footprint_probe.py (an empty database, 1,000 rows, 
 vector column) it runs a fresh process per engine, `--reps` times with the engine order rotated by the repetition: bare Python,
 SQLite, DuckDB, the baseline wheel and the candidate wheel. The figure is VmHWM (the peak resident set) at the end of the process, in
 MiB, mean of the repetitions. The guard gates RssAnon (anonymous memory: what the wheel allocates) at the same point: the candidate's
-mean must be at most --max-over-mib above the baseline's in every scenario. VmHWM, RssFile (mapped pages of the library, which grow
+mean must be at most --max-over-mib above the baseline's in every scenario, and with --ceilings at most its ceiling (CEILING_MIB). VmHWM, RssFile (mapped pages of the library, which grow
 whenever the engine ships more code) and the size of libarcadedb.so (native) are reported beside it and not gated. The guard also fails
 when a run reports a wrong row count. Bytes only: nothing is timed. The baseline runs on the same machine in the same
 job, so the machine's kernel and runner type cancel out; only the run-to-run spread of one wheel is left, which the threshold must
@@ -54,16 +54,33 @@ THRESHOLD_MIB = {"jvm": 8.0, "native": 3.0}
 
 # MiB of anonymous memory (RssAnon) over the newest release that the current wheel is known to hold, per (backend, scenario), each with the
 # issue that tracks it. The limit of such a cell is the figure here plus THRESHOLD_MIB. The table may only shrink: a fix lowers a figure,
-# and the line goes when it reaches 0. A cell that is not here has 0.
-# Measured on 2026-12-09 on the pull request that gated RssAnon (runs 48218063880 (jvm) and 48218063866 (native) of
-# ArcadeData/arcadedb-python, wheels of that commit against 26.11.1.post4): each figure is the RssAnon excess of that run rounded up; a
-# cell at or below the release has no line (all native cells). Tracked in #346.
-ACCEPTED_OVER_MIB: dict[tuple[str, str], float] = {
-    ("jvm", "empty"): 7.0,
-    ("jvm", "rows1k"): 8.0,
-    ("jvm", "rows10k"): 5.0,
-    ("jvm", "arrow96"): 2.0,
+# and the line goes when it reaches 0. A cell that is not here has 0. It is empty now: the JVM lines measured against 26.11.1.post4 went
+# once 26.12.1 and 26.12.1.post1 held that memory themselves.
+ACCEPTED_OVER_MIB: dict[tuple[str, str], float] = {}
+
+# The memory target per package (#346): the most anonymous memory (MiB, mean of the cell) a wheel may hold, whatever the last release
+# holds. The relative limit above lets every release add its threshold to the one before; this one does not move by itself. Set on
+# 2026-12-25 from four runs of footprint.yml per wheel of main on separate hosted runners: native 26.6, 36.1, 72.6 and 99.7 to 99.8 in every
+# run; jvm 97.1 to 97.7, 117.7 to 121.1, 180.6 to 183.5 and 196.0 to 204.0. Each target is above the highest by more than THRESHOLD_MIB.
+# They hold for that runner only (x86-64, 16 GB; the JVM's default heap, and so its figure, follows the RAM of the machine), so they are
+# checked with --ceilings, which footprint.yml passes. A change that raises what the runner holds (a new Python or LIBS pin, a new runner
+# image) or a wheel that needs more raises the figure in the same pull request, with the reason.
+CEILING_MIB: dict[tuple[str, str], float] = {
+    ("native", "empty"): 30.0,
+    ("native", "rows1k"): 40.0,
+    ("native", "rows10k"): 76.0,
+    ("native", "arrow96"): 105.0,
+    ("jvm", "empty"): 108.0,
+    ("jvm", "rows1k"): 130.0,
+    ("jvm", "rows10k"): 195.0,
+    ("jvm", "arrow96"): 215.0,
 }
+
+
+def ceilings_for(backend: str) -> dict[str, float]:
+    """The targets of one backend, per scenario."""
+    return {sc: v for (b, sc), v in CEILING_MIB.items() if b == backend}
+
 
 VERSION_RE = re.compile(r"^(\d+)\.(\d+)\.(\d+)(?:\.(dev|post)(\d+))?$")
 
@@ -168,8 +185,10 @@ def compare(
     scenarios: list[str],
     threshold: float,
     accepted: dict[str, float] | None = None,
+    ceilings: dict[str, float] | None = None,
 ) -> tuple[list[dict], bool]:
-    """Per scenario: candidate mean minus baseline mean of the anonymous memory in MiB, and whether it is within the limit (accepted + threshold)."""
+    """Per scenario: candidate mean minus baseline mean of the anonymous memory in MiB, whether it is within the limit (accepted + threshold),
+    and whether the candidate mean is at or under its ceiling."""
     rows, ok = [], True
     for sc in scenarios:
         c = statistics.fmean(r["anon_mib"] for r in runs[("candidate", sc)])
@@ -177,7 +196,8 @@ def compare(
         over = c - b
         known = (accepted or {}).get(sc, 0.0)
         limit = known + threshold
-        passed = over <= limit
+        ceiling = (ceilings or {}).get(sc)
+        passed = over <= limit and (ceiling is None or c <= ceiling)
         ok = ok and passed
         rows.append(
             {
@@ -187,6 +207,7 @@ def compare(
                 "over": over,
                 "accepted": known,
                 "limit": limit,
+                "ceiling": ceiling,
                 "passed": passed,
             }
         )
@@ -198,7 +219,8 @@ def summary_markdown(args, cand_v, base_v, runs, verdict, ok, engines) -> str:
     out.append(
         f"Candidate `{PACKAGES[args.backend]} {cand_v}` against the last release `{base_v}`, in MiB, mean of the fresh processes of the "
         f"cell [min, max] ({args.reps} each, more for a cell that was over and measured again). The gate is anonymous memory (RssAnon): a "
-        f"cell fails when it is more than {args.max_over_mib:g} MiB over the release, beyond the figure accepted for it. Peak resident set "
+        f"cell fails when it is more than {args.max_over_mib:g} MiB over the release, beyond the figure accepted for it, or above its "
+        "ceiling where one is shown. Peak resident set "
         "(VmHWM), file-backed pages (RssFile) and the size of `libarcadedb.so` are reported and not gated."
     )
     for title, key in (
@@ -227,13 +249,13 @@ def summary_markdown(args, cand_v, base_v, runs, verdict, ok, engines) -> str:
         )
     out += [
         "",
-        "| scenario | candidate | release | over (MiB) | accepted | limit | |",
-        "|---|---:|---:|---:|---:|---:|---|",
+        "| scenario | candidate | release | over (MiB) | accepted | limit | ceiling | |",
+        "|---|---:|---:|---:|---:|---:|---:|---|",
     ]
     for v in verdict:
         out.append(
             f"| {v['scenario']} | {v['candidate']:.1f} | {v['baseline']:.1f} | {v['over']:+.1f} | {v['accepted']:g} | {v['limit']:g} | "
-            f"{'ok' if v['passed'] else 'OVER'} |"
+            f"{'-' if v['ceiling'] is None else format(v['ceiling'], 'g')} | {'ok' if v['passed'] else 'OVER'} |"
         )
     out += ["", "Result: " + ("within the limit." if ok else "OVER THE LIMIT."), ""]
     return "\n".join(out)
@@ -252,6 +274,11 @@ def main(argv: list[str]) -> int:
         help="extra repetitions of a scenario that is over its limit, pooled with the first ones; 0 = report at once",
     )
     ap.add_argument("--max-over-mib", type=float, default=None)
+    ap.add_argument(
+        "--ceilings",
+        action="store_true",
+        help="also fail a scenario above its CEILING_MIB (the figures of the runner of footprint.yml)",
+    )
     ap.add_argument("--json", default="")
     ap.add_argument("--summary", default="")
     args = ap.parse_args(argv)
@@ -316,7 +343,8 @@ def main(argv: list[str]) -> int:
             print(f"rep {rep + 1}/{args.reps} {sc} done", flush=True)
 
     accepted = {sc: v for (b, sc), v in ACCEPTED_OVER_MIB.items() if b == args.backend}
-    verdict, ok = compare(runs, SCENARIOS, args.max_over_mib, accepted)
+    ceilings = ceilings_for(args.backend) if args.ceilings else {}
+    verdict, ok = compare(runs, SCENARIOS, args.max_over_mib, accepted, ceilings)
     # A JVM process holds more or less memory depending on when its garbage collector ran, so a cell over its limit is measured again,
     # more times, the two wheels alternating, and judged on all of its figures together. Only a cell that stays over fails the guard.
     for v in verdict:
@@ -324,7 +352,7 @@ def main(argv: list[str]) -> int:
             continue
         sc = v["scenario"]
         print(
-            f"{sc} is {v['over']:+.1f} MiB over: {args.confirm_reps} more repetitions",
+            f"{sc} is over its limit ({v['candidate']:.1f} MiB, {v['over']:+.1f} on the release): {args.confirm_reps} more repetitions",
             flush=True,
         )
         for rep in range(args.confirm_reps):
@@ -338,7 +366,7 @@ def main(argv: list[str]) -> int:
                         f"{e}/{sc}: {r['rows']} rows, expected {r['expect_rows']}"
                     )
     if any(not v["passed"] for v in verdict) and args.confirm_reps > 0:
-        verdict, ok = compare(runs, SCENARIOS, args.max_over_mib, accepted)
+        verdict, ok = compare(runs, SCENARIOS, args.max_over_mib, accepted, ceilings)
     text = summary_markdown(args, cand_v, base_v, runs, verdict, ok, engines)
     print(text)
     if args.summary:
