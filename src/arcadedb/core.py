@@ -2591,8 +2591,9 @@ class Database:
                 memory flat on a long-lived stream instead of growing with the number
                 of distinct vertices touched. Default 1,000,000 (roughly 100-150 MB
                 per cache). The engine also sizes the caches for it when the batch is created: a
-                batch of one edge allocated about 41 MiB and took about 2 ms with the defaults, and about 0.6 MiB and
-                0.2 ms with ``batch_size=100, chunk_cache_capacity=1000``. Pass small values for many small batches.
+                batch of one edge allocated about 41 MiB with the defaults and about 0.6 MiB with
+                ``batch_size=100, chunk_cache_capacity=1000``, and took far longer with the defaults. Pass small values for
+                many small batches.
             max_deferred_incoming_edges: Buffered deferred incoming edges allowed
                 before the incoming-edge connection pass runs early from `flush()`
                 rather than once at `close()`, amortizing it over the load. Default

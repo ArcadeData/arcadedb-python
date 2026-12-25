@@ -171,7 +171,7 @@ The workloads: small transactions (2,000 transactions of 10 inserts and one upda
 
 |===
 
-The two JVM rows of the bulk load and of the small transactions were read against a noisy A/A control: their intervals lie wholly outside it, which is what the rules ask for. Where the measurement could not tell a setting from the default on `arcadedb-jvm`, the table has no row and this page says nothing about that setting on that build: WAL off for small transactions and for the bulk load, flush `yes_nometadata` and both page cache sizes for the bulk load, and WAL off for `insert_arrow` with scalars only (not resolved).
+The two JVM rows of the bulk load and of the small transactions were read against a noisy A/A control: they differed from it by more than its noise, which is what the rules ask for. Where the measurement could not tell a setting from the default on `arcadedb-jvm`, the table has no row and this page says nothing about that setting on that build: WAL off for small transactions and for the bulk load, flush `yes_nometadata` and both page cache sizes for the bulk load, and WAL off for `insert_arrow` with scalars only (not resolved).
 
 What each setting gives up:
 

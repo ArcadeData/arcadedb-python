@@ -987,9 +987,9 @@ class NativeAsyncExecutor:
         the text path, which stores the same values. One call can mix both.
         ARCADEDB_NATIVE_TS_BIN=0 turns the address path off.
 
-        Measured on this package (laptop A/B, 2,000,000 points of 100 hosts in chunks of 100,000: an int64 timestamp array, a list of host
-        names and three float64 arrays; whole ingest in seconds including wait_completion(), new build over old, below 1 is faster):
-        0.370 (95% interval 0.362 to 0.390, median of 11 clean paired runs). The figure is for that shape.
+        Measured on this package (A/B, 2,000,000 points of 100 hosts in chunks of 100,000: an int64 timestamp array, a list of host
+        names and three float64 arrays): the whole ingest, including wait_completion(), was clearly faster with this path. The result is
+        for that shape.
         """
 
         self._flush()  # the address-table call below does not go through _op

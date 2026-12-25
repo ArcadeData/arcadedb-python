@@ -109,7 +109,7 @@ A process that opens a database that already exists pays for the open, and then 
 
 What to do with it:
 
-* For a short-lived process that reopens a database, such as a command-line tool, a hook or an agent step that starts a process for each call, use the native package: it opens and answers its first query many times faster than the JVM package.
+* For a short-lived process that reopens a database, such as a command-line tool, a hook or an agent step that starts a process for each call, use the native package: it opens many times faster than the JVM package, and it answers its first query many times faster on D1 to D3 and clearly faster on D4.
 * Do not call `warm_up()` to make a process faster. On D4 the call plus the first query took longer than the first query alone on the native package, and about the same on the JVM package, so warm-up was not worth it on either. Call `warm_up()` only to choose when the cost is paid, for example in a service that has not taken traffic yet. See xref:how-to/vectors.adoc#rebuild-the-graph[Rebuild the graph].
 * Heap floor: every reopen of the D4 database (768-dimensional vectors) passed with a maximum heap of 512m on both packages. That was the smallest heap the study tried, so the true floor is at most that and can be lower. It is one data size, a sizing point and not a formula. The timed runs used a heap of 3g. To set the heap, see xref:installation.adoc#native-heap[Heap size] and xref:installation.adoc#jvm-options[JVM options].
 
