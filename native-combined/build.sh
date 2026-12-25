@@ -6,12 +6,12 @@
 # plus libarcadedb's C shim built against it. It does not touch native/ and ships nothing.
 # Output in OUTDIR:  libarcadedb_core.so (the image: arcadedb__raw_*, arcadedbpy_*, graal_*), libarcadedb.so (the shim: the arcadedb_* API of the header),
 #   libjvector-<x86_64|aarch64>.so, libarcadedb-src/{include/arcadedb.h,LICENSE,NOTICE} (the pinned libarcadedb files the checks read), build.log, build.done.
-# usage: GRAALVM_HOME_P5=<graalvm ce 25.4.4.1.1> [ARCADEDB_ENGINE_VERSION=26.12.1] [XMX=12g] [MARCH=compatibility] build.sh OUTDIR
+# usage: GRAALVM_HOME_P5=<graalvm ce 25.6.5.1> [ARCADEDB_ENGINE_VERSION=26.12.1] [XMX=12g] [MARCH=compatibility] build.sh OUTDIR
 # Linux x86_64 and aarch64 only for now.
 set -euo pipefail
 HERE=$(cd "$(dirname "$0")" && pwd)
 REPO=$(cd "$HERE/.." && pwd)
-: "${GRAALVM_HOME_P5:?set GRAALVM_HOME_P5 to the GraalVM CE 25.4.4.1.1 home}"
+: "${GRAALVM_HOME_P5:?set GRAALVM_HOME_P5 to the GraalVM CE 25.6.5.1 home}"
 case "$(uname -sm)" in
     "Linux x86_64" | "Linux aarch64") JARCH=$(uname -m) ;;
     *)
@@ -84,7 +84,7 @@ cc -std=c11 -Wall -Wextra -Werror -c -fPIC -O2 -I"$SRC/include" "$SRC/src/main/c
 export JAVA_HOME=$GRAALVM_HOME_P5 PATH=$GRAALVM_HOME_P5/bin:$PATH
 export NATIVE_IMAGE_OPTIONS="-J-Dfastops.mode=1 -J-Xmx$XMX -H:-VectorAPISupport -H:CompilationExpirationPeriod=900 -H:NativeLinkerOption=-Wl,-soname,libarcadedb_core.so -march=$MARCH${NI_EXTRA:+ $NI_EXTRA}"
 rm -f "$OUT/libarcadedb_core.so" "$OUT/libarcadedb.so"
-(cd "$W" && ./mvnw -B --no-transfer-progress -f pom.xml -DskipTests -Darcadedb.version="$ENGINE" -Dgraalvm.version=25.4.4.1.1 -Dnative.opt=-O3 package) > "$OUT/build.log" 2>&1 || {
+(cd "$W" && ./mvnw -B --no-transfer-progress -f pom.xml -DskipTests -Darcadedb.version="$ENGINE" -Dgraalvm.version=25.6.5.1 -Dnative.opt=-O3 package) > "$OUT/build.log" 2>&1 || {
     tail -n 80 "$OUT/build.log" >&2
     echo "the combined image did not build, full log: $OUT/build.log" >&2
     exit 1

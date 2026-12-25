@@ -183,7 +183,7 @@ def main():
         "--graalvm-home",
         default=str(
             Path.home()
-            / "build-scratch/graalvm-dl-25.4.4.1.1/graalvm-community-25.4.4.1.1+1.1"
+            / "build-scratch/graalvm-dl-25.6.5.1/graalvm-community-25.6.5.1+2.1"
         ),
     )
     ap.add_argument(
@@ -293,7 +293,7 @@ def main():
         f'ENGINE_VERSION = "{a.engine}"  # the ArcadeDB engine release compiled into {libname}\n'
         f'ENGINE_SNAPSHOT = {pin["snapshot"] if pin else None!r}  # the exact upstream snapshot (scripts/dev_engine_pin.json) of a .devN wheel\n'
         f'ENGINE_IMAGE_DIGEST = {pin["image_digest"] if pin else None!r}  # the arcadedata/arcadedb image the same snapshot was pinned by\n'
-        f'NATIVE_IMAGE = "GraalVM CE 25.4.4.1.1, -O3, -march={a.march}"\n'
+        f'NATIVE_IMAGE = "GraalVM CE 25.6.5.1, -O3, -march={a.march}"\n'
         f'NATIVE_MARCH = "{a.march}"  # lib.py checks the CPU only for an x86-64-v3 image\n'
         f'SOURCE_COMMIT = "{commit}"  # ArcadeData/arcadedb-python commit of the bindings and the Java glue\n',
         encoding="utf-8",

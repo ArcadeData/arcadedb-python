@@ -1,8 +1,8 @@
 #!/usr/bin/env bash
-# Build the native image (the shared library the `arcadedb` wheel ships): GraalVM CE 25.4.4.1.1, -O3, FFM unbound Highway
-# handle (fastops.mode 1), -H:-VectorAPISupport (CE crash oracle/graal#14751), engine jars of the pinned RELEASE (arcadedb.version, from
+# Build the native image (the shared library the `arcadedb` wheel ships): GraalVM CE 25.6.5.1, -O3, FFM unbound Highway
+# handle (fastops.mode 1), -H:-VectorAPISupport (the CE 25.4 crash oracle/graal#14751 is fixed in 25.6; the flag stays until the Vector API is measured), engine jars of the pinned RELEASE (arcadedb.version, from
 # Maven Central; a manual dev run may pass A.B.C-SNAPSHOT, which native/pom.xml resolves from the Sonatype snapshot repository; never a local SNAPSHOT), local symbols deleted (the default: a smaller image than the phase 7/8 profiling builds).
-# MARCH (default compatibility = baseline x86-64, what a manylinux wheel promises, PEP 600; x86-64-v3 is the GraalVM CE 25.4 default and the faster reference).
+# MARCH (default compatibility = baseline x86-64, what a manylinux wheel promises, PEP 600; x86-64-v3 is the GraalVM CE default and the faster reference).
 # usage: [MARCH=x86-64-v3] [XMX=12g] [NI_EXTRA="-H:NumberOfThreads=2"] build-image.sh [OUTDIR]     A laptop with other jobs runs it through its job gate; the CI calls it directly.
 # Platforms: Linux (libarcadedb.so; also jvector's Highway library, libjvector-x86_64.so or libjvector-aarch64.so, both are in the jvector 4.0.2 jar), macOS
 # (libarcadedb.dylib) and Windows in Git Bash with the MSVC environment loaded (libarcadedb.dll). The CI (test-native.yml) caps the
@@ -10,7 +10,7 @@
 #   e.g. NEED_GB=13 JOB_MEM_GB=14 quiet_build.sh bash native/scripts/build-image.sh
 set -eu
 WT=$(cd "$(dirname "$0")/../.." && pwd)
-G=${GRAALVM_HOME_P5:-$HOME/build-scratch/graalvm-dl-25.4.4.1.1/graalvm-community-25.4.4.1.1+1.1}
+G=${GRAALVM_HOME_P5:-$HOME/build-scratch/graalvm-dl-25.6.5.1/graalvm-community-25.6.5.1+2.1}
 OUT=${1:-$WT/native/target/lib}
 mkdir -p "$OUT"
 OUT=$(cd "$OUT" && pwd) # absolute: the script changes directory below, and a relative OUTDIR would point under native/
@@ -39,12 +39,12 @@ export NATIVE_IMAGE_OPTIONS="-J-Dfastops.mode=1 -J-Xmx$XMX -H:-VectorAPISupport 
 cd "$WT/native"
 rm -f "target/$LIBFILE" "$OUT/$LIBFILE" "$OUT/used_classes.txt"
 rm -f target/reports/used_classes_*.txt reports/used_classes_*.txt
-./mvnw -B --no-transfer-progress -f pom.xml -DskipTests -Darcadedb.version="$ENGINE" -Dgraalvm.version=25.4.4.1.1 -Dnative.opt=-O3 package > "$OUT/build.log" 2>&1
+./mvnw -B --no-transfer-progress -f pom.xml -DskipTests -Darcadedb.version="$ENGINE" -Dgraalvm.version=25.6.5.1 -Dnative.opt=-O3 package > "$OUT/build.log" 2>&1
 # Windows: the Maven plugin hands native-image its arguments in an @args file that it deletes at exit, so build.log has no
 # "native-image -cp <classpath> --shared" line, which gen_notices.py reads. Append one: the glue jar plus the runtime classpath that
 # dependency:build-classpath resolves with the same properties (checked on Linux: the same 59 jars as the logged classpath, plus the glue jar).
 if [ "$EXT" = dll ]; then
-    ./mvnw -B -q --no-transfer-progress -f pom.xml -Darcadedb.version="$ENGINE" -Dgraalvm.version=25.4.4.1.1 -DincludeScope=runtime \
+    ./mvnw -B -q --no-transfer-progress -f pom.xml -Darcadedb.version="$ENGINE" -Dgraalvm.version=25.6.5.1 -DincludeScope=runtime \
         dependency:build-classpath -Dmdep.outputFile=target/runtime.cp >> "$OUT/build.log" 2>&1
     echo "native-image -cp target/arcadedb-native-lib-0.0.1.jar;$(tr -d '\r\n' < target/runtime.cp) --shared" >> "$OUT/build.log"
 fi

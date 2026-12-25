@@ -151,8 +151,8 @@ permissions:
   contents: read
 
 env:
-  GRAALVM_VERSION: "25.4.4.1.1"
-  GRAALVM_BASE: https://github.com/graalvm/graalvm-ce-builds/releases/download/graal-25.4.4.1.1
+  GRAALVM_VERSION: "25.6.5.1"
+  GRAALVM_BASE: https://github.com/graalvm/graalvm-ce-builds/releases/download/graal-25.6.5.1
   UV_VERSION: "0.13.10"
   PYTHONUTF8: "1" # Windows defaults to cp1252; the notices contain non-ASCII author names
   # The version and engine of a run that does not pass them (pull request, push, nightly). The newest engine release on Maven Central is what an A.B.C.devN wheel links

@@ -40,8 +40,8 @@ concurrency:
   cancel-in-progress: false
 
 env:
-  GRAALVM_VERSION: "25.4.4.1.1"
-  GRAALVM_BASE: https://github.com/graalvm/graalvm-ce-builds/releases/download/graal-25.4.4.1.1
+  GRAALVM_VERSION: "25.6.5.1"
+  GRAALVM_BASE: https://github.com/graalvm/graalvm-ce-builds/releases/download/graal-25.6.5.1
 
 jobs:
   build:
