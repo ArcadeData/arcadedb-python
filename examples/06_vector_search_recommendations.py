@@ -50,6 +50,7 @@ import arcadedb
 
 # Try to import sentence_transformers
 try:
+    import torch
     from sentence_transformers import SentenceTransformer
 
     HAS_TRANSFORMERS = True
@@ -86,8 +87,10 @@ def load_embedding_model(model_name):
     """Load sentence-transformer model."""
     print(f"Loading model: {model_name}...")
     start_time = time.time()
-    model = SentenceTransformer(model_name)
-    print(f"✓ Model loaded in {time.time() - start_time:.2f}s")
+    # Not the GPU of a Mac, which the library would pick by itself: a call can time out there on a virtual machine.
+    device = "cuda" if torch.cuda.is_available() else "cpu"
+    model = SentenceTransformer(model_name, device=device)
+    print(f"✓ Model loaded in {time.time() - start_time:.2f}s ({device})")
     return model
 
 

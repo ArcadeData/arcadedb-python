@@ -2122,10 +2122,14 @@ def phase3_and_phase4(
     min_reputation: int,
     jvm_kwargs: Dict[str, str],
 ) -> Dict[str, Any]:
+    import torch
+
     start = time.time()
 
     model_start = time.time()
-    model = SentenceTransformer(model_name)
+    # Not the GPU of a Mac, which the library would pick by itself: a call can time out there on a virtual machine.
+    device = "cuda" if torch.cuda.is_available() else "cpu"
+    model = SentenceTransformer(model_name, device=device)
     model_load_time = time.time() - model_start
 
     db = arcadedb.open_database(str(graph_db_path), jvm_kwargs=jvm_kwargs)
