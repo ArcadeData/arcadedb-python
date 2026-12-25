@@ -166,7 +166,7 @@ The table is one study of the `arcadedb` (native) package on a Linux server: the
 
 |===
 
-The records that the batching holds before it hands them over use memory: up to 1,000 record copies at a time. Across the 172 figures of the whole post4 study the median of the peak resident size, post4 over post3, was 1.004, and the async figures that batch records used more (for example, a control figure of 1,000 records read 234 to 326 MiB on the mini).
+The records that the batching holds before it hands them over use memory: up to 1,000 record copies at a time. The post4 study showed no systematic change in peak resident size, but the async figures that batch records used more (for example, a control figure of 1,000 records read 234 to 326 MiB on a Linux server).
 
 == Blocks in a transaction
 

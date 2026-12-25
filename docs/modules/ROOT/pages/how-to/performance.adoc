@@ -1,7 +1,7 @@
 = Performance: what to do first
 :description: The few changes that make most programs faster, in the order to try them: commit in batches, bind parameters, index what you filter on and check it with EXPLAIN, use the bulk calls, and pick the package for the job.
 
-// Sources: how-to/bulk-loads.adoc, how-to/transactions.adoc, how-to/key-value.adoc and which-package.adoc, which hold the measurements. The blocks are pinned by tests/test_docs_howto_pages.py. The table of the last section comes from the study on ArcadeData/arcadedb-python#360; the other measurements are on the pages above.
+// Sources: how-to/bulk-loads.adoc, how-to/transactions.adoc, how-to/key-value.adoc and which-package.adoc, which hold the measurements. The blocks are pinned by tests/test_docs_howto_pages.py. The last section comes from the study on ArcadeData/arcadedb-python#360; the other measurements are on the pages above.
 
 You need this page if a program is slower than you expect and you want to know what to try before you measure in detail. The order matters: the first items cost nothing and change the most.
 
@@ -85,7 +85,7 @@ True
 
 == Which index kind for reads
 
-The study measured the read side of the three index kinds `NOTUNIQUE`, `UNIQUE` and `UNIQUE_HASH`, each built before and after the load, against no index: 500,000 rows, one thread, a warm process, `int` and `str` keys (they behave alike, the table shows `int`), 7 rounds, on the released 26.12.1 packages. Every cell runs the same SQL text and reads the result with `to_list()`.
+The study measured the read side of the three index kinds `NOTUNIQUE`, `UNIQUE` and `UNIQUE_HASH`, each built before and after the load, against no index: 500,000 rows, one thread, a warm process, `int` and `str` keys (they behave alike, the table shows `int`), 7 rounds, on the released 26.12.1 packages. Every cell runs the same SQL text and reads the result with `to_list()`. The table is for the native package.
 
 [cols="3,2,2,2"]
 |===
@@ -166,4 +166,4 @@ The study ran two loops against the one statement, over the same half of the row
 
 What was measured: wall time of the whole pattern including the close of the database, against the single statement, on one machine, with the 26.12.1 packages from PyPI. The type has a unique index on `id`, an index on the column that picks the rows, and six more properties. The method, the rules and the figures are in the https://github.com/ArcadeData/arcadedb-python/issues/360#issuecomment-7607600289[first result comment] and the https://github.com/ArcadeData/arcadedb-python/issues/360#issuecomment-7608114417[rerun comment] of ArcadeData/arcadedb-python#360. Run your own.
 
-A loop is still needed when each row gets its own new value that one statement cannot compute from the row and a few parameters, for example values that come from a Python function or from a file. Then send the statement with `WHERE id = ?` for each key inside one `db.transaction()` per few thousand rows, as in the first loop of the table.
+A loop is still needed when each row gets its own new value that one statement cannot compute from the row and a few parameters, for example values that come from a Python function or from a file. Then send the statement with `WHERE id = ?` for each key inside one `db.transaction()` per few thousand rows, as in the first of the two loops above.

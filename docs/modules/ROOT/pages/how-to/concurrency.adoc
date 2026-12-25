@@ -249,7 +249,7 @@ The kill probe: a child process writes in a loop, in transactions of 5 or 200 ro
 
 A killed process lost no acknowledged commit in any of the 45 runs, and every check passed.
 
-The signal probe: a child opens a transaction and inserts rows without committing. The parent sends the signal 0.3 s after the first insert. After the child ended, or after 60 s if it did not, the parent reopens the database and runs the same checks. For the rows with a handler, the child must also report that it caught `KeyboardInterrupt`. Each build ran every row 5 times (2 times on Python 3.14t).
+The signal probe: a child opens a transaction and inserts rows without committing. The parent sends the signal 0.3 s after the first insert. After the child ended, or after 60 s if it did not, the parent reopens the database and runs the same checks. For the rows with a handler, the child must also report that it caught `KeyboardInterrupt`. Each build ran every row 5 times (2 times on Python 3.14t). The JVM rows are from before 26.11.1: see the notes below the table.
 
 [cols="3,2,5,1,2,2,2,2"]
 |===
