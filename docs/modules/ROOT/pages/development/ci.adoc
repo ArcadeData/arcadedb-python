@@ -248,7 +248,7 @@ Issues 306, 355 and 359 hold timing studies of the vector index, and a timing of
 
 == Combined image (prototype)
 
-`test-native-combined.yml` runs checks 1 to 3 of https://github.com/ArcadeData/arcadedb-python/issues/660[#660] on Linux x86_64: the image build from the engine, the libarcadedb sources and our entry points, the exported symbols, and the test suite in embedded mode on a test wheel that carries the image (four shards). It runs on a manual dispatch and on a pull request that changes `native-combined/` or the workflow only, because the organisation shares its runner cap with ArcadeData/arcadedb. It publishes nothing.
+`test-native-combined.yml` runs checks 1 to 3, 6, 7, and 10 of https://github.com/ArcadeData/arcadedb-python/issues/660[#660]: the image build from the engine, the libarcadedb sources and our entry points, the exported symbols, the test suite in embedded mode on a test wheel that carries the image (four shards), the covered entry points, memory and size against a wheel of `native/`, and libarcadedb's licence files. It runs on Linux x86_64 on a pull request, and on Linux x86_64 and aarch64 on a manual dispatch, on a pull request with the label `ci:full` or one that Dependabot opened, and when the labels of a pull request cannot be read; macOS and Windows have no leg yet. A pull request starts it only when it changes a file of its `paths` filter (`native-combined/` among them), because the organisation shares its runner cap with ArcadeData/arcadedb. It publishes nothing.
 
 == Native build
 
