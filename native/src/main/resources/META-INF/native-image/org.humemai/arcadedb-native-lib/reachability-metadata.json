@@ -4927,6 +4927,10 @@
    "allPublicMethods": true
   },
   {
+   "type": "com.arcadedb.query.sql.executor.SelectExecutionPlanner$RowColumn",
+   "allDeclaredFields": true
+  },
+  {
    "type": "com.arcadedb.query.sql.antlr.StatementExpression",
    "allDeclaredFields": true
   },
