@@ -5155,6 +5155,10 @@
    "allDeclaredFields": true
   },
   {
+   "type": "com.arcadedb.query.sql.parser.CreateDatabaseLinkStatement",
+   "allDeclaredFields": true
+  },
+  {
    "type": "com.arcadedb.query.sql.parser.CreateDocumentTypeStatement",
    "allDeclaredFields": true
   },
@@ -5248,6 +5252,10 @@
   },
   {
    "type": "com.arcadedb.query.sql.parser.DropContinuousAggregateStatement",
+   "allDeclaredFields": true
+  },
+  {
+   "type": "com.arcadedb.query.sql.parser.DropDatabaseLinkStatement",
    "allDeclaredFields": true
   },
   {
