@@ -100,6 +100,7 @@ FIRST_MARK = "4a91847a1f8c65239a33e860ee8801bcff546f9b"
 # GitHub refuses an issue body of more than 65536 characters.
 BODY_LIMIT = 60000
 SUMMARY_LIMIT = 900000
+API_LINK_LIMIT = 3
 
 ENGINE = "engine/src/main/java/com/arcadedb"
 GRAMMAR = "engine/src/main/antlr4/com/arcadedb/query/sql/grammar"
@@ -1733,7 +1734,8 @@ class Scanner:
             )
         )
         cited = {f.commit.sha for f in self.findings if f.commit}
-        cited.update(c.sha for f in self.findings for c in f.commits)
+        # Older commits are counted but not linked by api_links. Keep those PRs in the list below.
+        cited.update(c.sha for f in self.findings for c in f.commits[-API_LINK_LIMIT:])
         paths = set(watched) | set(FIXED_FILES)
         newest = list(reversed(self.commits))
         features = [
@@ -1803,7 +1805,7 @@ def file_link(path: str, scan: Scan, removed: bool) -> str:
     return f"[{Path(path).name}]({UPSTREAM_WEB}/blob/{rev}/{path})"
 
 
-def api_links(finding: Finding, scan: Scan, limit: int = 3) -> str:
+def api_links(finding: Finding, scan: Scan, limit: int = API_LINK_LIMIT) -> str:
     """The pull requests of a new public API row: up to `limit` of its commits, newest first, then a count."""
     commits = finding.commits[::-1]
     if not commits:
