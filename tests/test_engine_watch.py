@@ -1047,6 +1047,38 @@ def test_a_new_method_of_an_old_type_names_the_commits_that_added_it():
     assert "[PR 3]" in section and "[PR 1]" in section and "[PR 4]" not in section
 
 
+def test_other_pull_requests_exclude_every_commit_cited_by_a_grouped_api_finding():
+    basic = f"{E}/database/Basic.java"
+    repo = api_engine(
+        ("refactor: one (#1)", {basic: BASIC % "void one();"}),
+        ("refactor: comment (#2)", {basic: BASIC % "void one(); /* x */"}),
+        ("refactor: two (#3)", {basic: BASIC % "void one(); void two();"}),
+    )
+    scan = scan_of(repo)
+    finding = api_of(scan)["com.arcadedb.database.Basic"]
+    assert [c.pull_request for c in finding.commits] == [1, 3]
+    assert numbers(scan.others) == [2]
+
+
+def test_other_pull_requests_keep_the_ones_hidden_by_the_api_link_limit():
+    basic = f"{E}/database/Basic.java"
+    repo = api_engine(
+        *(
+            (
+                f"refactor: method (#{n})",
+                {basic: BASIC % " ".join(f"void m{i}();" for i in range(n))},
+            )
+            for n in range(1, 5)
+        )
+    )
+    scan = scan_of(repo)
+    assert numbers(scan.others) == [1]
+    body = ew.render(scan)
+    assert "and 1 more" in body
+    for n in range(1, 5):
+        assert body.count(f"/pull/{n})") == 1
+
+
 def test_a_long_list_of_new_methods_is_a_count_with_two_examples():
     local = f"{E}/database/LocalDatabase.java"
     many = " ".join(f"public void m{n}() {{ }}" for n in range(6))
