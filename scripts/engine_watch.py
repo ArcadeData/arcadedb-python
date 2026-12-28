@@ -1733,6 +1733,7 @@ class Scanner:
             )
         )
         cited = {f.commit.sha for f in self.findings if f.commit}
+        cited.update(c.sha for f in self.findings for c in f.commits)
         paths = set(watched) | set(FIXED_FILES)
         newest = list(reversed(self.commits))
         features = [
