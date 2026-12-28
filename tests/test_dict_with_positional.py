@@ -88,6 +88,24 @@ def test_a_dict_with_a_question_mark_in_a_string_literal_binds_by_name(db):
         assert [row["k"] for row in rows] == [1], text
 
 
+@pytest.mark.parametrize(
+    "text",
+    ["SELECT FROM T -- ?\nWHERE k = 1", "SELECT FROM T /* ? */ WHERE k = 1"],
+)
+def test_a_question_mark_in_a_comment_does_not_count_as_a_placeholder(db, text):
+    rows = db.query("sql", text, {}).to_list()
+    assert [row["k"] for row in rows] == [1]
+
+
+@pytest.mark.parametrize(
+    "text",
+    ["SELECT FROM T -- :k\r\nWHERE k = ?", "SELECT FROM T /* $k */ WHERE k = ?"],
+)
+def test_a_named_placeholder_in_a_comment_does_not_hide_a_positional_one(db, text):
+    with pytest.raises(TypeError, match="NAMED parameters"):
+        db.query("sql", text, {"k": 1})
+
+
 def test_a_dict_with_a_digit_string_key_binds_the_positional_slot(db):
     with db.transaction():
         db.command("sql", "INSERT INTO T SET k = 9, v = ?", {"0": 7})
@@ -116,9 +134,33 @@ def test_the_named_map_of_opencypher_is_not_checked(db):
         ("SELECT FROM T WHERE s = 'it''s' AND k = ?", (True, False)),
         ("SELECT FROM T WHERE s = 'a\\'?' AND k = :k", (False, True)),
         ("SELECT FROM T WHERE s = 'unterminated ?", (False, False)),
+        ("SELECT FROM T WHERE k = ? -- :k", (True, False)),
+        ("SELECT FROM T WHERE k = :k /* ? */", (False, True)),
+        ("SELECT FROM T /* ' */ WHERE k = ?", (True, False)),
+        ("SELECT FROM T -- ' :k\rWHERE k = ?", (True, False)),
+        ("SELECT 1--? AS n", (True, False)),
+        ("SELECT 1 /* /* /* ?", (True, False)),
+        (r"SELECT `a\`-- b` FROM T WHERE k = ?", (True, False)),
+        (
+            "MATCH {type: T, as: a} <-- {type: T, as: b, where: (k = ?)} RETURN a, b",
+            (True, False),
+        ),
+        (
+            "MATCH {type: T, as: a, where: (k = ?)} <-- {type: T, as: b, where: (n = :n)} RETURN a",
+            (True, True),
+        ),
+        ("IMPORT DATABASE file:///data/what?-- WITH documentType = :t", (False, True)),
+        ("IMPORT DATABASE file:///data/export-- WITH documentType = ?", (True, False)),
+        ("BACKUP DATABASE file:///a/*:hidden*/ WITH format = ?", (True, False)),
+        (
+            "EXPORT DATABASE https://example.invalid/path?-- WITH format = :f",
+            (False, True),
+        ),
+        ("IMPORT DATABASE classpath://file?; SELECT :n", (False, True)),
+        ("SELECT '-- ' AS s, '/*' AS t, ? AS n", (True, False)),
     ],
 )
-def test_the_scanner_skips_literals_and_backtick_identifiers(text, expected):
+def test_the_scanner_skips_literals_backtick_identifiers_and_comments(text, expected):
     from arcadedb._params import _placeholder_kinds
 
     assert _placeholder_kinds(text) == expected

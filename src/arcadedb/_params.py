@@ -11,9 +11,12 @@ So the check is the one that never refuses a call that binds: an UPPER BOUND on 
 wrongly). A call with more values than that bound has a value no placeholder can take.
 """
 
+import re
 from collections.abc import Mapping
 from functools import lru_cache
 
+# Match SQLLexer.g4's URL tokens before interpreting punctuation in their paths.
+_URL = re.compile(r'(?:file|https?|classpath)://(?:\\"|[^" \t\r\n;])+')
 _COUNTED_LANGUAGES = frozenset(("sql", "sqlscript"))
 _NAME_START = frozenset("abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ_")
 
@@ -23,19 +26,40 @@ def _placeholder_kinds(command: str) -> tuple:
     """``(has_positional, has_named)``: a ``?`` and a ``:name`` / ``$name`` in the SQL text outside quotes.
 
     Skips single- and double-quoted string literals (a backslash escapes the next character, a doubled quote closes and reopens) and
-    backtick identifiers, so a ``?`` or ``:x`` inside them counts for nothing. It is a scanner, not a SQL parser: comments are not
-    understood, and ``$1`` (a numbered positional) is neither kind.
+    backtick identifiers, bare URLs, and SQL comments. The engine requires a space after ``--`` for a line comment.
+    A numbered positional such as ``$1`` is neither kind.
     """
     positional = named = False
+    can_close_block = True
     i, n = 0, len(command)
     while i < n:
         ch = command[i]
         if ch in "'\"`":
             i += 1
             while i < n and command[i] != ch:
-                i += 2 if command[i] == "\\" and ch != "`" else 1
+                i += 2 if command[i] == "\\" else 1
             i += 1
             continue
+        if ch in "fhc" and (url := _URL.match(command, i)):
+            i = url.end()
+            continue
+        if command.startswith("-- ", i):
+            i += 3
+            while i < n and command[i] not in "\r\n":
+                i += 1
+            continue
+        # After the longer line-comment token, consume the whole arrow or decrement.
+        # Otherwise the second character of a MATCH arrow can start a false comment.
+        if command.startswith(("<-", "--"), i):
+            i += 2
+            continue
+        if can_close_block and command.startswith("/*", i):
+            end = command.find("*/", i + 2)
+            if end != -1:
+                i = end + 2
+                continue
+            # No closer in the suffix. Do not search it again for another opener.
+            can_close_block = False
         if ch == "?":
             positional = True
         elif ch in ":$" and i + 1 < n and command[i + 1] in _NAME_START:
@@ -51,7 +75,7 @@ def refuse_dict_for_positionals(
 
     A lone dict (also ``[d]`` and ``(d,)``) is the NAMED-parameter map. The engine binds a positional ``?`` that has no key in that
     map to null, without a word, so ``INSERT INTO T SET v = ?`` with ``{"a": 1}`` stores no value. The call is refused only when the
-    language is SQL or SQLScript, the text has a ``?`` and no ``:name`` or ``$name`` outside string literals, and no key is a digit
+    language is SQL or SQLScript, the text has a ``?`` and no ``:name`` or ``$name`` outside literals, identifiers, URLs, and comments, and no key is a digit
     string (``{"0": v}`` is the engine's way to bind positional slot 0 by key, and it keeps working).
     """
     if len(args) != 1 or language.lower() not in _COUNTED_LANGUAGES:
