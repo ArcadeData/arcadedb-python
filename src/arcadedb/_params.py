@@ -30,13 +30,14 @@ def _placeholder_kinds(command: str) -> tuple:
     A numbered positional such as ``$1`` is neither kind.
     """
     positional = named = False
+    can_close_block = True
     i, n = 0, len(command)
     while i < n:
         ch = command[i]
         if ch in "'\"`":
             i += 1
             while i < n and command[i] != ch:
-                i += 2 if command[i] == "\\" and ch != "`" else 1
+                i += 2 if command[i] == "\\" else 1
             i += 1
             continue
         if ch in "fhc" and (url := _URL.match(command, i)):
@@ -47,11 +48,18 @@ def _placeholder_kinds(command: str) -> tuple:
             while i < n and command[i] not in "\r\n":
                 i += 1
             continue
-        if command.startswith("/*", i):
+        # After the longer line-comment token, consume the whole arrow or decrement.
+        # Otherwise the second character of a MATCH arrow can start a false comment.
+        if command.startswith(("<-", "--"), i):
+            i += 2
+            continue
+        if can_close_block and command.startswith("/*", i):
             end = command.find("*/", i + 2)
             if end != -1:
                 i = end + 2
                 continue
+            # No closer in the suffix. Do not search it again for another opener.
+            can_close_block = False
         if ch == "?":
             positional = True
         elif ch in ":$" and i + 1 < n and command[i + 1] in _NAME_START:

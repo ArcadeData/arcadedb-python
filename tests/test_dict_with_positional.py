@@ -139,6 +139,16 @@ def test_the_named_map_of_opencypher_is_not_checked(db):
         ("SELECT FROM T /* ' */ WHERE k = ?", (True, False)),
         ("SELECT FROM T -- ' :k\rWHERE k = ?", (True, False)),
         ("SELECT 1--? AS n", (True, False)),
+        ("SELECT 1 /* /* /* ?", (True, False)),
+        (r"SELECT `a\`-- b` FROM T WHERE k = ?", (True, False)),
+        (
+            "MATCH {type: T, as: a} <-- {type: T, as: b, where: (k = ?)} RETURN a, b",
+            (True, False),
+        ),
+        (
+            "MATCH {type: T, as: a, where: (k = ?)} <-- {type: T, as: b, where: (n = :n)} RETURN a",
+            (True, True),
+        ),
         ("IMPORT DATABASE file:///data/what?-- WITH documentType = :t", (False, True)),
         ("IMPORT DATABASE file:///data/export-- WITH documentType = ?", (True, False)),
         ("BACKUP DATABASE file:///a/*:hidden*/ WITH format = ?", (True, False)),
