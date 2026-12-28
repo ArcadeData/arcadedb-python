@@ -11,6 +11,7 @@ import csv
 import os
 from typing import TYPE_CHECKING, Any, Dict, List, Optional, Union
 
+from ._paths import absolute_path
 from .exceptions import ArcadeDBError
 from .jvm import start_jvm
 
@@ -83,13 +84,20 @@ def export_database(
         )
 
     # Ensure file_path is absolute or has exports/ prefix
-    if not os.path.isabs(file_path) and not file_path.startswith("exports/"):
+    if not os.path.isabs(file_path) and not file_path.startswith(
+        ("exports/", "exports" + os.sep)
+    ):
         file_path = os.path.join("exports", file_path)
 
     # Ensure exports directory exists
     export_dir = os.path.dirname(file_path) if os.path.isabs(file_path) else "exports"
     if export_dir and not os.path.exists(export_dir):
         os.makedirs(export_dir, exist_ok=True)
+
+    # Windows NIO resolves a relative target against the JVM's startup directory
+    # after os.chdir(). On POSIX keep the relative path, including in non-UTF-8 directories.
+    if os.name == "nt":
+        file_path = absolute_path(file_path)
 
     from . import _native
 
