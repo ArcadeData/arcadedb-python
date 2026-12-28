@@ -139,6 +139,14 @@ def test_the_named_map_of_opencypher_is_not_checked(db):
         ("SELECT FROM T /* ' */ WHERE k = ?", (True, False)),
         ("SELECT FROM T -- ' :k\rWHERE k = ?", (True, False)),
         ("SELECT 1--? AS n", (True, False)),
+        ("IMPORT DATABASE file:///data/what?-- WITH documentType = :t", (False, True)),
+        ("IMPORT DATABASE file:///data/export-- WITH documentType = ?", (True, False)),
+        ("BACKUP DATABASE file:///a/*:hidden*/ WITH format = ?", (True, False)),
+        (
+            "EXPORT DATABASE https://example.invalid/path?-- WITH format = :f",
+            (False, True),
+        ),
+        ("IMPORT DATABASE classpath://file?; SELECT :n", (False, True)),
         ("SELECT '-- ' AS s, '/*' AS t, ? AS n", (True, False)),
     ],
 )
