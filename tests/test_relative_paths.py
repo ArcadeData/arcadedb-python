@@ -152,4 +152,7 @@ def test_relative_export_and_import_paths_follow_the_current_directory(
         db.import_documents("rows.csv", document_type="Imported")
         assert db.count_type("Imported") == 2
         db.export_database("backup.jsonl.tgz")
+        db.export_database(os.path.join("exports", "explicit.jsonl.tgz"))
     assert (second / "exports" / "backup.jsonl.tgz").is_file()
+    assert (second / "exports" / "explicit.jsonl.tgz").is_file()
+    assert not (second / "exports" / "exports").exists()
