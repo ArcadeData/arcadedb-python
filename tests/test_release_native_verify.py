@@ -2,6 +2,7 @@
 
 The job's check is bash inside the workflow file. These tests cut the shipped step out of release-native.yml and run it with bash on small
 `passed/` and `wheels/` directories, as the job finds them after the artifact download, so the code that ships is the code that is tested.
+The combined image test runs its export step the same way (#754).
 The file is not collected on Windows (tests/conftest.py WINDOWS_NOT_APPLICABLE): the step runs in the bash of a Linux runner.
 """
 
@@ -28,11 +29,16 @@ PYTHONS = ["3.11", "3.12", "3.13", "3.14", "3.15"]
 PYVER_PYTHONS = ["3.14t"]
 
 
-def _script() -> str:
+def _script(workflow=RELEASE, step=STEP) -> str:
     """The `run: |` block of the verify step, dedented."""
-    lines = RELEASE.read_text(encoding="utf-8").splitlines()
-    start = next(i for i, line in enumerate(lines) if line.strip().startswith(STEP))
-    begin = next(i for i in range(start, len(lines)) if lines[i].strip() == "run: |")
+    lines = workflow.read_text(encoding="utf-8").splitlines()
+    start = next(i for i, line in enumerate(lines) if line.strip().startswith(step))
+    begin = next(
+        i for i in range(start, len(lines)) if lines[i].strip().startswith("run: ")
+    )
+    command = lines[begin].strip().removeprefix("run: ")
+    if command != "|":
+        return command + "\n"
     indent = len(lines[begin]) - len(lines[begin].lstrip())
     body = []
     for line in lines[begin + 1 :]:
@@ -40,6 +46,28 @@ def _script() -> str:
             break
         body.append(line)
     return textwrap.dedent("\n".join(body)) + "\n"
+
+
+def test_combined_image_export_failure_reaches_the_runner(tmp_path):
+    # The implicit Linux shell is bash -e. A successful tee must not hide a missing header.
+    workflow = REPO / ".github" / "workflows" / "test-native-combined.yml"
+    script = _script(
+        workflow, '- name: "Check 2: exported symbols and the ABI version"'
+    )
+    (tmp_path / "combined").mkdir()
+    proc = subprocess.run(  # nosec B603 B607 - same fixed bash command as the workflow
+        ["bash", "-e", "-c", script],
+        cwd=REPO,
+        env={
+            **os.environ,
+            "RUNNER_TEMP": str(tmp_path),
+            "GITHUB_STEP_SUMMARY": str(tmp_path / "summary"),
+        },
+        capture_output=True,
+        text=True,
+    )
+    assert "arcadedb.h not found" in proc.stderr, proc.stderr
+    assert proc.returncode != 0, "tee masked the export check failure"
 
 
 def _wheel(key: str, version: str) -> str:

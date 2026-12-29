@@ -140,7 +140,9 @@ jobs:
           grep -F 'version mismatch' "$RUNNER_TEMP/mismatch.txt"
 
       - name: "Check 2: exported symbols and the ABI version"
-        run: bash native-combined/check-exports.sh "$RUNNER_TEMP/combined" | tee -a "$GITHUB_STEP_SUMMARY"
+        run: |
+          set -euo pipefail
+          bash native-combined/check-exports.sh "$RUNNER_TEMP/combined" | tee -a "$GITHUB_STEP_SUMMARY"
 
       - name: Build a wheel that carries the combined image
         run: |
