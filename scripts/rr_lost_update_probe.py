@@ -5,6 +5,8 @@ usage: rr_lost_update_probe.py OUT.json [--threads 8] [--ops 1500] [--counters 4
 
 Run it in an environment that holds one wheel (`uv run --no-project --with <wheel> python scripts/rr_lost_update_probe.py ...`).
 It makes a fresh database in a temporary directory and runs two phases, then writes ONE JSON file with every count.
+Sizes must be positive. Exit 0 means all operations and ledger rows matched and only duplicate keys were rejected.
+A failed check exits 1 after writing the counts, so the file still shows which phase failed.
 
 Phase `counters` (the probe of the page): THREADS threads share one Database. An operation is one transaction that starts with
 `BEGIN ISOLATION REPEATABLE_READ`, reads one counter with `SELECT n`, writes `n + 1` back with `UPDATE`, and inserts one ledger
@@ -227,13 +229,36 @@ def engine_info():
     return {"version": str(cls.getRawVersion()), "build": str(cls.getBuildNumber())}
 
 
+def positive_size(value):
+    size = int(value)
+    if size < 1:
+        raise argparse.ArgumentTypeError("must be a positive integer")
+    return size
+
+
+def passed(counters, dup):
+    # A worker can fail before it reports any commits, making lost_updates zero.
+    return (
+        not counters["thread_errors"]
+        and not counters["not_committed"]
+        and counters["committed"] == counters["operations"]
+        and counters["lost_updates"] == 0
+        and counters["ledger_matches_committed"]
+        and not dup["thread_errors"]
+        and not dup["other_error"]
+        and dup["committed"] == dup["keys"]
+        and dup["duplicate_key_raised"] == dup["inserts_attempted"] - dup["keys"]
+        and dup["per_key_rows_ok"]
+    )
+
+
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("out")
-    ap.add_argument("--threads", type=int, default=8)
-    ap.add_argument("--ops", type=int, default=1500)
-    ap.add_argument("--counters", type=int, default=4)
-    ap.add_argument("--dup-keys", type=int, default=200)
+    ap.add_argument("--threads", type=positive_size, default=8)
+    ap.add_argument("--ops", type=positive_size, default=1500)
+    ap.add_argument("--counters", type=positive_size, default=4)
+    ap.add_argument("--dup-keys", type=positive_size, default=200)
     ap.add_argument("--seed", type=int, default=1)
     args = ap.parse_args()
     dist = next(d for d in ("arcadedb-jvm", "arcadedb") if _installed(d))
@@ -249,18 +274,23 @@ def main():
                 db, args.threads, args.ops, args.counters, args.seed
             )
             dup = dupkey_phase(db, args.threads, args.dup_keys, args.seed)
+    ok = passed(counters, dup)
     Path(args.out).write_text(
-        json.dumps({**info, "counters": counters, "dupkey": dup}, indent=2) + "\n"
+        json.dumps(
+            {**info, "passed": ok, "counters": counters, "dupkey": dup}, indent=2
+        )
+        + "\n"
     )
     print(
         json.dumps(
             {
+                "passed": ok,
                 "lost_updates": counters["lost_updates"],
                 "operations": counters["operations"],
             }
         )
     )
-    return 0
+    return 0 if ok else 1
 
 
 def _installed(name):
