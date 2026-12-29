@@ -123,6 +123,8 @@ The native build does not use the image. It resolves `arcadedb-engine` and `arca
 
 Tests run against the built wheel, not the source tree: `uv run --no-project --with "$W[test]" python -m pytest` (`W` is the wheel in `dist/`) makes a throwaway environment from the wheel and its `test` extra. Use `python -m pytest`, not the `pytest` entry point. [`CONTRIBUTING.md`](https://github.com/ArcadeData/arcadedb-python/blob/main/CONTRIBUTING.md) has the exact commands, and [`CLAUDE.md`](https://github.com/ArcadeData/arcadedb-python/blob/main/CLAUDE.md) the build options and the lint setup.
 
+The [JVM error-code test](https://github.com/ArcadeData/arcadedb-python/blob/main/tests/test_error_codes_subclasses.py) checks the engine classes in the wheel against the [Python error codes](https://github.com/ArcadeData/arcadedb-python/blob/main/docs/modules/ROOT/pages/how-to/errors.adoc). When the engine adds a subclass of a listed exception, the test requires a mapping or a reason to keep the code `unknown`.
+
 ## Contributing
 
 Open an [issue](https://github.com/ArcadeData/arcadedb-python/issues) or a pull request. Run `uvx pre-commit run --all-files` first, and add a regression test with every fix. The rest of the bindings work from `humemai/arcadedb-embedded-python` is ported here one pull request at a time; [#19](https://github.com/ArcadeData/arcadedb-python/issues/19) lists what is done and what is next. <!-- allow-old-name -->
