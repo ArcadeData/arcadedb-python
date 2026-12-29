@@ -113,6 +113,8 @@ When upgrading `arcadedb-jvm` to engine 27.1.1 or later, check any code that par
 
 ## Build and test from source
 
+The [combined native image prototype](https://github.com/ArcadeData/arcadedb-python/blob/main/docs/modules/ROOT/pages/development/build.adoc) has a separate CI check. A missing export or a mismatch between the loaded library and the ABI version in the header fails the build.
+
 ```bash
 ./scripts/build.sh   # an arcadedb-jvm wheel for your platform in dist/
 ```
