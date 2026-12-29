@@ -719,10 +719,10 @@ class ResultSet:
         for a long of milliseconds (past about year 292 million) arrives as its
         ISO-8601 text instead of failing the batch.
 
-        This is NOT the form of ``Result.to_json()`` for a record row (``SELECT
-        FROM T``), which is the engine's round-trip JSON of the record: there a
-        DATE column at the top level is epoch DAYS, with the ``@rid``, ``@type``
-        and ``@cat`` metadata. Do not mix the two when decoding a DATE.
+        Decode a top-level SQL DATE according to the method you called.
+        This bulk method writes epoch milliseconds. Single-row ``Result.to_json()``
+        writes epoch days for a record (``SELECT FROM T``) and for a projected
+        column (on the JVM build, from engine 27.1.1).
 
         Args:
             batch_size: Rows serialized per Java crossing (default 10000)
@@ -1514,13 +1514,14 @@ class Result:
         FROM T``) it is the record's round-trip form, which ``fromJSON`` reads
         back: it carries the ``@rid``, ``@type`` and ``@cat`` metadata and writes
         a top-level DATE as epoch DAYS (a DATETIME as epoch milliseconds, or as
-        text when its column keeps microseconds or nanoseconds). A DATE inside a
-        list or a map, and a DATE in a projection row (``SELECT a, b FROM T``),
-        is written as the epoch milliseconds of its UTC midnight, the form
-        ``ResultSet.to_json_list()`` uses everywhere; a DATETIME in a projection
-        row is written as text in the schema's date-time format. The engine's
-        JSON is not one encoding across row shapes, which is why
-        ``to_json_list()`` does not delegate to it.
+        text when its column keeps microseconds or nanoseconds).
+
+        Since engine 27.1.1, an SQL projection (``SELECT day, ts FROM T``)
+        also writes a DATE column as epoch days and a DATETIME column as
+        epoch milliseconds. A projected DATETIME_MICROS or DATETIME_NANOS
+        loses sub-millisecond precision. A DATE inside a list or map is
+        written as the epoch milliseconds of its UTC midnight. For SQL rows,
+        ``ResultSet.to_json_list()`` uses milliseconds even for a DATE column.
 
         An infinity or a NaN is ``null`` in a projection row and inside a list or
         a map, and the property is left out of a record row; a ``float[]``

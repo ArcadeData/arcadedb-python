@@ -1,5 +1,5 @@
 {
-  "_": "Expected descriptions of scripts/type_fidelity.py on both wheels (ArcadeData/arcadedb-python#453, #358, #369, #324). `known` lists the cells where the wheels differ today, each with its issue: the list may only shrink. Regenerate nothing by hand: fix the cell or remove the entry. `engine` holds the four conversions of the engine range of #655 (arcadedb PR 15005, 14990, 14890, 14787): for each cell the description on an engine up to 26.12.1 (`before`) and on the engine after it (`now`), the same on both wheels.",
+  "_": "Expected descriptions of scripts/type_fidelity.py on both wheels (ArcadeData/arcadedb-python#453, #358, #369, #324). All read cells have one expected value shared by both wheels. `engine` holds the four conversions of the engine range of #655 (arcadedb PR 15005, 14990, 14890, 14787): for each cell the description on an engine up to 26.12.1 (`before`) and on the engine after it (`now`), the same on both wheels.",
   "expected": {
     "iter_dicts|d": "date:2026-01-02",
     "iter_dicts|dec": "Decimal:Decimal('1.50')",
@@ -86,19 +86,9 @@
     "to_json|ninf": "None",
     "to_json|v3": "list(float:0.08564917, float:0.2368105, float:0.8012745)",
     "to_json|v128": "list[float](128):46136f0659",
-    "to_json|v768": "list[float](768):1d0a1e7276"
-  },
-  "known": {
-    "to_json|d": {
-      "issue": 453,
-      "jvm": "int:1767312000000",
-      "native": "int:20455"
-    },
-    "to_json|ts": {
-      "issue": 453,
-      "jvm": "str:'2026-01-02 03:04:05'",
-      "native": "int:1767323045678"
-    }
+    "to_json|v768": "list[float](768):1d0a1e7276",
+    "to_json|d": "int:20455",
+    "to_json|ts": "int:1767323045678"
   },
   "write": {
     "d": "date:2026-01-02",

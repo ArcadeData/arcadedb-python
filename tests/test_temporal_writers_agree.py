@@ -8,9 +8,9 @@ in the one place it was worse: a date past year 292 million threw and failed the
 
 What these tests hold is the rule the issue asks for, in a form that survives the next engine-side type mapping:
 for every temporal type the JSON writer, the columnar writer and ``JSONObject.put`` write the same number, at the
-top level and inside a list or a map, in a record row and in a projection row. The one number that differs, a
-DATE column at the top level of ``Result.to_json()`` of a record row (days), is the engine's round-trip form of
-the record and is pinned separately, so its difference is a decision written down and not a drift.
+top level and inside a list or a map, in a record row and in a projection row. The single-row ``Result.to_json()`` writes
+a top-level SQL DATE in days (since engine 27.1.1 for JVM projections). The record case is pinned here
+and the projection in test_cross_wheel_golden.py.
 
 Author: Luca Garulli (l.garulli@arcadedata.com)
 """
@@ -22,7 +22,6 @@ import jpype
 import numpy as np
 import pytest
 
-import arcadedb  # noqa: F401  (starts the JVM through the fixtures)
 from arcadedb import results
 from arcadedb.exceptions import ArcadeDBError
 
@@ -150,7 +149,7 @@ def test_a_date_is_one_number_in_a_record_row_a_projection_row_a_list_and_a_map(
 
 
 def test_result_to_json_writes_the_top_level_date_of_a_record_row_as_days(temp_db):
-    """The one place the engine writes days: the round-trip JSON of the record, pinned so the difference is a decision.
+    """The round-trip JSON of a record writes its top-level DATE in days.
 
     A DATE column read back by ``fromJSON`` is a count of days, which is why ``Result.to_json()`` of a record row
     writes it so. ``to_json_list()`` is a read-only bulk transport and writes milliseconds everywhere, so a caller

@@ -42,6 +42,27 @@ if ENGINE_RELEASE <= (26, 12, 1):
 # "jvm" for the arcadedb-jvm distribution, "native" for the arcadedb distribution (the GraalVM native-image library).
 BACKEND = arcadedb.__backend__
 
+
+def legacy_projection_dates():
+    """Only JVM engines predating ArcadeData/arcadedb#15521 use the old projection format."""
+    if BACKEND != "jvm":
+        return False
+    if ENGINE_RELEASE < (27, 1, 1):
+        return True
+    if ENGINE_RELEASE != (27, 1, 1) or ".dev" not in arcadedb.__version__:
+        return False
+
+    # The pinned snapshot and latest can both be 27.1.1.dev0. Check for the
+    # helper added in #15521, independently of the values under test.
+    import jpype
+
+    result = jpype.JClass("com.arcadedb.query.sql.executor.ResultInternal")
+    return not any(
+        method.getName() == "columnToJSON"
+        for method in result.class_.getDeclaredMethods()
+    )
+
+
 # Files that cannot run on Windows. native/wheel/parity_wheel.py passes every file to pytest by name, and a file named on the command
 # line is collected even when it is in collect_ignore, so the runner imports this module in the wheel's environment and drops every
 # file of the computed collect_ignore itself: a rule added to collect_ignore anywhere in this file needs no second table.

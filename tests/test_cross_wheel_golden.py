@@ -16,12 +16,9 @@ Four more cases of #314 follow the first six tests: the text of ``Result.to_json
 distances of a vector search and an integral DECIMAL in ``to_json_list()``. Each asserts what the two builds return alike. Where they
 do not return the same today, the test pins the part that is equal and its docstring gives the value of each build, measured on the
 wheels CI built from ``62195709b7`` (``arcadedb-jvm`` on engine 26.12.1-SNAPSHOT, ``arcadedb`` on engine 26.11.1) and on
-``arcadedb-jvm`` 26.11.1.post4. These differences are open in #314, a literal for them would fail on one build:
+``arcadedb-jvm`` 26.11.1.post4. The projection dates now agree (#453).
 
-- ``to_json()`` writes a FLOAT and a float32 ``float[]`` as the shortest float32 text on the JVM build (``0.1``) and as the exact
-  widening on the native build (``0.10000000149011612``); a DECIMAL keeps its scale on the JVM build (``1.50``) and is a float text on
-  the native build (``1.5``); in a projection row a DATE is epoch milliseconds and a DATETIME is text on the JVM build, days and
-  milliseconds on the native build; the keys of a record row come in a different order.
+- A scalar FLOAT can have different JSON text on the two wheels, as can the scale of a DECIMAL and the key order of a record row.
 - The distance of a vector search can differ in the last bits of the float32 between the builds, and between two calls on the JVM
   build.
 """
@@ -33,6 +30,8 @@ from decimal import Decimal
 import numpy as np
 import pyarrow as pa
 import pytest
+
+from tests import conftest
 
 SELECT = "SELECT n, f, d, v3, v9, dec, big, day, ts, maybe, lst FROM Golden ORDER BY n"
 
@@ -284,14 +283,28 @@ RECORD_JSON_KEYS = {
 }
 
 
-def test_to_json_text_of_a_projection_row_golden(golden):
-    """The text of ``Result.to_json()`` for the columns both builds write alike: INTEGER, DOUBLE, LONG beyond 2**53, NULL and LIST.
+@pytest.mark.parametrize(
+    "sql",
+    [
+        "SELECT day, ts FROM Golden ORDER BY n",
+        "SELECT *, 1 AS one FROM Golden ORDER BY n",
+    ],
+)
+def test_projection_dates_in_row_json(golden, sql):
+    """Check both sides of 1970, including the previous JVM format (#453)."""
+    rows = golden.query("sql", sql)
+    values = [json.loads(row.to_json()) for row in rows]
+    expected = [(row["day"], row["ts"]) for row in GOLDEN_RECORD_JSON]
+    if conftest.legacy_projection_dates():
+        expected = [
+            (1767312000000, "2026-01-02 03:04:05"),
+            (-86400000, "1969-12-31 23:59:59"),
+        ]
+    assert [(row["day"], row["ts"]) for row in values] == expected
 
-    The other columns are not in this projection because their text differs today (#314, open). For row 0 the JVM build wrote
-    ``"f":0.1``, ``"v3":[0.1,0.33333334,0.5]``, ``"dec":1.50``, ``"day":1767312000000`` and ``"ts":"2026-01-02 03:04:05"``; the native
-    build wrote ``"f":0.10000000149011612``, ``"v3":[0.10000000149011612,0.3333333432674408,0.5]``, ``"dec":1.5``, ``"day":20455`` and
-    ``"ts":1767323045678``.
-    """
+
+def test_to_json_text_of_a_projection_row_golden(golden):
+    """Pin the exact JSON text for INTEGER, DOUBLE, LONG beyond 2**53, NULL and LIST."""
     texts = [row.to_json() for row in golden.query("sql", JSON_TEXT_SELECT)]
     assert texts == GOLDEN_JSON_TEXT
 

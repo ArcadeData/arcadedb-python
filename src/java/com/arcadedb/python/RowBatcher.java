@@ -12,15 +12,11 @@
  * which since 26.7.2 (#4967) serializes primitive arrays like float[] as
  * real JSON arrays natively.
  *
- * This class has NO temporal encoding of its own (#10522): every date and
- * date-time is written by JSONObject.put, the writer the engine uses for the
- * rows of a projection and for the members of a list or a map of any row, and
- * ColumnBatcher's epoch milliseconds are the same numbers. A DATE is the epoch
- * milliseconds of its UTC midnight, never a count of days, whatever the JVM
- * time zone. The one place the engine writes days is the top level of a
- * record's own toJSON() (Result.to_json() of a SELECT FROM T row), which is
- * the form fromJSON() reads back for a DATE column; to_json_list() is not that
- * round trip, and test_temporal_writers_agree.py pins both.
+ * JSONObject.put writes every date and date-time in this bulk path (#10522).
+ * Like ColumnBatcher, it writes a DATE as the epoch milliseconds of its UTC
+ * midnight, whatever the JVM time zone. Single-row Result.to_json() writes
+ * a top-level SQL DATE in days for records and, from engine 27.1.1, for
+ * projections. Keep the two units separate when decoding a DATE (#453).
  *
  * Compiled into arcadedb-python-bridge.jar during the wheel build
  * (scripts/Dockerfile.build and scripts/build-native.sh) and consumed by
