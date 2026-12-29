@@ -81,6 +81,23 @@ def test_the_checks_of_the_nightly_comparison_hold_for_this_wheel(run):
     assert vp.check_run(run) == []
 
 
+def test_parity_reports_recall_and_mismatch_together(run, capsys):
+    reversed_ids = run["ids"][::-1]
+    poor = dict(
+        run,
+        backend="native",
+        ids=reversed_ids,
+        ids_second_pass=reversed_ids,
+        ids_after_reopen=reversed_ids,
+        recall=0.9,
+        recall_after_reopen=0.9,
+    )
+    problems = vp.compare(poor, dict(run, backend="jvm"), summary=True)
+    assert any(p.startswith("native: recall") for p in problems)
+    assert any("answers differ" in p for p in problems)
+    assert "against jvm" in capsys.readouterr().out
+
+
 def test_parity_requires_one_run_of_each_backend(run):
     assert vp.compare(run, run)
     assert vp.compare(dict(run, backend="jvm"), dict(run, backend="native")) == []
