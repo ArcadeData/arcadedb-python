@@ -101,6 +101,8 @@ Releases from this repository start with 26.11.1. The 26.10.x wheels were built 
 
 ## Documentation
 
+The [concurrency probe](https://github.com/ArcadeData/arcadedb-python/blob/main/scripts/rr_lost_update_probe.py) checks for lost updates, missing ledger rows, and duplicate keys. Its JSON report includes a `passed` field. See the [concurrency guide](https://github.com/ArcadeData/arcadedb-python/blob/main/docs/modules/ROOT/pages/how-to/concurrency.adoc) for the checks.
+
 When upgrading `arcadedb-jvm` to engine 27.1.1 or later, check any code that parses `Result.to_json()` for selected SQL columns. A `DATE` now uses epoch days and a `DATETIME` uses epoch milliseconds. Projected date-times in lists and maps also change from text to numbers. Projected `DATETIME_MICROS` and `DATETIME_NANOS` lose precision below a millisecond. The [JSON comparison](https://github.com/ArcadeData/arcadedb-python/blob/main/docs/modules/ROOT/pages/how-to/databases-and-queries.adoc) shows the values for each kind of row.
 
 - Here: [`docs/`](https://github.com/ArcadeData/arcadedb-python/tree/main/docs/modules/ROOT/pages) is an Antora component (AsciiDoc) with Installation, [Which package?](https://github.com/ArcadeData/arcadedb-python/blob/main/docs/modules/ROOT/pages/which-package.adoc), Quickstart, the how-to pages (databases and queries, transactions, bulk loads, vectors, agent memory, faceted queries, concurrency, durability, and more) and the API reference (generated from the docstrings, so it matches the code) and the development pages (Continuous integration, Release). It covers only what is specific to the Python bindings.
