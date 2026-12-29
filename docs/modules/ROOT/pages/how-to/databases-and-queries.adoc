@@ -468,7 +468,7 @@ Use `to_list()` when you need the rows twice. It reads the whole result into a l
 [[record-ids-in-rows]]
 === Record ids in rows
 
-Use `getBucketId()` and `getPosition()` to read the numbers. On engines with database links, an ID such as `#1:2:3` means link 1, bucket 2, position 3. Both builds include the link number in the bucket ID, so records in different databases sort separately. Keep the original text when passing the ID on.
+Use `getBucketId()` and `getPosition()` to read the numbers. On engines with database links, an ID such as `#1:2:3` means link 1, bucket 2, position 3. Both builds include the link number in the bucket ID, so records in different databases sort separately. The native build accepts only two-part IDs in `db.lookup_by_rid()`.
 
 A record id inside a row value (`SELECT @rid AS r`, a `LINK` property, a list of links such as `out('Knows').@rid`) comes back as an RID object, not as text. `str(rid)` is the text (`"#10:5"`), so is an f-string, and `get_rid()` always returns text or `None`. Two RIDs of the same record are equal and hash alike, so they work in sets and as dict keys, and RIDs sort by bucket, then position. `getBucketId()`, `getPosition()`, `toString()` and `isValid()` work on the object. It goes back in as a query parameter (`WHERE @rid = ?`, or a list passed by name) and to `db.lookup_by_rid()`, as itself or as its text. `to_json_list()` is the exception: a record id in its rows is the text (`"#10:5"`), on both builds, and so is a map key that is not a string, because a JSON object has no other kind of key.
 
