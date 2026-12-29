@@ -123,7 +123,7 @@ The native build does not use the image. It resolves `arcadedb-engine` and `arca
 
 Tests run against the built wheel, not the source tree: `uv run --no-project --with "$W[test]" python -m pytest` (`W` is the wheel in `dist/`) makes a throwaway environment from the wheel and its `test` extra. Use `python -m pytest`, not the `pytest` entry point. [`CONTRIBUTING.md`](https://github.com/ArcadeData/arcadedb-python/blob/main/CONTRIBUTING.md) has the exact commands, and [`CLAUDE.md`](https://github.com/ArcadeData/arcadedb-python/blob/main/CLAUDE.md) the build options and the lint setup.
 
-The [JVM error-code test](https://github.com/ArcadeData/arcadedb-python/blob/main/tests/test_error_codes_subclasses.py) checks the engine classes in the wheel against the [Python error codes](https://github.com/ArcadeData/arcadedb-python/blob/main/docs/modules/ROOT/pages/how-to/errors.adoc). When the engine adds a subclass of a listed exception, the test requires a mapping or a reason to keep the code `unknown`.
+The [JVM error-code test](https://github.com/ArcadeData/arcadedb-python/blob/main/tests/test_error_codes_subclasses.py) checks the engine classes in the wheel against the [Python error codes](https://github.com/ArcadeData/arcadedb-python/blob/main/docs/modules/ROOT/pages/how-to/errors.adoc). When the engine adds a subclass of a listed exception, the test requires a mapping or a reason to keep the code `unknown`. For example, the server can refuse a GET request that accesses a file or URL. The embedded Python advice to switch from `db.query` to `db.command` does not apply to that HTTP request.
 
 ## Contributing
 
