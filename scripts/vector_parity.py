@@ -129,7 +129,43 @@ def run(out: str) -> dict:
 
 def check_run(result: dict) -> list[str]:
     """The reasons a single wheel's run is wrong (empty when it is right)."""
+    if not isinstance(result, dict) or result.get("backend") not in ("native", "jvm"):
+        return ["expected a native or JVM wheel result"]
+    if not isinstance(result.get("engine"), str) or not result["engine"].strip():
+        return ["missing engine version"]
+    for field in (
+        "ids",
+        "ids_second_pass",
+        "ids_after_reopen",
+        "distances",
+        "distances_after_reopen",
+    ):
+        rows = result.get(field)
+        if not isinstance(rows, list) or len(rows) != QUERIES:
+            return [f"{field}: expected {QUERIES} queries"]
+        for i, row in enumerate(rows):
+            if not isinstance(row, list) or len(row) != K:
+                return [f"{field} at query {i}: expected {K} hits"]
+            if field.startswith("ids"):
+                if (
+                    any(type(x) is not int or not 0 <= x < N for x in row)
+                    or len(set(row)) != K
+                ):
+                    return [f"{field} at query {i}: expected {K} distinct corpus ids"]
+            elif any(
+                type(x) not in (int, float) or not 0 <= x <= sys.float_info.max
+                for x in row
+            ):
+                return [f"{field} at query {i}: expected finite nonnegative distances"]
+
+    for field in ("recall", "recall_after_reopen"):
+        value = result.get(field)
+        if type(value) not in (int, float) or not 0 <= value <= 1:
+            return [f"{field}: expected a number between 0 and 1"]
+
     problems = []
+    if result["recall_after_reopen"] != result["recall"]:
+        problems.append("recall changed after close and reopen")
     if result["recall"] < RECALL_FLOOR:
         problems.append(f"recall@{K} is {result['recall']:.3f}, below {RECALL_FLOOR}")
     if result["ids_second_pass"] != result["ids"]:
@@ -139,16 +175,21 @@ def check_run(result: dict) -> list[str]:
         problems.append(
             f"the top {K} of {changed} of {len(result['ids'])} queries changed after close and reopen"
         )
-    for kind in ("distances",):
-        for a, b in zip(result[kind], result[kind + "_after_reopen"]):
-            if any(abs(x - y) > 1e-4 * max(1.0, abs(x)) for x, y in zip(a, b)):
-                problems.append("a distance changed after close and reopen")
-                break
+    for a, b in zip(result["distances"], result["distances_after_reopen"]):
+        if any(abs(x - y) > 1e-4 * max(1.0, abs(x)) for x, y in zip(a, b)):
+            problems.append("a distance changed after close and reopen")
+            break
     return problems
 
 
 def compare(a: dict, b: dict) -> list[str]:
-    problems = [f"{r['backend']}: {p}" for r in (a, b) for p in check_run(r)]
+    problems = [
+        f"result {i}: {p}" for i, r in enumerate((a, b), 1) for p in check_run(r)
+    ]
+    if problems:
+        return problems
+    if a["backend"] == b["backend"]:
+        return ["expected one native and one JVM result"]
     shared = [len(set(x) & set(y)) for x, y in zip(a["ids"], b["ids"])]
     if a["engine"] == b["engine"]:
         different = sum(x != y for x, y in zip(a["ids"], b["ids"]))
@@ -190,11 +231,12 @@ def main(argv: list[str]) -> int:
         a = json.loads(Path(args.a).read_text(encoding="utf-8"))
         b = json.loads(Path(args.b).read_text(encoding="utf-8"))
         problems = compare(a, b)
-        equal = sum(x == y for x, y in zip(a["ids"], b["ids"]))
-        print(
-            f"{a['backend']} {a['engine']} against {b['backend']} {b['engine']}: "
-            f"{equal} of {len(a['ids'])} answers equal, recall {a['recall']:.3f} and {b['recall']:.3f}"
-        )
+        if not problems:
+            equal = sum(x == y for x, y in zip(a["ids"], b["ids"]))
+            print(
+                f"{a['backend']} {a['engine']} against {b['backend']} {b['engine']}: "
+                f"{equal} of {len(a['ids'])} answers equal, recall {a['recall']:.3f} and {b['recall']:.3f}"
+            )
     for problem in problems:
         print("FAIL:", problem)
     return 1 if problems else 0
