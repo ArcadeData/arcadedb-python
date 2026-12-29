@@ -101,6 +101,8 @@ Releases from this repository start with 26.11.1. The 26.10.x wheels were built 
 
 ## Documentation
 
+When upgrading `arcadedb-jvm` to engine 27.1.1 or later, check any code that parses `Result.to_json()` for selected SQL columns. A `DATE` now uses epoch days and a `DATETIME` uses epoch milliseconds. Projected date-times in lists and maps also change from text to numbers. Projected `DATETIME_MICROS` and `DATETIME_NANOS` lose precision below a millisecond. The [JSON comparison](https://github.com/ArcadeData/arcadedb-python/blob/main/docs/modules/ROOT/pages/how-to/databases-and-queries.adoc) shows the values for each kind of row.
+
 - Here: [`docs/`](https://github.com/ArcadeData/arcadedb-python/tree/main/docs/modules/ROOT/pages) is an Antora component (AsciiDoc) with Installation, [Which package?](https://github.com/ArcadeData/arcadedb-python/blob/main/docs/modules/ROOT/pages/which-package.adoc), Quickstart, the how-to pages (databases and queries, transactions, bulk loads, vectors, agent memory, faceted queries, concurrency, durability, and more) and the API reference (generated from the docstrings, so it matches the code) and the development pages (Continuous integration, Release). It covers only what is specific to the Python bindings.
 - Published at [docs.arcadedb.com/arcadedb-python](https://docs.arcadedb.com/arcadedb-python/), the same site as the main ArcadeDB manual, rebuilt daily from `main` (ArcadeData/arcadedb-docs#505). The `Docs` workflow builds it as a site of its own on every change under `docs/` and attaches it as the `docs-site` artifact. To build it locally, run `npx -p @antora/cli@3.2.1 -p @antora/site-generator@3.2.1 antora docs/antora-playbook.yml` and open `docs/build/site/index.html`.
 - ArcadeDB itself (SQL, openCypher, schema, server): [docs.arcadedb.com](https://docs.arcadedb.com). It is not repeated here.
@@ -123,7 +125,7 @@ The native build does not use the image. It resolves `arcadedb-engine` and `arca
 
 Tests run against the built wheel, not the source tree: `uv run --no-project --with "$W[test]" python -m pytest` (`W` is the wheel in `dist/`) makes a throwaway environment from the wheel and its `test` extra. Use `python -m pytest`, not the `pytest` entry point. [`CONTRIBUTING.md`](https://github.com/ArcadeData/arcadedb-python/blob/main/CONTRIBUTING.md) has the exact commands, and [`CLAUDE.md`](https://github.com/ArcadeData/arcadedb-python/blob/main/CLAUDE.md) the build options and the lint setup.
 
-The [JVM error-code test](https://github.com/ArcadeData/arcadedb-python/blob/main/tests/test_error_codes_subclasses.py) checks the engine classes in the wheel against the [Python error codes](https://github.com/ArcadeData/arcadedb-python/blob/main/docs/modules/ROOT/pages/how-to/errors.adoc). When the engine adds a subclass of a listed exception, the test requires a mapping or a reason to keep the code `unknown`.
+The [JVM error-code test](https://github.com/ArcadeData/arcadedb-python/blob/main/tests/test_error_codes_subclasses.py) checks the engine classes in the wheel against the [Python error codes](https://github.com/ArcadeData/arcadedb-python/blob/main/docs/modules/ROOT/pages/how-to/errors.adoc). When the engine adds a subclass of a listed exception, the test requires a mapping or a reason to keep the code `unknown`. For example, the server can refuse a GET request that accesses a file or URL. The embedded Python advice to switch from `db.query` to `db.command` does not apply to that HTTP request.
 
 ## Contributing
 

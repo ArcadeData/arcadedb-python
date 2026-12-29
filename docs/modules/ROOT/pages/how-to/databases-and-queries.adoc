@@ -366,21 +366,18 @@ How `to_json()` writes a date or a time depends on the kind of row and, in some 
 
 | `DATE`
 | `20455`
-| `arcadedb-jvm`: `1767312000000` +
-`arcadedb`: `20455`
+| `20455`
 | `+"2026-01-02"+`
 
 | `DATETIME`
 | `1767323045678`
-| `arcadedb-jvm`: `+"2026-01-02 03:04:05"+` +
-`arcadedb`: `1767323045678`
+| `1767323045678`
 | `+"2026-01-02T03:04:05.678"+`
 
 | `DATETIME_MICROS`
 | `arcadedb-jvm`: `+"2026-01-02 03:04:05.678901"+` +
 `arcadedb`: `1767323045678`
-| `arcadedb-jvm`: `+"2026-01-02 03:04:05"+` +
-`arcadedb`: `1767323045678`
+| `1767323045678`
 | `+"2026-01-02T03:04:05.678901"+`
 
 | `DATE` in a list or a map
@@ -390,12 +387,13 @@ How `to_json()` writes a date or a time depends on the kind of row and, in some 
 
 | `DATETIME` in a list or a map
 | `1767323045678`
-| `arcadedb-jvm`: `+"2026-01-02 03:04:05"+` +
-`arcadedb`: `1767323045678`
+| `1767323045678`
 | `1767323045678`
 |===
 +
-The text of a projected `DATETIME` on `arcadedb-jvm` follows the date-time format of the schema, and the default format, used here, has no fraction of a second. `SELECT *, 1 AS one` is a projection too and writes the same date and time values. On `arcadedb`, `to_json()` does not write the microseconds of a `DATETIME_MICROS` column in either SQL row. For both SQL rows, `to_json_list()` returns epoch milliseconds for every value in this table on both builds, so use it when a program must read these dates alike on the two. For the openCypher row, `to_json_list()` also returns ISO text for the top-level values, the same on both builds.
+With engine 27.1.1 and later, `Result.to_json()` on both builds writes a projected SQL `DATE` in days and a `DATETIME` in milliseconds since 1970-01-01. This includes `SELECT *, 1 AS one`. A projected `DATETIME_MICROS` loses precision below a millisecond. In a record row the JVM build preserves the microseconds as text.
++
+If you upgrade `arcadedb-jvm` from engine 26.12.1, check code that reads projected dates. Earlier JVM builds wrote the `DATE` column as epoch milliseconds and the `DATETIME` column as text in the schema's date-time format. The default format dropped fractions of a second. Projected `DATETIME_MICROS`, `DATETIME_NANOS`, and `DATETIME` values inside lists and maps also change from text to epoch milliseconds. Fractions below a millisecond are lost. For both SQL rows, `to_json_list()` returns epoch milliseconds for every value in this table on both builds, so use it when a program must read these dates alike on the two. For the openCypher row, `to_json_list()` also returns ISO text for the top-level values, the same on both builds.
 
 On the JVM build, `Document.to_dict()`, `Result.to_dict()` and `get_property_names()` cross into the JVM once per record or row, not once per property, and stepping through a result set takes one crossing per row, not two. The values and their Python types are the same as before. In a study on the `{jvm-pkg-name}` package, built with the change and without it, `to_dict()` of a `Document` became several times faster, most for records of 12 properties, and `[row.to_dict() for row in db.query(...)]` became clearly faster. The study covered the JVM build and these workloads only, not wider rows, other value types, `to_list()`, or the native build.
 

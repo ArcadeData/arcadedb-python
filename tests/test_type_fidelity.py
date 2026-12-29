@@ -7,15 +7,10 @@ through each way the result API offers: iteration, ``to_dict``, ``to_list``, ``i
 ``iter_json_batches``, ``to_columns``, ``to_arrow``, ``to_polars`` and ``to_dataframe``. Each cell is a description that holds the Python
 type and the exact value, so two reads agree only when they have the same value in the same form.
 
-``tests/fixtures/type_fidelity_expected.json`` holds the expected description of every cell. This file has no branch on
-``arcadedb.__backend__`` for the cells in ``expected``: the same description is asserted on the native wheel and on the JVM wheel, so a cell that
-holds on both IS the parity check, and a new difference between the wheels fails here on the wheel that moved.
-
-``known`` lists the cells where the wheels differ today, each with its issue and the description of each wheel. A listed cell is pinned to its
-wheel's description (a change of either side fails) and must still differ between the wheels (a fixed cell must be removed). The list may only
-shrink: ``MAX_KNOWN`` is its length today, and a new difference gets an issue and a fix, not a new line. At the time of writing every known cell
-is in ``Result.to_json()``: #453 (a DATE and a DATETIME of a projection row). #592 (infinite floats) and #593 (float32 vectors) are fixed:
-the native wheel writes the engine's text, and ``tests/test_to_json_engine_form.py`` pins that text byte for byte.
+Both current wheels use the same expected descriptions for all 88 cells in
+``tests/fixtures/type_fidelity_expected.json``. For JVM engines before ArcadeData/arcadedb#15521,
+the test pins the old projected DATE and DATETIME in ``Result.to_json()`` separately (#453).
+``tests/test_to_json_engine_form.py`` also checks the text of infinite floats and float32 arrays byte for byte.
 
 A write through ``insert_many``, ``insert_columns`` and ``insert_arrow`` must read back, through ``to_list``, the same descriptions as the same row
 written by an SQL ``INSERT`` with parameters. An ``EXPORT DATABASE`` followed by an ``IMPORT DATABASE`` must give back the same rows and the same
@@ -44,7 +39,10 @@ EXPECTED = json.loads(
     )
 )
 BACKEND = arcadedb.__backend__
-MAX_KNOWN = 2
+LEGACY_PROJECTION = {
+    "to_json|d": "int:1767312000000",
+    "to_json|ts": "str:'2026-01-02 03:04:05'",
+}
 # the engine after 26.12.1 has the four conversions of the `engine` cells; the engine, not the package, decides (tests/conftest.py)
 NEW_ENGINE = conftest.ENGINE_RELEASE > (26, 12, 1)
 
@@ -78,33 +76,18 @@ CELLS = [f"{path}|{column}" for path in tf.READ_PATHS for column in tf.COLUMNS]
 
 
 def test_the_expected_file_covers_every_cell_once():
-    assert sorted([*EXPECTED["expected"], *EXPECTED["known"]]) == sorted(CELLS)
+    assert sorted(EXPECTED["expected"]) == sorted(CELLS)
 
 
 @pytest.mark.parametrize("cell", sorted(EXPECTED["expected"]))
 def test_a_cell_has_the_same_description_on_both_wheels(matrix, cell):
     path, column = cell.split("|")
+    expected = EXPECTED["expected"][cell]
+    if cell in LEGACY_PROJECTION and conftest.legacy_projection_dates():
+        expected = LEGACY_PROJECTION[cell]
     assert (
-        matrix[(path, column)] == EXPECTED["expected"][cell]
+        matrix[(path, column)] == expected
     ), f"{path} of {column} on the {BACKEND} wheel"
-
-
-@pytest.mark.parametrize("cell", sorted(EXPECTED["known"]))
-def test_a_known_difference_is_still_pinned_to_its_wheel(matrix, cell):
-    path, column = cell.split("|")
-    known = EXPECTED["known"][cell]
-    assert (
-        known["jvm"] != known["native"]
-    ), f"{cell} no longer differs: remove it from `known` and put it in `expected`"
-    assert matrix[(path, column)] == known[BACKEND], (
-        f"{path} of {column} on the {BACKEND} wheel changed (issue #{known['issue']}): "
-        "if it now equals the other wheel, move the cell to `expected`"
-    )
-
-
-def test_the_known_differences_may_only_shrink():
-    assert len(EXPECTED["known"]) <= MAX_KNOWN
-    assert all(isinstance(k["issue"], int) for k in EXPECTED["known"].values())
 
 
 @pytest.mark.parametrize("write_path", sorted(tf.WRITE_PATHS))

@@ -71,6 +71,8 @@ STAYS_UNKNOWN = {
     "com.arcadedb.server.ServerSettingRefusedException": _ILLEGAL_ARGUMENT,
     "com.arcadedb.function.sql.geo.GeometryTooComplexException": _ILLEGAL_ARGUMENT
     + " (the geometry exceeds the limit on segment intersections)",
+    "com.arcadedb.database.LocalOnlyScope$RefusedException": _WIRE
+    + " (the HTTP GET handler enters the scope, so db.command advice does not apply)",
     "com.arcadedb.server.http.RequestRefusedBeforeExecutionException": _WIRE,
     "com.arcadedb.server.http.handler.batch.MalformedBatchRecordException": _WIRE,
     # new in the engine of 2026-12-11 (ArcadeData/arcadedb 5aa48a4034 and db058acfa9): each keeps the superclass it had, which the
