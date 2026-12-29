@@ -62,6 +62,7 @@ STAYS_UNKNOWN = {
     + " (a follower found no leader: the wheel is single-node)",
     "com.arcadedb.server.http.HttpSessionException": _WIRE,
     "com.arcadedb.server.http.HttpSessionEndedException": _WIRE,
+    "com.arcadedb.remote.RemoteHttpComponent$RefusedBeforeRunningException": _CLUSTER,
     "com.arcadedb.remote.RemoteIntermediaryRefusalException": _CLUSTER
     + " (resending may apply a write twice)",
     "com.arcadedb.postgres.PostgresCopyStatement$CopyException": _WIRE,
