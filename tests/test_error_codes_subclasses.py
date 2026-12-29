@@ -51,6 +51,9 @@ STAYS_UNKNOWN = {
     + "TransactionCommittedRemotelyException": _TRANSACTION
     + " (it is committed: no retry)",
     E
+    + "LinkedCommitIncompleteException": _TRANSACTION
+    + " (the local commit succeeded, so retrying could duplicate linked edges)",
+    E
     + "TransactionOutcomeUnknownException": _TRANSACTION
     + " (check what landed: no retry)",
     "com.arcadedb.network.binary.ReplicatedEntryTooLargeException": _TRANSACTION,
