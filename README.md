@@ -101,6 +101,8 @@ Releases from this repository start with 26.11.1. The 26.10.x wheels were built 
 
 ## Documentation
 
+For record IDs, use `rid.getBucketId()` and `rid.getPosition()` instead of splitting the text on a colon. An engine with database links can return three parts, such as `#1:2:3`. The bucket ID includes the link number.
+
 The [concurrency probe](https://github.com/ArcadeData/arcadedb-python/blob/main/scripts/rr_lost_update_probe.py) checks for lost updates, missing ledger rows, and duplicate keys. Its JSON report includes a `passed` field. See the [concurrency guide](https://github.com/ArcadeData/arcadedb-python/blob/main/docs/modules/ROOT/pages/how-to/concurrency.adoc) for the checks.
 
 When upgrading `arcadedb-jvm` to engine 27.1.1 or later, check any code that parses `Result.to_json()` for selected SQL columns. A `DATE` now uses epoch days and a `DATETIME` uses epoch milliseconds. Projected date-times in lists and maps also change from text to numbers. Projected `DATETIME_MICROS` and `DATETIME_NANOS` lose precision below a millisecond. The [JSON comparison](https://github.com/ArcadeData/arcadedb-python/blob/main/docs/modules/ROOT/pages/how-to/databases-and-queries.adoc) shows the values for each kind of row.
