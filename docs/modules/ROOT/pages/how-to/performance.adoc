@@ -11,7 +11,7 @@ You need this page if a program is slower than you expect and you want to know w
 . *Index what you filter on, and check the plan.* Without an index a filter reads every record of the type. `EXPLAIN` shows whether the index is used. See <<Which index kind for reads>> for the kind to pick.
 . *Read what you need.* A projection (`SELECT a, b`) is cheaper than a record, and `LIMIT` stops the engine early. See <<Name the columns you read>>.
 . *Change or delete many records with one statement.* `UPDATE ... WHERE <condition>` or `DELETE FROM ... WHERE <condition>` in one transaction beat a loop over the keys. See <<Change or remove many records: one statement>>.
-. *Pick the package for the job.* `arcadedb` (native) is the default and `arcadedb-jvm` is for heavy, long-running loads. See xref:which-package.adoc[Which package?] for the measured differences, and xref:how-to/databases-and-queries.adoc#reopen[Reopening an existing database] for a process that starts often.
+. *Pick the package for the job.* `arcadedb` (native) is the default and `arcadedb-jvm` is for heavy, long-running loads. See xref:which-package.adoc[Which package?] for the trade-offs, and xref:how-to/databases-and-queries.adoc#reopen[Reopening an existing database] for a process that starts often.
 
 The blocks on this page run one after the other against one empty database. Every block assumes that `db` is an open database.
 

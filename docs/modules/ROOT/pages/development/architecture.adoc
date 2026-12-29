@@ -3,7 +3,7 @@
 
 // Sources: CLAUDE.md of the repository, src/arcadedb/*, native/src/main/java/org/humemai/nativelib/*, native/wheel/README.md, issues 656 and 660, ArcadeData/libarcadedb issue 19.
 
-This repository builds two distributions that both import as `arcadedb`: `arcadedb` (the native build) and `arcadedb-jvm` (the JVM build). They have the same public API. `arcadedb.__backend__` says which one is installed, and the tests branch on it only where the builds differ.
+This repository builds two distributions that both import as `arcadedb`: `arcadedb` (the native build) and `arcadedb-jvm` (the JVM build). They have the same public API. `+arcadedb.__backend__+` says which one is installed, and the tests branch on it only where the builds differ.
 
 == The JVM build
 
