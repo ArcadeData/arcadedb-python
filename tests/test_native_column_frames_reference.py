@@ -461,6 +461,33 @@ def test_to_list_still_reads_the_json_rows(ref_db):
     assert len(rows) == 300 and rows[299]["big"] == (1 << 40) + 299
 
 
+def test_only_selected_values_count_towards_the_frame_budget(tmp_path):
+    """A large unselected property must not split an ID-only read into tiny frames (#711)."""
+    from unittest import mock
+
+    import arcadedb
+    from arcadedb._native import lib
+
+    payload = "x" * 8192
+    with arcadedb.create_database(str(tmp_path / "projected")) as db:
+        db.command("sql", "CREATE DOCUMENT TYPE WideRow")
+        db.insert_many("WideRow", [{"i": i, "payload": payload} for i in range(512)])
+        sql = "SELECT FROM WideRow ORDER BY i"
+        with mock.patch.object(lib, "call_frame", wraps=lib.call_frame) as frames:
+            ids = db.query("sql", sql).to_arrow(columns=["i"], batch_size=1024)
+        assert ids.to_pydict() == {"i": list(range(512))}
+        assert frames.call_count == 1
+
+        with mock.patch.object(lib, "call_frame", wraps=lib.call_frame) as frames:
+            wide = db.query("sql", sql).to_arrow(
+                columns=["payload", "i"], batch_size=1024
+            )
+        assert wide.column_names == ["payload", "i"]
+        assert wide["i"].equals(ids["i"])
+        assert wide["payload"].to_pylist() == [payload] * 512
+        assert frames.call_count > 1
+
+
 def test_a_frame_stays_near_its_budget_when_every_row_has_other_properties(tmp_path):
     """Rows that each carry a property no other row has: the frame holds rows times the union of the names, not the values read."""
     from unittest import mock

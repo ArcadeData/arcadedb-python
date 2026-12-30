@@ -315,6 +315,11 @@ float64
 
 A column without a gap is one numpy array of one type, such as `int64` for integers and `float64` for floats. The columns of the result are the names of all rows, because a document has no fixed set of properties. `columns=["n", "other"]` reads exactly those names, and a row that lacks one reads as missing. An empty result gives `{}` from `to_columns()`. The result does not depend on `batch_size`.
 
+When you need only a few properties, pass their names in `columns`.
+For example, `result.to_arrow(columns=["id"])` returns just the ID column.
+The native wheel sizes each new column batch from the selected values, so an omitted embedding does not make the batch smaller.
+This does not change the SQL statement or limit what the engine reads to execute it.
+
 Dates differ by reader. `to_columns()` and `to_arrow()` carry milliseconds: `datetime64[ms]` and `timestamp[ms]`, and a `DATE` is its midnight. `to_dataframe()` keeps the microseconds that `Result.get` returns.
 
 [source,python]

@@ -77,7 +77,7 @@ This prints `Name: Alice` (the engine also logs to standard error). `create_data
 - Embedded mode: the database is a directory, opened by one process at a time.
 - Graph, document, key/value, vector (JVector HNSW) and time series models; ACID transactions.
 - Import from CSV, XML and ArcadeDB JSONL. Export to JSONL. A relative filename passed to `db.export_database()` goes under `exports/` in Python's current working directory.
-- Columnar results with `to_columns()`, `to_arrow()` and `to_dataframe()`.
+- Read all or selected columns with `to_columns()`, `to_arrow()`, and `to_dataframe()`.
 - Faceted queries: the `FACETS` clause of a `SELECT` with a `COLUMNAR` index, and the counts as a dict in `ResultSet.facets` (needs engine 26.12.1 or later).
 - An optional in-process HTTP server (`create_server()`), off until you call it, for other processes that need the same data.
 - Type hints on every public class and function, and a `py.typed` marker in both packages, so editors and type checkers read them (PEP 561).
