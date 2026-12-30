@@ -172,12 +172,12 @@ final class ColumnFrames {
     return 32;
   }
 
-  // Embedded documents can retain a slice of the entire parent record, including through a list or map.
-  // Only discount omitted properties for values known to be independent of that buffer.
-  private static boolean independent(final Object value) {
-    return value == null || value instanceof Number || value instanceof Boolean || value instanceof String
-        || value instanceof float[] || value instanceof double[] || value instanceof Date || value instanceof LocalDate
-        || value instanceof LocalDateTime || value instanceof Instant;
+  // Keep the original row estimate for nested values (an embedded record can retain the parent buffer),
+  // decimals (variable-length text), and vectors including nulls (one full slot per row).
+  private static boolean canBudgetAlone(final Object value) {
+    return value instanceof Long || value instanceof Integer || value instanceof Short || value instanceof Byte
+        || value instanceof Double || value instanceof Float || value instanceof Boolean || value instanceof String
+        || value instanceof Date || value instanceof LocalDate || value instanceof LocalDateTime || value instanceof Instant;
   }
 
   private static long estimateRow(final Result row, final Set<String> names) {
@@ -237,13 +237,13 @@ final class ColumnFrames {
         // Keep only the selected values. An omitted property can be much larger than the entire frame.
         final Object[] vals = new Object[pinned.length];
         long bytes = 0;
-        boolean detached = true;
+        boolean scalar = true;
         for (int c = 0; c < pinned.length; c++) {
           vals[c] = row.getProperty(pinned[c]);
           bytes += estimate(vals[c]);
-          detached &= independent(vals[c]);
+          scalar &= canBudgetAlone(vals[c]);
         }
-        budget += detached ? bytes : Math.max(bytes, estimateRow(row, row.getPropertyNames()));
+        budget += scalar ? bytes : Math.max(bytes, estimateRow(row, row.getPropertyNames()));
         rows.add(vals);
       } else {
         results.add(row);

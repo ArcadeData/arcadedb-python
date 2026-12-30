@@ -318,7 +318,7 @@ A column without a gap is one numpy array of one type, such as `int64` for integ
 When you need only a few properties, pass their names in `columns`.
 For example, `result.to_arrow(columns=["id"])` returns just the ID column.
 For an integer ID, the native wheel sizes each new column batch from the IDs alone, even if the documents contain large embeddings.
-For embedded documents and other values that can keep their parent record in memory, the native wheel still counts the whole row.
+Rows with selected nulls, vectors, decimals, or nested values still count toward the batch at their full estimated size.
 This does not change the SQL statement or limit what the engine reads to execute it.
 
 Dates differ by reader. `to_columns()` and `to_arrow()` carry milliseconds: `datetime64[ms]` and `timestamp[ms]`, and a `DATE` is its midnight. `to_dataframe()` keeps the microseconds that `Result.get` returns.

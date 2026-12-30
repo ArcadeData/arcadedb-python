@@ -514,6 +514,38 @@ def test_selected_embedded_document_keeps_its_parent_in_the_frame_budget(tmp_pat
         assert frames.call_count > 1
 
 
+def test_sparse_vectors_and_decimals_keep_the_full_row_budget(tmp_path):
+    """Vector nulls occupy a full slot. Decimal text can take much more than eight bytes."""
+    from unittest import mock
+
+    import arcadedb
+    from arcadedb._native import lib
+
+    with arcadedb.create_database(str(tmp_path / "wide")) as db:
+        db.command("sql", "CREATE DOCUMENT TYPE WideRow")
+        db.command("sql", "CREATE PROPERTY WideRow.vec ARRAY_OF_FLOATS")
+        db.command("sql", "CREATE PROPERTY WideRow.price DECIMAL")
+        with db.transaction():
+            for i in range(256):
+                vector = np.ones(2048, dtype=np.float32) if i % 64 == 32 else None
+                db.command(
+                    "sql",
+                    "INSERT INTO WideRow SET i = ?, vec = ?, price = ?, payload = ?",
+                    i,
+                    vector,
+                    Decimal("1.234567890123456789"),
+                    "x" * 8192,
+                )
+        for name in ("vec", "price"):
+            with mock.patch.object(lib, "call_frame", wraps=lib.call_frame) as frames:
+                table = db.query("sql", "SELECT FROM WideRow ORDER BY i").to_arrow(
+                    columns=[name]
+                )
+            assert table.num_rows == 256
+            assert table[name].null_count == (252 if name == "vec" else 0)
+            assert frames.call_count > 1
+
+
 def test_a_frame_stays_near_its_budget_when_every_row_has_other_properties(tmp_path):
     """Rows that each carry a property no other row has: the frame holds rows times the union of the names, not the values read."""
     from unittest import mock
