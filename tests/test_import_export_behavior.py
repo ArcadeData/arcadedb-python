@@ -296,10 +296,29 @@ def test_sql_import_reports_a_parallel_below_one_as_a_row(temp_db, tmp_path):
 # -------------------------------------------------------------------------------------------------- a failed import
 
 
-def test_a_failed_import_leaves_none_of_its_rows(unique_product, tmp_path):
-    """The documents of one file load in one transaction that the import owns (``CSVImporterFormat.loadDocuments``: one
-    ``database.begin()``, one ``commit()`` after the last row, a rollback of the owned transaction on any failure).
-    """
+@pytest.mark.parametrize("sql", [False, True])
+def test_csv_abort_keeps_committed_batches(unique_product, tmp_path, sql):
+    csv_path = tmp_path / "products.csv"
+    csv_path.write_text(
+        "sku,name\nA,one\nB,two\nC,three\nC,duplicate\n", encoding="utf-8"
+    )
+    with pytest.raises(arcadedb.DuplicateKeyError):
+        if sql:
+            unique_product.command(
+                "sql",
+                f"IMPORT DATABASE WITH documents = '{_uri(csv_path)}', "
+                "documentType = 'Product', documentsFileType = 'csv', commitEvery = 2",
+            ).to_list()
+        else:
+            unique_product.import_documents(
+                csv_path, document_type="Product", commit_every=2
+            )
+    assert unique_product.is_transaction_active() is False
+    rows = unique_product.query("sql", "SELECT sku FROM Product ORDER BY sku")
+    assert [r.get("sku") for r in rows] == ["A", "B"]
+
+
+def test_csv_abort_in_the_first_batch_leaves_no_rows(unique_product, tmp_path):
     csv_path = _duplicate_key_csv(tmp_path)
     with pytest.raises(ArcadeDBError, match="Document import failed"):
         unique_product.import_documents(csv_path, document_type="Product")
@@ -344,7 +363,9 @@ def test_an_import_inside_your_transaction_commits_nothing(temp_db, tmp_path):
     temp_db.command("sql", "CREATE DOCUMENT TYPE Person")
     temp_db.begin()
     try:
-        temp_db.import_documents(_people_csv(tmp_path), document_type="Person")
+        temp_db.import_documents(
+            _people_csv(tmp_path), document_type="Person", commit_every=2
+        )
         assert temp_db.is_transaction_active() is True
         assert _count(temp_db, "Person") == 3
     finally:
