@@ -149,7 +149,7 @@ PROBE_ONLY 3
 [[failed-import]]
 == When a row fails
 
-With the default `on_row_error="abort"`, a row error stops the import and raises `ArcadeDBError`. When the importer owns the transaction, a CSV document import commits every `commit_every` rows. A failure rolls back only the current batch. Earlier batches stay committed, so retrying the whole file can duplicate rows.
+With the default `on_row_error="abort"`, a row error stops the import and raises `ArcadeDBError`. Since https://github.com/ArcadeData/arcadedb/pull/12653[engine 26.12.1], a CSV document import that owns its transaction commits every `commit_every` rows. A failure rolls back only the current batch. Earlier batches stay committed, so retrying the whole file can duplicate rows.
 
 For example, with `commit_every=2` and unique keys `A, B, C, C`, the duplicate raises `DuplicateKeyError`. The database keeps `A` and `B`. To control the whole CSV import yourself, open a transaction first, as shown below.
 

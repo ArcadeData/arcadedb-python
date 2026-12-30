@@ -315,7 +315,9 @@ def test_csv_abort_keeps_committed_batches(unique_product, tmp_path, sql):
             )
     assert unique_product.is_transaction_active() is False
     rows = unique_product.query("sql", "SELECT sku FROM Product ORDER BY sku")
-    assert [r.get("sku") for r in rows] == ["A", "B"]
+    # Before ArcadeData/arcadedb#12653 the importer held the whole CSV in one transaction.
+    expected = ["A", "B"] if conftest.ENGINE_RELEASE >= (26, 12, 1) else []
+    assert [r.get("sku") for r in rows] == expected
 
 
 def test_csv_abort_in_the_first_batch_leaves_no_rows(unique_product, tmp_path):

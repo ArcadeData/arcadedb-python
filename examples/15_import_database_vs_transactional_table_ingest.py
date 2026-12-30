@@ -38,11 +38,8 @@ IMPORT DATABASE was faster than both Async SQL and Transactional INSERT, but tha
 not make the importer-based paths the default recommendation for the rest of the
 examples.
 
-Known limitation:
-On some ArcadeDB import code paths, `IMPORT DATABASE` with CSV documents may not apply
-`commitEvery` as expected for transaction splitting. Very large single CSV tables can
-therefore hit the transaction-buffer limit (for example, >2GB tx buffer) even when
-`commitEvery` is configured.
+Since engine 26.12.1, a CSV document import that owns its transaction commits
+every `commitEvery` rows. If a batch fails, earlier batches stay committed.
 """
 
 import argparse
