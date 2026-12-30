@@ -172,6 +172,21 @@ final class ColumnFrames {
     return 32;
   }
 
+  // Embedded documents can retain a slice of the entire parent record, including through a list or map.
+  // Only discount omitted properties for values known to be independent of that buffer.
+  private static boolean independent(final Object value) {
+    return value == null || value instanceof Number || value instanceof Boolean || value instanceof String
+        || value instanceof float[] || value instanceof double[] || value instanceof Date || value instanceof LocalDate
+        || value instanceof LocalDateTime || value instanceof Instant;
+  }
+
+  private static long estimateRow(final Result row, final Set<String> names) {
+    long bytes = 0;
+    for (final String name : names)
+      bytes += estimate(row.getProperty(name));
+    return bytes;
+  }
+
   /**
    * The facets of a FACETS query ride on the frame that ends the rows, as they ride on the JSON reply that drains the cursor (the
    * cursor is closed with that frame, so Python could not ask later): {@code "facets"} is their JSON text as a string (Python reads
@@ -221,18 +236,21 @@ final class ColumnFrames {
       if (pinned != null) {
         // Keep only the selected values. An omitted property can be much larger than the entire frame.
         final Object[] vals = new Object[pinned.length];
+        long bytes = 0;
+        boolean detached = true;
         for (int c = 0; c < pinned.length; c++) {
           vals[c] = row.getProperty(pinned[c]);
-          budget += estimate(vals[c]);
+          bytes += estimate(vals[c]);
+          detached &= independent(vals[c]);
         }
+        budget += detached ? bytes : Math.max(bytes, estimateRow(row, row.getPropertyNames()));
         rows.add(vals);
       } else {
         results.add(row);
         // rows of one type almost always list the same names in the same order: a row is compared with the one before it name by name
         // and only a row that differs is hashed into the set
         final Set<String> rowNames = row.getPropertyNames();
-        for (final String name : rowNames)
-          budget += estimate(row.getProperty(name));
+        budget += estimateRow(row, rowNames);
         if (previous != null && rowNames.size() == previous.length) {
           int i = 0;
           for (final String name : rowNames)

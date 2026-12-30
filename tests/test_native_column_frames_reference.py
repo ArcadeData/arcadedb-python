@@ -488,6 +488,32 @@ def test_only_selected_values_count_towards_the_frame_budget(tmp_path):
         assert frames.call_count > 1
 
 
+def test_selected_embedded_document_keeps_its_parent_in_the_frame_budget(tmp_path):
+    """The embedded record can hold a slice of the parent's buffer, including the omitted payload."""
+    from unittest import mock
+
+    import arcadedb
+    from arcadedb._native import lib
+
+    with arcadedb.create_database(str(tmp_path / "nested")) as db:
+        db.command("sql", "CREATE DOCUMENT TYPE Detail")
+        db.command("sql", "CREATE DOCUMENT TYPE Holder")
+        db.command("sql", "CREATE PROPERTY Holder.child EMBEDDED OF Detail")
+        with db.transaction():
+            for i in range(256):
+                db.command(
+                    "sql",
+                    "INSERT INTO Holder SET child = {'@type': 'Detail', 'n': :n}, payload = :payload",
+                    {"n": i, "payload": "x" * 8192},
+                )
+        with mock.patch.object(lib, "call_frame", wraps=lib.call_frame) as frames:
+            table = db.query("sql", "SELECT FROM Holder").to_arrow(columns=["child"])
+        assert sorted(child["n"] for child in table["child"].to_pylist()) == list(
+            range(256)
+        )
+        assert frames.call_count > 1
+
+
 def test_a_frame_stays_near_its_budget_when_every_row_has_other_properties(tmp_path):
     """Rows that each carry a property no other row has: the frame holds rows times the union of the names, not the values read."""
     from unittest import mock
