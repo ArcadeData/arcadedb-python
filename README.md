@@ -117,6 +117,8 @@ When upgrading `arcadedb-jvm` to engine 27.1.1 or later, check any code that par
 
 The [combined native image prototype](https://github.com/ArcadeData/arcadedb-python/blob/main/docs/modules/ROOT/pages/development/build.adoc) has a separate CI check. A missing export or a mismatch between the loaded library and the ABI version in the header fails the build.
 
+The [file import probe](https://github.com/ArcadeData/arcadedb-python/blob/main/scripts/file_import_probe.py) compares CSV and Parquet import methods on either wheel. Run it with `csv --check` or `parquet --check` to verify the data after reopening.
+
 ```bash
 ./scripts/build.sh   # an arcadedb-jvm wheel for your platform in dist/
 ```
