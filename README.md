@@ -115,7 +115,7 @@ When upgrading `arcadedb-jvm` to engine 27.1.1 or later, check any code that par
 
 ## Build and test from source
 
-The [native Arrow ingestion probe](scripts/native_arrow_ingest_probe.py) compares packed columns with the JSON fallback on identical data. Run it with `--check` to verify both paths after reopening the database without timing them.
+The [native Arrow ingestion probe](https://github.com/ArcadeData/arcadedb-python/blob/main/scripts/native_arrow_ingest_probe.py) compares packed columns with the JSON fallback on identical data. Run it with `--check` to verify both paths after reopening the database without timing them.
 
 The [combined native image prototype](https://github.com/ArcadeData/arcadedb-python/blob/main/docs/modules/ROOT/pages/development/build.adoc) has a separate CI check. A missing export or a mismatch between the loaded library and the ABI version in the header fails the build.
 
