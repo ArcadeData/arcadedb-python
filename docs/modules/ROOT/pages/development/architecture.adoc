@@ -20,7 +20,9 @@ Calls that run often go through bridge classes written in Java, so that one Pyth
 
 == The native build
 
-The engine is compiled ahead of time into a shared library with GraalVM native image. Python loads it with `ctypes` (`arcadedb/_native/lib.py`), so there is no JVM and no JPype in the process. The Java side of the library is in `native/src/main/java/org/humemai/nativelib/`. Its codec writes a result as JSON in which each value that JSON cannot carry (a `Decimal`, a date, a set, a record id) is a tagged object, and the Python side restores it (`arcadedb/_native/codec.py`). The modules of `arcadedb/_native/` implement the same classes as the JVM build, on that library.
+The native wheel compiles the engine, server, and Java bridge in `native/src/main/java/org/humemai/nativelib/` into one GraalVM shared library. Python calls its `arcadedbpy_*` functions through `ctypes` (`arcadedb/_native/lib.py`). No JVM runs in the process.
+
+The bridge can pass whole columns as buffers. For example, `insert_arrow()` can send a column of float vectors in one buffer for an `ARRAY_OF_FLOATS` property. If a column cannot be packed, the batch falls back to rows. The JSON codec tags values such as dates and record IDs so Python can restore their types.
 
 == Related repositories
 
@@ -41,7 +43,13 @@ The engine is compiled ahead of time into a shared library with GraalVM native i
 |Both builds, the Python API, the tests, and the build pipeline.
 |===
 
-The native build is moving to one image that compiles libarcadedb's Java sources (the release tag of the same ArcadeDB version) together with the engine and server jars and the entry points of this repository that only Python needs: the in-process server and its database, columnar reads and bulk column inserts, the vector fast path, callbacks, and diagnostics. General calls then go through libarcadedb's C API, and general calls it lacks are proposed there one at a time. The plan is in issue 656 and ArcadeData/libarcadedb issue 19, and the checks that must pass before any call switches are in issue 660. The JVM build does not change.
+== How the native wheel will use libarcadedb
+
+The xref:development/build.adoc[combined image prototype] compiles libarcadedb's Java sources from a matching release into the same image as the server. The goal is for the C API to reuse a database the server already opened. A separate native image would have its own heap and database handles.
+
+The test wheel still calls `arcadedbpy_*`. General calls can move to the shared C API once they pass the https://github.com/ArcadeData/arcadedb-python/issues/660[compatibility and performance checks]. Python callbacks, server startup, and specialized bulk and vector paths stay here. The JVM wheel continues to call Java directly.
+
+See https://github.com/ArcadeData/arcadedb-python/issues/656[the prototype plan] and https://github.com/ArcadeData/libarcadedb/issues/19[the proposed C API work].
 
 == One test suite for both
 

@@ -39,6 +39,9 @@ STAYS_UNKNOWN = {
     E + "BrokenChunkChainException": _DATABASE_OPERATION + " (a corrupt record)",
     E + "DatabaseNotAvailableException": _DATABASE_OPERATION,
     E + "DatabaseLinkException": _DATABASE_OPERATION + " (a link cannot be followed)",
+    E
+    + "ExternalBucketNotFoundException": _DATABASE_OPERATION
+    + " (the bucket for an external property is missing, not the database)",
     "com.arcadedb.database.LinkedCommit$HiddenRecordException": _DATABASE_OPERATION
     + " (a listener hides a record in the linked database)",
     E
@@ -52,7 +55,7 @@ STAYS_UNKNOWN = {
     + " (it is committed: no retry)",
     E
     + "LinkedCommitIncompleteException": _TRANSACTION
-    + " (the local commit succeeded, so retrying could duplicate linked edges)",
+    + " (already committed locally, retrying would duplicate linked edges)",
     E
     + "TransactionOutcomeUnknownException": _TRANSACTION
     + " (check what landed: no retry)",
@@ -62,9 +65,10 @@ STAYS_UNKNOWN = {
     + " (a follower found no leader: the wheel is single-node)",
     "com.arcadedb.server.http.HttpSessionException": _WIRE,
     "com.arcadedb.server.http.HttpSessionEndedException": _WIRE,
-    "com.arcadedb.remote.RemoteHttpComponent$RefusedBeforeRunningException": _CLUSTER,
     "com.arcadedb.remote.RemoteIntermediaryRefusalException": _CLUSTER
     + " (resending may apply a write twice)",
+    "com.arcadedb.remote.RemoteHttpComponent$RefusedBeforeRunningException": _CLUSTER
+    + " (a private signal that the node did not run the request)",
     "com.arcadedb.postgres.PostgresCopyStatement$CopyException": _WIRE,
     E
     + "ProcedureCallFailedException": _ILLEGAL_ARGUMENT
