@@ -3,7 +3,7 @@
 The Python sources are shared with ``arcadedb-jvm`` and import ``jpype`` at module level. The native wheel has no JVM and does
 not depend on JPype, so the build rewrites those imports to this module. Names resolve to placeholder classes: ``isinstance`` checks
 against them are simply False, and any attempt to call, subscript or build one raises :class:`NotOnNativeYet`. ``isJVMStarted()`` is
-always False. Code paths that need real JPype (``jvm_kwargs``, ``get_java_database``, Java-object APIs) are the JVM-only APIs listed in the README.
+always False. Java-object APIs such as ``get_java_database`` require the JVM package.
 """
 
 from arcadedb._native import NotOnNativeYet
