@@ -160,6 +160,8 @@ A commit message starts with a short subject that says what changes and where, f
 
 ### Performance changes
 
+The [file import probe](https://github.com/ArcadeData/arcadedb-python/blob/main/scripts/file_import_probe.py) compares CSV and Parquet import methods on either wheel. Run it with `csv --check` or `parquet --check` to verify the data after reopening.
+
 A change that claims a speed or memory difference comes with a timed A/B result: interleaved runs of the new build against `main`, a control run of `main` against itself to show the noise, and the median ratio with its interval. The page [Bulk loads and commit size](docs/modules/ROOT/pages/how-to/bulk-loads.adoc) states one such measurement, which compares one release with another.
 
 The [native Arrow ingestion probe](https://github.com/ArcadeData/arcadedb-python/blob/main/scripts/native_arrow_ingest_probe.py) compares packed columns with the JSON fallback on identical data. Run it with `--check` to verify both paths after reopening the database without timing them.
