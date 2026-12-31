@@ -461,6 +461,91 @@ def test_to_list_still_reads_the_json_rows(ref_db):
     assert len(rows) == 300 and rows[299]["big"] == (1 << 40) + 299
 
 
+def test_only_selected_values_count_towards_the_frame_budget(tmp_path):
+    """A large unselected property must not split an ID-only read into tiny frames (#711)."""
+    from unittest import mock
+
+    import arcadedb
+    from arcadedb._native import lib
+
+    payload = "x" * 8192
+    with arcadedb.create_database(str(tmp_path / "projected")) as db:
+        db.command("sql", "CREATE DOCUMENT TYPE WideRow")
+        db.insert_many("WideRow", [{"i": i, "payload": payload} for i in range(512)])
+        sql = "SELECT FROM WideRow ORDER BY i"
+        with mock.patch.object(lib, "call_frame", wraps=lib.call_frame) as frames:
+            ids = db.query("sql", sql).to_arrow(columns=["i"], batch_size=1024)
+        assert ids.to_pydict() == {"i": list(range(512))}
+        assert frames.call_count == 1
+
+        with mock.patch.object(lib, "call_frame", wraps=lib.call_frame) as frames:
+            wide = db.query("sql", sql).to_arrow(
+                columns=["payload", "i"], batch_size=1024
+            )
+        assert wide.column_names == ["payload", "i"]
+        assert wide["i"].equals(ids["i"])
+        assert wide["payload"].to_pylist() == [payload] * 512
+        assert frames.call_count > 1
+
+
+def test_selected_embedded_document_keeps_its_parent_in_the_frame_budget(tmp_path):
+    """The embedded record can hold a slice of the parent's buffer, including the omitted payload."""
+    from unittest import mock
+
+    import arcadedb
+    from arcadedb._native import lib
+
+    with arcadedb.create_database(str(tmp_path / "nested")) as db:
+        db.command("sql", "CREATE DOCUMENT TYPE Detail")
+        db.command("sql", "CREATE DOCUMENT TYPE Holder")
+        db.command("sql", "CREATE PROPERTY Holder.child EMBEDDED OF Detail")
+        with db.transaction():
+            for i in range(256):
+                db.command(
+                    "sql",
+                    "INSERT INTO Holder SET child = {'@type': 'Detail', 'n': :n}, payload = :payload",
+                    {"n": i, "payload": "x" * 8192},
+                )
+        with mock.patch.object(lib, "call_frame", wraps=lib.call_frame) as frames:
+            table = db.query("sql", "SELECT FROM Holder").to_arrow(columns=["child"])
+        assert sorted(child["n"] for child in table["child"].to_pylist()) == list(
+            range(256)
+        )
+        assert frames.call_count > 1
+
+
+def test_sparse_vectors_and_decimals_keep_the_full_row_budget(tmp_path):
+    """Vector nulls occupy a full slot. Decimal text can take much more than eight bytes."""
+    from unittest import mock
+
+    import arcadedb
+    from arcadedb._native import lib
+
+    with arcadedb.create_database(str(tmp_path / "wide")) as db:
+        db.command("sql", "CREATE DOCUMENT TYPE WideRow")
+        db.command("sql", "CREATE PROPERTY WideRow.vec ARRAY_OF_FLOATS")
+        db.command("sql", "CREATE PROPERTY WideRow.price DECIMAL")
+        with db.transaction():
+            for i in range(256):
+                vector = np.ones(2048, dtype=np.float32) if i % 64 == 32 else None
+                db.command(
+                    "sql",
+                    "INSERT INTO WideRow SET i = ?, vec = ?, price = ?, payload = ?",
+                    i,
+                    vector,
+                    Decimal("1.234567890123456789"),
+                    "x" * 8192,
+                )
+        for name in ("vec", "price"):
+            with mock.patch.object(lib, "call_frame", wraps=lib.call_frame) as frames:
+                table = db.query("sql", "SELECT FROM WideRow ORDER BY i").to_arrow(
+                    columns=[name]
+                )
+            assert table.num_rows == 256
+            assert table[name].null_count == (252 if name == "vec" else 0)
+            assert frames.call_count > 1
+
+
 def test_a_frame_stays_near_its_budget_when_every_row_has_other_properties(tmp_path):
     """Rows that each carry a property no other row has: the frame holds rows times the union of the names, not the values read."""
     from unittest import mock

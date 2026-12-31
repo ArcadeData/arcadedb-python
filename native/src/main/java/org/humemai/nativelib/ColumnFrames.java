@@ -152,30 +152,39 @@ final class ColumnFrames {
     return total <= (1 << 27) ? total : -1;
   }
 
-  /** About how many bytes the values of a row take in a frame (a stop rule, not an exact size). */
-  private static long estimate(final Result row) {
-    long n = 0;
-    for (final String name : row.getPropertyNames()) {
-      final Object v = row.getProperty(name);
-      if (v == null)
-        n += 1;
-      else if (v instanceof String s)
-        n += s.length() + 4;
-      else if (v instanceof float[] a)
-        n += 4L * a.length;
-      else if (v instanceof double[] a)
-        n += 8L * a.length;
-      else if (v instanceof Number || v instanceof Boolean || v instanceof Date || v instanceof LocalDate || v instanceof LocalDateTime
-          || v instanceof Instant)
-        n += 8;
-      else if (v instanceof Collection<?> c)
-        n += 16 + 16L * c.size();
-      else if (v instanceof Map<?, ?> m)
-        n += 16 + 32L * m.size();
-      else
-        n += 32;
-    }
-    return n;
+  /** Approximate bytes for one value in a frame (a stop rule, not an exact size). */
+  private static long estimate(final Object v) {
+    if (v == null)
+      return 1;
+    if (v instanceof String s)
+      return s.length() + 4L;
+    if (v instanceof float[] a)
+      return 4L * a.length;
+    if (v instanceof double[] a)
+      return 8L * a.length;
+    if (v instanceof Number || v instanceof Boolean || v instanceof Date || v instanceof LocalDate || v instanceof LocalDateTime
+        || v instanceof Instant)
+      return 8;
+    if (v instanceof Collection<?> c)
+      return 16 + 16L * c.size();
+    if (v instanceof Map<?, ?> m)
+      return 16 + 32L * m.size();
+    return 32;
+  }
+
+  // Keep the original row estimate for nested values (an embedded record can retain the parent buffer),
+  // decimals (variable-length text), and vectors including nulls (one full slot per row).
+  private static boolean canBudgetAlone(final Object value) {
+    return value instanceof Long || value instanceof Integer || value instanceof Short || value instanceof Byte
+        || value instanceof Double || value instanceof Float || value instanceof Boolean || value instanceof String
+        || value instanceof Date || value instanceof LocalDate || value instanceof LocalDateTime || value instanceof Instant;
+  }
+
+  private static long estimateRow(final Result row, final Set<String> names) {
+    long bytes = 0;
+    for (final String name : names)
+      bytes += estimate(row.getProperty(name));
+    return bytes;
   }
 
   /**
@@ -208,24 +217,40 @@ final class ColumnFrames {
    */
   static Frame next(final ResultSet rs, final int max, final String[] pinned, final boolean micros) {
     final int cap = Math.max(max, 1);
-    final List<Result> results = new ArrayList<>(Math.min(cap, 1 << 14));
+    final int initial = Math.min(cap, 1 << 14);
+    final List<Result> results = new ArrayList<>(pinned == null ? initial : 0);
+    final ArrayList<Object[]> rows = new ArrayList<>(pinned == null ? 0 : initial);
     final Set<String> names = new LinkedHashSet<>();
     String[] previous = null;
     long budget = 0;
     boolean done = false;
-    while (results.size() < cap
-        && Math.max(budget, (long) results.size() * (pinned != null ? pinned.length : names.size()) * 9L) < FRAME_BYTES) {
+    int count = 0;
+    while (count < cap && budget < FRAME_BYTES
+        && (long) count * (pinned != null ? Math.max(1, pinned.length) : names.size()) * 9L < FRAME_BYTES) {
       if (!rs.hasNext()) {
         done = true;
         break;
       }
       final Result row = rs.next();
-      results.add(row);
-      budget += estimate(row);
-      if (pinned == null) {
+      count++;
+      if (pinned != null) {
+        // Keep only the selected values. An omitted property can be much larger than the entire frame.
+        final Object[] vals = new Object[pinned.length];
+        long bytes = 0;
+        boolean scalar = true;
+        for (int c = 0; c < pinned.length; c++) {
+          vals[c] = row.getProperty(pinned[c]);
+          bytes += estimate(vals[c]);
+          scalar &= canBudgetAlone(vals[c]);
+        }
+        budget += scalar ? bytes : Math.max(bytes, estimateRow(row, row.getPropertyNames()));
+        rows.add(vals);
+      } else {
+        results.add(row);
         // rows of one type almost always list the same names in the same order: a row is compared with the one before it name by name
         // and only a row that differs is hashed into the set
         final Set<String> rowNames = row.getPropertyNames();
+        budget += estimateRow(row, rowNames);
         if (previous != null && rowNames.size() == previous.length) {
           int i = 0;
           for (final String name : rowNames)
@@ -245,8 +270,7 @@ final class ColumnFrames {
 
     final String[] columns = pinned != null ? pinned : names.toArray(new String[0]);
     final int n = columns.length;
-    final int count = results.size();
-    final List<Object[]> rows = new ArrayList<>(count);
+    rows.ensureCapacity(count);
     for (final Result row : results) {
       final Object[] vals = new Object[n];
       for (int c = 0; c < n; c++)

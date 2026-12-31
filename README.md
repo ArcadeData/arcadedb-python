@@ -41,7 +41,7 @@ Run this in a fresh directory. It prints `Name: Alice`. Use `arcadedb.open_datab
 ## What is included
 
 - Import from CSV, XML and ArcadeDB JSONL. Export to JSONL. A relative filename passed to `db.export_database()` goes under `exports/` in Python's current working directory.
-- Columnar results with `to_columns()`, `to_arrow()` and `to_dataframe()`. Arrow preserves the text of single record IDs, including database links.
+- Columnar results with `to_columns()`, `to_arrow()` and `to_dataframe()`. Arrow preserves the text of single record IDs, including database links. `to_columns()`, `to_arrow()`, and `to_polars()` can read selected columns.
 - Faceted queries: the `FACETS` clause of a `SELECT` with a `COLUMNAR` index, and the counts as a dict in `ResultSet.facets` (needs engine 26.12.1 or later).
 - An optional [HTTP server](https://docs.arcadedb.com/arcadedb-python/how-to/server.html) with Studio in the JVM package.
 
