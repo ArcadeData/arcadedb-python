@@ -1,97 +1,48 @@
 = Which package?
-:description: Embedded bindings or a driver, and which embedded package to install. The packages arcadedb (native) and arcadedb-jvm (JVM) run the engine in your process and import as arcadedb. The drivers are clients of a server.
-
-Two packages give you the ArcadeDB engine inside your Python process. Both use the import name `{import-name}`, and they have the same public API. Install one of them, not both. If you are not sure that you want the engine in your process at all, read the next section first.
+:description: Choose an embedded ArcadeDB runtime or a Python driver for a shared server.
 
 [[embedded-or-driver]]
 == Embedded bindings or a driver?
 
-Python reaches ArcadeDB in two different ways, and the names look alike. The embedded bindings (this repository) run the engine inside your Python process. The official drivers (developed in https://github.com/ArcadeData/arcadedb-drivers[ArcadeData/arcadedb-drivers]) are clients that talk to a running ArcadeDB server. A driver contains no engine.
+Use the embedded bindings when one process owns the database directory. They run SQL and openCypher in process. You can also xref:how-to/server.adoc[start an HTTP server] for the life of that process.
+
+[[drivers]]
+=== Connect to a running server
+
+Use a driver when several applications share a database or you already run an ArcadeDB server. The https://github.com/ArcadeData/arcadedb-drivers[official Python drivers] connect over the network.
 
 [cols="1,2,2"]
 |===
-| | Embedded bindings (this repository) | Drivers (ArcadeData/arcadedb-drivers)
+| Protocol | Package | Import
 
-| What it is
-| The ArcadeDB engine, running inside your Python process.
-| Python clients of an ArcadeDB server: `{driver-pkg-name}` over HTTP (sync and async) and `{grpc-driver-pkg-name}` over gRPC. They contain no engine.
+| {arcadedb-docs-url}/how-to/connectivity/drivers/python-http[HTTP] (sync and async)
+| `{driver-pkg-name}`
+| `import arcadedb_driver`
 
-| Needs a server?
-| No. An in-process HTTP server and Studio are optional (`create_server()`).
-| Yes: the official Docker image `arcadedata/arcadedb`, or any ArcadeDB server. The gRPC driver also needs the gRPC plugin of the server, enabled with `-Darcadedb.server.plugins=Grpc:com.arcadedb.server.grpc.GrpcServerPlugin`.
-
-| Package and import name
-| `{native-pkg-name}` (native, the default) or `{jvm-pkg-name}` (JVM). Both: `import {import-name}`.
-| `{driver-pkg-name}`: `import arcadedb_driver`. `{grpc-driver-pkg-name}`: `import arcadedb_driver_grpc`.
-
-| Use it when
-| You need no server: one process, tests, notebooks, scripts, or an agent that owns its data.
-| Several clients share the data, a server already exists, you want a service boundary, or some clients are not written in Python.
+| {arcadedb-docs-url}/how-to/connectivity/drivers/python-grpc[gRPC]
+| `{grpc-driver-pkg-name}`
+| `import arcadedb_driver_grpc`
 |===
 
-A rule of thumb:
+The gRPC driver requires the server's gRPC plugin. See the {arcadedb-docs-url}/api-integration[protocol guide] for other clients.
 
-* No server and one process (tests, notebooks, scripts, an agent that owns its data): use the embedded bindings.
-* Several clients, an existing server, a service boundary, HA or replication, or clients in other languages: use a driver.
-* You can use both. For example, run a job with the embedded bindings, and let other programs reach a shared server through the HTTP driver.
-
-The name `{import-name}` on PyPI is the embedded package, and the driver is `{driver-pkg-name}`. So `uv add {native-pkg-name}` gives you the engine, and `uv add {driver-pkg-name}` gives you a client that needs a server.
-
-// REMOVE WHEN: the old arcadedb-embedded* shims are retired and two releases have shipped with the two-package layout allow-old-name
-The package formerly `arcadedb-embedded` is now a shim that installs `{native-pkg-name}` (see <<old-names>>).
-
-The driver pages of the main manual: {arcadedb-docs-url}/how-to/connectivity/drivers/python-http[Python HTTP driver], {arcadedb-docs-url}/how-to/connectivity/drivers/python-grpc[Python gRPC driver], {arcadedb-docs-url}/how-to/connectivity/drivers/native-drivers[Native drivers] and the {arcadedb-docs-url}/tutorials/python-quickstart[Python quickstart]. The manual page for the embedded bindings is {arcadedb-docs-url}/how-to/connectivity/python-embedded[Python embedded].
-
-The server also speaks the Bolt, PostgreSQL, MongoDB and Redis protocols, for compatibility with existing tools. You reach them with the standard clients (`neo4j`, `psycopg`, `pymongo`, `redis-py`). ArcadeDB has no client of its own for these four. See {arcadedb-docs-url}/api-integration[API and integration], {arcadedb-docs-url}/how-to/connectivity/bolt[Neo4j Bolt], {arcadedb-docs-url}/how-to/connectivity/postgres[PostgreSQL protocol], {arcadedb-docs-url}/reference/mongodb-ql/mongo[MongoDB] and {arcadedb-docs-url}/reference/redis-ql/redis[Redis].
+The PyPI package `{community-driver-pkg-name}` is a {community-repo-url}[community HTTP driver]. Its name matches this repository's name.
 
 == Native build or JVM build
 
-If you chose the embedded bindings, pick the build.
-
-[cols="1,2,3"]
-|===
-| Package | Engine | Pick it for
-
-| `{native-pkg-name}` (the default)
-| The native build. The engine is compiled by GraalVM Community Edition into a shared library, which Python loads with `ctypes`. No JVM, no JPype, no bundled Java runtime.
-| Embedded use in scripts, notebooks, tests, CLIs, serverless functions and agents. It starts fast and holds little memory, because there is no JVM.
-
-| `{jvm-pkg-name}`
-| The JVM build. The Java engine runs in your process through https://jpype.readthedocs.io/[JPype], on a bundled Java 25 runtime.
-| Heavy, long-running loads, where the JIT compiler makes the engine faster over time, and vector search where index build and query speed matter more than memory (see <<vector-search>>). Also the Java-object APIs (`get_java_database` and similar), JVM options, `jvm_kwargs` and `start_jvm`.
-|===
-
-[source,shell,subs="attributes+"]
-----
-uv add {native-pkg-name}     # native, the default
-uv add {jvm-pkg-name}        # JVM, for heavy long-running loads
-----
-
-If you are not sure, install `{native-pkg-name}`. You can switch later: your code does not change (see <<switching>>).
-
-// REMOVE WHEN: the old arcadedb-embedded* shims are retired and two releases have shipped with the two-package layout allow-old-name
-NOTE: *First release.* The first release of this layout is 26.11.1, and both packages have a final release on PyPI. A plain `uv add {native-pkg-name}` installs the final, and a later pre-release (`A.B.C.devN`) needs `uv add --prerelease allow {native-pkg-name}`. The same holds for `{jvm-pkg-name}`. The readiness bar for the native build is listed in xref:development/release.adoc[Release].
+Use `{native-pkg-name}` by default for scripts, notebooks, and applications that need fast startup. Choose `{jvm-pkg-name}` for long-running workloads, JVM tuning, or Java APIs. Both use `import {import-name}`. See xref:installation.adoc[Installation] for commands and supported platforms.
 
 [[which-one-do-i-have]]
 == Check which one you have
 
-[source,shell,subs="attributes+"]
-----
-python -c "import {import-name}; print({import-name}.__backend__)"
-----
+This command prints `native` or `jvm`.
 
-It prints `native` or `jvm`. You can also ask uv:
-
-[source,shell,subs="attributes+"]
+[source,shell,subs="+attributes"]
 ----
-uv tree --depth 1
+uv run python -c "import {import-name}; print({import-name}.__backend__)"
 ----
-
-`uv tree --depth 1` lists the direct dependencies of your project. In a correct environment exactly one of `{native-pkg-name}` and `{jvm-pkg-name}` is among them.
 
 == What changes between them
-
-The API is the same. The runtime is not. These are the differences you can plan for.
 
 [cols="2,3,3"]
 |===
@@ -109,29 +60,13 @@ The API is the same. The runtime is not. These are the differences you can plan 
 | The serial collector of GraalVM Community Edition. A collection stops all threads, and the pause grows with the live data. The heap limit is 50% of the memory by default (xref:installation.adoc#native-heap[Heap size]).
 | The JVM's own collectors, G1 by default on a server-class machine. You choose them and the heap with `jvm_kwargs` (xref:installation.adoc#jvm-options[JVM options]).
 
-| Throughput on long loads
-| No JIT warm-up. Speed over a long run depends on the workload.
-| The JIT compiler makes long-running loads faster over time.
+| Long-running workloads
+| No JIT warm-up.
+| The JIT compiler can optimize frequently executed code.
 
-| Speed on your data
-| Measure on your own workload.
-| Measure on your own workload.
-
-| [[vector-search]]Vector search (`LSM_VECTOR`)
-| Slower to build and to query, smaller in memory. Against the JVM build, index builds took 2.48 to 3.16 times as long, `find_nearest` 1.48 to 2.03 times and the SQL function `vectorNeighbors` 1.09 to 1.17 times as long (median query), at the same recall, and peak memory was 0.57 to 0.70 of the JVM build's (medians, 100,000 vectors of 128, 768 and 1536 dimensions, `26.12.1.post1`, two cores of one Linux host, https://github.com/ArcadeData/arcadedb-python/issues/359[#359]), with the Highway kernels that are the default on Linux. Up to that release the native build built the search graph twice in `create_vector_index`, so its build time there is about double what one build takes; see xref:how-to/vectors.adoc#native-provider[Distance kernels in the native package].
-| Faster to build and to query, larger in memory.
-
-| Wheel size
-| Smaller. It carries no Java runtime. The library inside is built with GraalVM Community Edition at `-O3`: about 1.6 times the size of an `-O2` build, for a measured warm speedup over it (geometric mean of the warm timings 0.736 of the `-O2` time).
-| Larger. It carries a Java 25 runtime for its platform.
-
-| Python versions
-| 3.11 to 3.15.
-| 3.11 to 3.15. On 3.15 it needs JPype 1.8.1 or later, which the package requires by itself.
-
-| Platforms
-| Linux x86_64 and aarch64 (glibc 2.28 or later), macOS arm64, Windows x64. The Windows wheel is the newest: it is built in CI, and its test run is the least proven of the four. Not built: Intel Mac, Alpine (musl), Windows on ARM. See xref:installation.adoc#requirements[Requirements].
-| Linux x86_64 and aarch64 (glibc 2.28 or later), macOS arm64, Windows x64. Not built: Intel Mac, Alpine (musl), Windows on ARM.
+| [[vector-search]]Vector search
+| Lower peak memory in the https://github.com/ArcadeData/arcadedb-python/issues/359[100,000-vector comparison] on 26.12.1.post1. That version built the graph twice.
+| Faster index builds and searches at the same recall in that comparison. See xref:how-to/vectors.adoc#native-provider[Distance kernels].
 
 | Java-object APIs (`get_java_database`, `get_java_document`, `get_java_*`)
 | Not available. They raise `NotOnNativeYet`.
@@ -141,33 +76,19 @@ The API is the same. The runtime is not. These are the differences you can plan 
 | `start_jvm` and the `-X` and `-D` flags do not exist, because there is no JVM. `jvm_kwargs` is accepted and ignored, with a logged warning.
 | Available. See xref:installation.adoc#jvm-options[JVM options].
 
-| The text of `Result.to_json()`
-| In an SQL projection a `DATE` is a number of days and a `DATETIME` a number of epoch milliseconds, and a `DATETIME_MICROS` loses its microseconds in either SQL row. A scalar `FLOAT` is the exact `float64` that it widens to. A `float32` array and an infinity are written as on `{jvm-pkg-name}`.
-| Since engine 27.1.1, SQL projections use the same units as `arcadedb`. In a record row a `DATETIME_MICROS` is text with microseconds. A scalar `FLOAT` is the shortest `float32` text, and so is each element of a `float32` array.
-
-| A few API calls
-| None, except the Java-object calls above, which raise `NotOnNativeYet` (a `NotImplementedError`).
-| Work.
 |===
 
-Both packages run the same ArcadeDB engine, with the same SQL and openCypher and the same database format. For rows that a program must read alike on both packages, use `to_json_list()`, which returns the same values on both: the cases are on xref:how-to/databases-and-queries.adoc#results[Results].
+For consistent JSON across builds, use `to_json_list()`. See xref:how-to/databases-and-queries.adoc#results[Results] for the date and number formats returned by `Result.to_json()`.
 
 [[engine-of-post4]]
-=== The engine of 26.11.1.post4
+=== Reading older benchmarks
 
-The engine of 26.11.1.post4 is the engine of 26.11.1 on both packages. Only the bindings changed. The check compared the Linux x86_64 wheels of 26.11.1.post4, as published on PyPI, with the published 26.11.1 wheels (read on 2026-11-16).
-
-* `{jvm-pkg-name}`: all 70 engine jars of the wheel are the same files as in the 26.11.1 wheel, and `arcadedb-engine-26.11.1.jar` carries the same build number in both (`a3a5d124572608412aa187f9c4b290e071699473`). Only the jar of the bindings, `arcadedb-python-bridge.jar`, differs.
-* `{native-pkg-name}`: the engine inside the library has the same build number and the same engine version, 26.11.1. The library file is built again for every wheel, so the file differs, and so does the source commit of the bindings (`e83947e646614bd43f149a8ea0054c8f682dcf11` for post4, the commit of the tag).
-
-Two builds of the same source can differ in speed on one operation, so a figure that moves between two wheels of the same source is not by itself a change of the code (ArcadeData/arcadedb-python#404).
-
-The single-record `UPDATE` through `command()` is slower in a paper cell on the published 26.11.1.post3 native wheel than on 26.11.1 (ArcadeData/arcadedb-python#400). The cause is the build of that wheel, not the bindings source: the wheel that CI built from the same commit runs the statement as fast as 26.11.1 (the table and the proposed process change are in #404). #400 was closed in favour of #404: the slowdown came from the build draw and not from the source. Each final native release now runs a speed smoke of this statement before it is published (xref:development/release-native-smoke.adoc[Speed smoke of the native wheel]), and the https://github.com/ArcadeData/arcadedb-python/releases/tag/26.12.1[26.12.1 release notes] record that its wheel passed against 26.11.1 and 26.11.1.post4.
+Both packages used the same engine in 26.11.1 and 26.11.1.post4. The bindings changed. For the effect of build variation, see https://github.com/ArcadeData/arcadedb-python/issues/404[the native wheel comparison] and xref:development/release-native-smoke.adoc[the release speed check].
 
 [[switching]]
-== Switch from one to the other
+== Switch packages
 
-The two wheels refuse to work together. If both are installed, `import arcadedb` raises an `ImportError` that names both packages. The reason is that both wheels write into the same `arcadedb` directory, and the installer would overwrite files of one with files of the other without a message. So remove both and install the one you want:
+The packages share the same import directory. If you installed both and see an `ImportError`, remove both before reinstalling one. For example, to keep the JVM build, run the following commands.
 
 [source,shell,subs="attributes+"]
 ----
@@ -175,45 +96,4 @@ uv remove {native-pkg-name} {jvm-pkg-name}
 uv add {jvm-pkg-name}
 ----
 
-There is no extra to select a build: `{native-pkg-name}[jvm]` does not exist. Your code stays as it is, because both import as `{import-name}`. Only code that uses a JVM-only API (see the table above) needs a change when you move to the native build.
-
-== Server use
-
-Neither package is a server deployment. They embed the engine in one Python process. For HTTP access, Studio, many processes, other programming languages or high availability, run the official Docker image `arcadedata/arcadedb` and connect with a driver (see <<drivers>>). <<embedded-or-driver>> compares the two ways.
-
-// REMOVE WHEN: the old arcadedb-embedded* shims are retired and two releases have shipped with the two-package layout allow-old-name
-[[old-names]]
-== Old names
-
-The packages had other names until 26.10.x. Search results and old tutorials may still use them.
-
-[cols="2,3,3"]
-|===
-| New package | Old name | Note
-
-| `{jvm-pkg-name}`
-| Formerly `arcadedb-embedded`, imported as `arcadedb_embedded`
-| The same JVM build, with the import name `{import-name}`. The last release of the project formerly `arcadedb-embedded` (26.11.1) is a deprecation shim. It installs `{native-pkg-name}`, the native build, and warns once at import. If you need the JVM build, install `{jvm-pkg-name}` yourself.
-
-| `{native-pkg-name}`
-| Formerly `arcadedb-embedded-native`, imported as `arcadedb_native`
-| The same build, now with the import name `{import-name}`. The old preview versions were 26.10.x pre-releases. The old project is archived on PyPI: no new releases and no shim.
-|===
-
-[[migrate]]
-=== Migrate from the old names
-
-. Remove the old package: `uv remove arcadedb-embedded`, or `uv remove arcadedb-embedded-native` if that is the one you have.
-. Install the new one: `uv add {jvm-pkg-name}` if you used `arcadedb-embedded`, or `uv add {native-pkg-name}` if you used `arcadedb-embedded-native`.
-. Change the import: `import arcadedb_embedded` and `import arcadedb_native` both become `import {import-name}`. The builds are the same as in the table above, so the rest of your code stays.
-
-Releases of the new layout start with 26.11.1. The 26.10.x wheels were built in a separate repository of the humemai organisation.
-
-[[drivers]]
-== Packages that talk to a server
-
-None of these contains the engine. They connect to a running ArcadeDB server.
-
-* `{driver-pkg-name}`: the official HTTP client. See {arcadedb-docs-url}/how-to/connectivity/drivers/python-http[Python -- HTTP driver].
-* `{grpc-driver-pkg-name}`: the official gRPC client. See {arcadedb-docs-url}/how-to/connectivity/drivers/python-grpc[Python -- gRPC driver].
-* `{community-driver-pkg-name}`: a community HTTP driver by Steve Reiner and others ({community-repo-url}[stevereiner/arcadedb-python]). It is not related to this repository, whose name is also `arcadedb-python`. Check which one a tutorial installs before you copy its code.
+If only one package is installed, remove that package and install the other. The import stays the same. Replace any calls to JVM-only APIs before switching to native.

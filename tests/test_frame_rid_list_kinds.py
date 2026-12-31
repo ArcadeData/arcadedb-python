@@ -322,3 +322,21 @@ def test_readers_match_the_tag_fixture(tables, group):
     assert now.keys() == stored[group].keys()
     for key in now:
         assert now[key] == stored[group][key], (group, key)
+
+
+def test_high_bucket_id_keeps_the_engine_spelling_across_frames(tables):
+    # The same bucket is local on older engines and encodes link 1, bucket 2
+    # on engines with database links. Read past the native JSON head batch.
+    sql = "SELECT #8388610:3 AS r FROM g1"
+    expected = str(tables.query("sql", sql).first().get("r"))
+    assert expected in {"#8388610:3", "#1:2:3"}
+    arrow = tables.query("sql", sql).to_arrow(batch_size=100)
+    assert arrow.column("r").to_pylist() == [expected] * ROWS
+    values = tables.query("sql", sql).to_columns(batch_size=100)["r"]
+    assert [str(value) for value in values] == [expected] * ROWS
+    local = tables.query("sql", "SELECT #2:3 AS r").first().get("r")
+    for rid in (values[0], values[-1]):
+        assert rid.getBucketId() == 8388610
+        assert rid.getPosition() == 3
+        assert rid.isValid()
+        assert rid.compareTo(local) > 0

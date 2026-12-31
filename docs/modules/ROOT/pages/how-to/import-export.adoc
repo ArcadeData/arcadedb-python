@@ -5,7 +5,7 @@
 
 This page covers the calls of the Python bindings that move data between files and a database: `import_documents`, the SQL `IMPORT DATABASE`, `export_database`, the SQL `EXPORT DATABASE` and `export_to_csv`. The importer and the exporter are the engine's own, so the file formats, the importer settings and the SQL syntax belong to the main manual: {arcadedb-docs-url}/how-to/migration/importer[Importer], {arcadedb-docs-url}/reference/sql/sql-database-admin#sql-import-database[`IMPORT DATABASE`] and {arcadedb-docs-url}/reference/sql/sql-database-admin#sql-export-database[`EXPORT DATABASE`].
 
-The short version: `db.import_documents(path, document_type=...)` loads a file of documents, and when one row fails it leaves none of the rows of that file. `db.export_database(path)` writes a JSONL archive that `IMPORT DATABASE` reads back. `db.export_to_csv(query, path)` writes the rows of a query to a CSV file.
+Use `db.import_documents(path, document_type=...)` for a file of documents. Check <<failed-import>> before retrying a failed CSV import. `db.export_database(path)` writes a JSONL archive that `IMPORT DATABASE` reads back. `db.export_to_csv(query, path)` writes the rows of a query to a CSV file.
 
 == Which call for which data
 
@@ -149,9 +149,11 @@ PROBE_ONLY 3
 [[failed-import]]
 == When a row fails
 
-The importer loads the rows of one file of documents in one transaction that it owns, and commits it after the last row. By default (`on_row_error="abort"`) the first row that fails stops the import with an `ArcadeDBError` whose message holds "Document import failed" (a `DuplicateKeyError` when the row breaks a unique index, as below), and the transaction is rolled back. No row of that file is left, however many rows were read before the bad one.
+With the default `on_row_error="abort"`, a row error stops the import and raises `ArcadeDBError`. Since https://github.com/ArcadeData/arcadedb/pull/12653[engine 26.12.1], a CSV document import that owns its transaction commits every `commit_every` rows. A failure rolls back only the current batch. Earlier batches stay committed, so retrying the whole file can duplicate rows.
 
-A duplicate key shows the rule. The next blocks load a file whose second row repeats the unique key of the first:
+For example, with `commit_every=2` and unique keys `A, B, C, C`, the duplicate raises `DuplicateKeyError`. The database keeps `A` and `B`. To control the whole CSV import yourself, open a transaction first, as shown below.
+
+In this example the duplicate occurs in the first batch, so no rows survive.
 
 [source,python]
 ----
@@ -202,7 +204,7 @@ The default mode does not touch a transaction that you opened. The rows join it,
 [source,python]
 ----
 db.begin()
-db.import_documents(people, document_type="Person")
+db.import_documents(people, document_type="Person", commit_every=2)
 print(db.is_transaction_active(), count("Person"))
 db.rollback()
 print(count("Person"))
@@ -245,7 +247,7 @@ OK import database
 OK 3
 ----
 
-A missing file and a failed row raise `ArcadeDBError`, and a failed file of documents leaves no row, as above. One failure comes back as a row instead: a setting value that the importer cannot read, such as a text for `commitEvery`, gives `result` `"FAIL"` and the message in `reason`. From the engine after 26.12.1 a `parallel` below `1` is the same kind of failure and comes back as a `"FAIL"` row, while an unknown `documentsFileType` and a `typeIdProperty` with no column raise `ArcadeDBError`, as `import_documents` does (see the refused settings above). The Python call raises for the same mistake, so check `result` when you use the statement.
+A missing file or a row error in abort mode raises `ArcadeDBError`. The same <<failed-import,CSV commit rules>> apply, with `commitEvery` as the SQL setting. One failure comes back as a row instead: a setting value that the importer cannot read, such as a text for `commitEvery`, gives `result` `"FAIL"` and the message in `reason`. From the engine after 26.12.1 a `parallel` below `1` is the same kind of failure and comes back as a `"FAIL"` row, while an unknown `documentsFileType` and a `typeIdProperty` with no column raise `ArcadeDBError`, as `import_documents` does (see the refused settings above). The Python call raises for the same mistake, so check `result` when you use the statement.
 
 [source,python]
 ----

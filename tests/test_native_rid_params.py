@@ -40,3 +40,38 @@ def test_a_wrapped_rid_encodes_like_the_rid(binary):
         [{"rid": RID("#3:7"), "row": {"a": [1, 2]}}]
     )
     assert text([RID(RID("#3:7")), 1]) == text([RID("#3:7"), 1])
+
+
+def test_linked_rid_in_a_row_keeps_the_engine_bucket_and_position():
+    from arcadedb._native.codec import loads
+
+    rid = loads(r'{"\u0001":["R","#1:2:3"]}')
+    assert str(rid) == "#1:2:3"
+    assert rid.isValid()
+    assert rid.getBucketId() == 8388610
+    assert rid.getPosition() == 3
+    assert RID("#8388607:9") < rid < RID("#1:2:4") < RID("#2:0:0")
+    assert rid.compareTo(RID("#1:1:99")) > 0
+    assert RID("#255:8388607:9223372036854775807").getBucketId() == 2147483647
+    virtual = RID("#1:2:-1")
+    assert virtual.getBucketId() == rid.getBucketId()
+    assert virtual.getPosition() == -1
+    assert not virtual.isValid()
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        "#256:1:1",
+        "#-1:1:1",
+        "#1:8388608:1",
+        "#1:-1:1",
+        "#1:1:9223372036854775808",
+        "#1:1:1:1",
+        "#1::1",
+    ],
+)
+def test_invalid_linked_rid_does_not_wrap_to_a_local_record(text):
+    rid = RID(text)
+    assert not rid.isValid()
+    assert (rid.getBucketId(), rid.getPosition()) == (-1, -1)

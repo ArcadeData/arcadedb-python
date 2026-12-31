@@ -1,34 +1,14 @@
 = ArcadeDB Python
-:description: Run the ArcadeDB engine inside your Python process: install, first steps and how-to guides for the arcadedb (native) and arcadedb-jvm (JVM) packages.
+:description: Install the embedded Python bindings, create your first database, and query it with SQL.
 
-// Sources: bindings docs index.md, api-access-methods.md and getting-started/installation.md,
-// and the PyPI descriptions of arcadedb and arcadedb-jvm.
+ArcadeDB stores documents, graphs, vectors, key/value data, and time series in one database. The Python bindings run the engine in your process.
 
-These packages run the ArcadeDB engine inside your Python process, with no network hop and no server to start. Two packages exist, and both use the import name `{import-name}`:
+[[jvm-vs-native]]
+== Get started
 
-[cols="2,3,3,2"]
-|===
-| Package | Engine | Pick it for | Install
+Run `uv add {native-pkg-name}` for the default native package. For Java APIs or JVM tuning, choose `{jvm-pkg-name}` instead. See xref:installation.adoc[Installation] for platform requirements and extras.
 
-| `{native-pkg-name}` (the default)
-| Native: the engine compiled by GraalVM Community Edition, loaded with `ctypes`. No JVM, no JPype.
-| Scripts, notebooks, tests, CLIs, serverless functions and agents.
-| `uv add {native-pkg-name}`
-
-| `{jvm-pkg-name}`
-| JVM: the Java engine in your process through https://jpype.readthedocs.io/[JPype], with a bundled Java 25 runtime.
-| Heavy, long-running loads, and the Java-object APIs.
-| `uv add {jvm-pkg-name}`
-|===
-
-Not sure which one? Take `{native-pkg-name}`, and read xref:which-package.adoc[Which package?] to decide for sure. Install one of them, not both.
-
-These are the embedded bindings: the engine runs in your process. The official drivers (`{driver-pkg-name}` and `{grpc-driver-pkg-name}`) are clients of a running ArcadeDB server and contain no engine. To decide between the two, see xref:which-package.adoc#embedded-or-driver[Embedded bindings or a driver?].
-
-// REMOVE WHEN: the old arcadedb-embedded* shims are retired and two releases have shipped with the two-package layout allow-old-name
-NOTE: *First release.* The first release of this layout is 26.11.1, and both packages have a final release on PyPI. A plain `uv add {native-pkg-name}` installs the final. See xref:installation.adoc[Installation].
-
-ArcadeDB is a multi-model database: graph, document, key/value, vector and time series data live in one database, and you query it with SQL or openCypher. The bindings expose the two calls you need for that, `db.command(...)` and `db.query(...)`.
+Run this example in a fresh directory.
 
 [source,python,subs="attributes+"]
 ----
@@ -47,59 +27,16 @@ with arcadedb.create_database("./mydb") as db:
 Alice
 ----
 
-This page is the map. xref:installation.adoc[Installation] and xref:quickstart.adoc[Quickstart] get you to a working database, and the xref:how-to/databases-and-queries.adoc[how-to guides] go deeper.
+The xref:quickstart.adoc[quickstart] shows how to reopen the database and work with transactions. See xref:how-to/databases-and-queries.adoc[Databases and queries] for SQL and openCypher examples.
 
 [[embedded-vs-http]]
-== Embedded bindings or the HTTP driver
+== Connecting to a server
 
-ArcadeDB reaches Python in two ways. Pick by where the engine should run.
-
-The table compares the bindings with the HTTP driver. The gRPC driver (`{grpc-driver-pkg-name}`) is the other official client, and xref:which-package.adoc#embedded-or-driver[Embedded bindings or a driver?] covers both.
-
-[cols="1,2,2"]
-|===
-| | Embedded bindings (this component) | HTTP driver
-
-| Where the engine runs
-| In your Python process
-| In a separate ArcadeDB server
-
-| Who can reach the data
-| One process at a time: the database directory is locked while it is open
-| Any number of clients, local or remote
-
-| Network round trip
-| None
-| One per call
-
-| Setup
-| `uv add {native-pkg-name}` or `uv add {jvm-pkg-name}`
-| A running server (the official Docker image `arcadedata/arcadedb`), plus `uv add arcadedb-driver`
-|===
-
-Choose the embedded bindings for a single script, a notebook, or an application with one Python process that owns its data. Choose the {arcadedb-docs-url}/how-to/connectivity/drivers/python-http[HTTP driver] when more than one process, another language, or a remote machine must reach the same database, or when the server must outlive your Python process.
-
-The two meet in one case. The bindings bundle an optional HTTP server. It is off until you call `create_server()`. The process that owns the database keeps direct access, and other processes connect over HTTP. That server lives and dies with your Python process. For a database that must outlive any one client, or for HA, replication and TLS, run the regular {arcadedb-docs-url}/[ArcadeDB server] instead.
-
-[[jvm-vs-native]]
-== Native build or JVM build
-
-Both packages give you the same engine and the same API. xref:which-package.adoc[Which package?] lists what differs. The pages in this component apply to both packages, and a part that applies to one says so.
-
-Check which one you have with `python -c "import arcadedb; print(arcadedb.__backend__)"`. It prints `native` or `jvm`.
-
-== Requirements
-
-* Python 3.11 to 3.15. A release tests all five versions on every supported platform. `main`, the nightly run, and a pull request run smaller selections (xref:development/ci.adoc[Continuous integration]).
-* Linux (x86_64 and ARM64, glibc: no Alpine), macOS on Apple Silicon (no Intel Mac), or Windows (x86_64). The Windows wheel of the native build is the newest. The glibc floors and the other platforms that are not built are in xref:installation.adoc#requirements[Requirements].
-* No Java installation, for either package.
+One process can open an embedded database directory at a time. For a shared server, use a xref:which-package.adoc#drivers[Python driver]. To serve a database from your Python application, see xref:how-to/server.adoc[The HTTP server and Studio].
 
 == Links
 
 * xref:which-package.adoc[Which package?]
-* xref:installation.adoc[Installation]
-* xref:quickstart.adoc[Quickstart]
-* xref:how-to/databases-and-queries.adoc[Databases and queries]
 * {native-pypi-url}[`{native-pkg-name}` on PyPI] and {jvm-pypi-url}[`{jvm-pkg-name}` on PyPI]
 * {repo-url}[Source repository] and {repo-url}/issues[issue tracker]
 
