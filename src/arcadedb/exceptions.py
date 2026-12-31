@@ -603,8 +603,8 @@ _RULES = (
     _Rule(
         "validation",
         ValidationError,
-        "A property constraint (mandatory, not null, min, max, regexp or read-only) refused the record: "
-        "change the value that the message names, or change the constraint in the schema.",
+        "A property constraint (mandatory, not null, min, max, regexp or read-only) refused the record, or a stored "
+        "value cannot be indexed as the declared type: change the value that the message names, or change the constraint or the declared type in the schema.",
         java=(_E + "ValidationException",),
     ),
     _Rule(
