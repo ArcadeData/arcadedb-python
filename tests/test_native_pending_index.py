@@ -7,6 +7,7 @@ engine's answer is a fake row here, so this runs on every engine.
 
 import pytest
 
+from arcadedb import ArcadeDBError
 from arcadedb._native.database import NativeSchema
 
 
@@ -68,6 +69,17 @@ def test_a_pending_index_does_not_exist(schema, row):
 def test_an_index_without_the_flag_exists(schema, row):
     assert schema.exists_index(row["name"])
     assert schema.get_index_by_name(row["name"]).getName() == row["name"]
+
+
+def test_only_force_drops_a_pending_index(schema, monkeypatch):
+    statements = []
+    monkeypatch.setattr(schema, "_run", statements.append)
+    with pytest.raises(ArcadeDBError, match="does not exist"):
+        schema.drop_index(PENDING[0]["name"])
+    assert statements == []
+    schema.drop_index(PENDING[0]["name"], force=True)
+    schema.drop_index(LIVE[0]["name"])
+    assert statements == ["DROP INDEX `Doc[name]` IF EXISTS", "DROP INDEX `Doc[id]`"]
 
 
 def test_the_listing_leaves_pending_indexes_out(schema):
