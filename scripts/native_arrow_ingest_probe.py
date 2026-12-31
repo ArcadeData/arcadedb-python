@@ -118,6 +118,8 @@ def one_pass(folder, arm, check):
             patch.object(bulk, "_send", packed),
             patch.object(db, "_insert_rows_json", as_json),
         ):
+            # The first conversion initializes PyArrow (and pandas, if installed).
+            pa.array(vectors[:1, 0])
             if not check:
                 stats["start_ns"] = time.time_ns()
                 cpu = time.process_time_ns()
