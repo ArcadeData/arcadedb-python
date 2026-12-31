@@ -348,7 +348,8 @@ class NativeVectorIndex(_BaseVectorIndex):
         out = []
         for row in rows:
             nested = row.get("record")
-            if nested is None and row.get("@rid") is not None:
+            flat = nested is None
+            if flat and row.get("@rid") is not None:
                 # From ArcadeDB 26.11.1 (ArcadeData/arcadedb#10898) a vector row lists the record's
                 # properties once, on the row itself, and no longer under "record"
                 fields = row.to_dict()
@@ -356,13 +357,17 @@ class NativeVectorIndex(_BaseVectorIndex):
                     # A record that took the RID of the ranked one since the search: the engine keeps the row but answers a null
                     # `record` entry and no property (ArcadeData/arcadedb 9752381e9). The hit is dropped like a gone one.
                     continue
-                nested = {k: v for k, v in fields.items() if k != "distance"}
+                fields.pop("distance", None)
+                nested = fields
             if nested is None:
                 # The record is gone, or took the RID of the ranked one (an engine with ArcadeData/arcadedb 9752381e9, not in 26.12.1, answers a null record then):
                 # the hit is dropped, so a distance is never paired with a record the search did not rank
                 continue
             record = _wrap_dict(
-                self._database, nested, self._database._kind_of(nested.get("@type"))
+                self._database,
+                nested,
+                self._database._kind_of(nested.get("@type")),
+                own=flat,
             )
             out.append((record, float(row.get("distance"))))
         return self._sort_results(out)[:k]
@@ -392,7 +397,7 @@ class NativeVectorIndex(_BaseVectorIndex):
             )
         else:
             rows = self._database.query("sql", sql, self._shim._name, vector, int(k))
-        omitted = (prop, *_LAZY_COLUMNS)
+        omitted = frozenset((prop, *_LAZY_COLUMNS))
         out = []
         for row in rows:
             props = row.to_dict()
