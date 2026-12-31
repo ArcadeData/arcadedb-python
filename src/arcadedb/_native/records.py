@@ -545,13 +545,14 @@ def _wrap_meta(database, props, meta):
     return _CLASS_OF.get(kind, Document)(database, type_name, rid, props, own=True)
 
 
-def _wrap_dict(database, record: dict, kind: str = "d"):
+def _wrap_dict(database, record: dict, kind: str = "d", *, own=False):
     """The wrapper for a nested record the engine sent as a dict with ``@rid``, ``@type`` and ``@cat`` members."""
-    props = dict(record)
+    # Only a fresh row copy can give up its metadata and become the record properties.
+    props = record if own else dict(record)
     rid = props.pop("@rid", None)
     type_name = props.pop("@type", None)
     kind = props.pop("@cat", kind)
-    return _CLASS_OF.get(kind, Document)(database, type_name, rid, props)
+    return _CLASS_OF.get(kind, Document)(database, type_name, rid, props, own=True)
 
 
 def _wrap_partial(database, rid, type_name, kind, props, omitted):
@@ -560,7 +561,6 @@ def _wrap_partial(database, rid, type_name, kind, props, omitted):
     Reading one of them, or anything that needs the whole record (``to_dict``, ``get_property_names``, ``modify``, ``save``), loads the
     record once by RID; ``get`` and ``has_property`` of any other property are answered from what was shipped.
     """
-    cls = {"v": Vertex, "e": Edge}.get(kind, Document)
-    record = cls(database, type_name, rid, props)
-    record._lazy = frozenset(omitted)
+    record = _CLASS_OF.get(kind, Document)(database, type_name, rid, props, own=True)
+    record._lazy = omitted
     return record

@@ -86,3 +86,45 @@ def test_no_row_has_a_record_gives_an_empty_list(index_and_rows, include_vector)
         )
         == []
     )
+
+
+@pytest.mark.parametrize("include_vector", [True, False])
+def test_flat_hits_keep_the_private_row_copy(
+    index_and_rows, monkeypatch, include_vector
+):
+    index, rows = index_and_rows
+    rows[:] = [_live("#1:0", "Doc", 1, 0.1), _live("#1:1", "Doc", 2, 0.2)]
+    originals = [row.to_dict() for row in rows]
+    copies = {}
+    to_dict = _Row.to_dict
+
+    def capture(row):
+        props = to_dict(row)
+        copies[props["id"]] = props
+        return props
+
+    monkeypatch.setattr(_Row, "to_dict", capture)
+    hits = index.find_nearest(
+        np.zeros(DIM, dtype=np.float32), k=2, include_vector=include_vector
+    )
+    assert len(hits) == 2
+    for hit, _ in hits:
+        assert hit._props is copies[hit.get("id")]
+        assert set(hit._props) == {"id"}
+    assert [row._props for row in rows] == originals
+    if not include_vector:
+        first, second = (hit for hit, _ in hits)
+        assert isinstance(first._lazy, frozenset)
+        assert first._lazy is second._lazy
+
+
+def test_nested_hit_does_not_take_ownership_of_the_source_record(index_and_rows):
+    index, rows = index_and_rows
+    nested = {"@rid": "#1:0", "@type": "Doc", "@cat": "v", "id": 1}
+    rows[:] = [_Row({"record": nested, "distance": 0.1})]
+    ((hit, _),) = index.find_nearest(np.zeros(DIM, dtype=np.float32), k=1)
+    assert hit.get_rid() == "#1:0"
+    assert hit._props == {"id": 1}
+    assert nested == {"@rid": "#1:0", "@type": "Doc", "@cat": "v", "id": 1}
+    nested["id"] = 2
+    assert hit.get("id") == 1
