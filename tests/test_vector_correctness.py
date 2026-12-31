@@ -81,6 +81,61 @@ def test_the_checks_of_the_nightly_comparison_hold_for_this_wheel(run):
     assert vp.check_run(run) == []
 
 
+def test_parity_reports_recall_and_mismatch_together(run, capsys):
+    reversed_ids = run["ids"][::-1]
+    poor = dict(
+        run,
+        backend="native",
+        ids=reversed_ids,
+        ids_second_pass=reversed_ids,
+        ids_after_reopen=reversed_ids,
+        recall=0.9,
+        recall_after_reopen=0.9,
+    )
+    problems = vp.compare(poor, dict(run, backend="jvm"), summary=True)
+    assert any(p.startswith("native: recall") for p in problems)
+    assert any("answers differ" in p for p in problems)
+    assert "against jvm" in capsys.readouterr().out
+
+
+def test_parity_requires_one_run_of_each_backend(run):
+    assert vp.compare(run, run)
+    assert vp.compare(dict(run, backend="jvm"), dict(run, backend="native")) == []
+
+
+@pytest.mark.parametrize(
+    "field",
+    [
+        "ids",
+        "ids_second_pass",
+        "ids_after_reopen",
+        "distances",
+        "distances_after_reopen",
+    ],
+)
+def test_parity_rejects_missing_queries_and_short_rows(run, field):
+    rows = run[field]
+    for incomplete in (rows[:-1], [*rows[:-1], rows[-1][:-1]]):
+        assert vp.check_run({**run, field: incomplete})
+
+
+def test_parity_rejects_invalid_values(run):
+    ids = run["ids"]
+    for bad in (ids[0][1], -1, vp.N, True):
+        damaged = [[bad, *ids[0][1:]], *ids[1:]]
+        assert vp.check_run(
+            dict(run, ids=damaged, ids_second_pass=damaged, ids_after_reopen=damaged)
+        )
+    for bad in (float("nan"), float("inf"), -1):
+        distances = run["distances"]
+        damaged = [[bad, *distances[0][1:]], *distances[1:]]
+        assert vp.check_run(
+            dict(run, distances=damaged, distances_after_reopen=damaged)
+        )
+        assert vp.check_run(dict(run, recall=bad, recall_after_reopen=bad))
+    assert vp.check_run(dict(run, recall_after_reopen=run["recall"] - 0.001))
+
+
 # --- read-your-writes at 1,000 inserts, through the asyncio facade -----------------------------------------------------------------
 
 DIM = 8

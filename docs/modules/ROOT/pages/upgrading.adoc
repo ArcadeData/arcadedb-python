@@ -82,7 +82,7 @@ The engine that the 26.12.1 packages carry changes some behaviour that the other
 * `db.drop()` raises `ArcadeDBError` when the engine could not delete every file of the database, for example a file that another process holds open on Windows. Before, the engine logged a warning and `drop()` returned. In both cases the database is closed and the files that were not deleted stay on disk.
 * An openCypher `DROP INDEX` or `DROP CONSTRAINT` of a name that does not exist, without `IF EXISTS`, fails with the code `unknown`, where 26.11.1 gave `schema` (`SchemaError`). The engine now raises `IndexDropFailedException` or `ConstraintDropFailedException`, and the error table has no row for them yet (https://github.com/ArcadeData/arcadedb-python/issues/507[#507]). `except ArcadeDBError` still catches the error, `except SchemaError` does not. SQL `DROP INDEX` is unchanged. See xref:how-to/errors.adoc[Errors: codes, hints and classes].
 
-Keep a backup of the database directory before you upgrade. With the engine change https://github.com/ArcadeData/arcadedb/pull/12239[ArcadeData/arcadedb#12239], a read-write open labels the database, and 26.11.1 then refuses to open it. The way to prevent the label is on xref:installation.adoc#older-wheel[Open a database with an older wheel].
+A read-write open with engine 26.12.1 can update the database format, after which 26.11.1 refuses to open it. See xref:installation.adoc#older-wheel[Before upgrading] and https://github.com/ArcadeData/arcadedb/pull/12239[the engine change].
 
 == New
 

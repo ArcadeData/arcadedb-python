@@ -4,6 +4,7 @@ import ctypes
 import itertools
 import json
 import os
+import re
 from collections.abc import Mapping
 from datetime import date, datetime, timezone
 from decimal import Decimal
@@ -430,8 +431,22 @@ class RID:
         return hash(self.text)
 
     def _numbers(self):
-        """(bucket id, position) from the text; (-1, -1) for a text that is not ``#bucket:position``."""
+        """Engine bucket id and position, or (-1, -1) for malformed text."""
         bucket, sep, position = self.text.lstrip("#").partition(":")
+        if ":" in position:
+            # RID.toString() prints a linked bucket as #link:local:position.
+            # RID.linkedBucketId stores the link above the low 23 bucket bits.
+            parts = re.fullmatch(
+                r"#([0-9]{1,3}):([0-9]{1,7}):(-?[0-9]{1,19})", self.text
+            )
+            if parts is None:
+                return (-1, -1)
+            link, local, offset = map(int, parts.groups())
+            if not (
+                1 <= link <= 255 and local < 1 << 23 and -(1 << 63) <= offset < 1 << 63
+            ):
+                return (-1, -1)
+            return (link << 23 | local, offset)
         try:
             return (int(bucket), int(position)) if sep else (-1, -1)
         except ValueError:

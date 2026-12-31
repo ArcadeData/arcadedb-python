@@ -17,9 +17,8 @@ The probe requires positive sizes. Use a fresh output path and check the exit st
 | `{jvm-pkg-name}` 26.10.2.post1, OpenJDK 25.0.4.1
 | 3.12.13, GIL on
 
-// REMOVE WHEN: the old arcadedb-embedded* shims are retired and two releases have shipped with the two-package layout allow-old-name
 | Native
-| The native wheel (formerly `arcadedb-embedded-native`) 26.10.2.dev1, GraalVM CE 25.4.4.1.1 native image. A preview, measured before the rename (the package is beta now)
+| Native preview wheel 26.10.2.dev1, GraalVM CE 25.4.4.1.1 native image
 | 3.12.13, GIL on
 
 | Native, Python 3.14t

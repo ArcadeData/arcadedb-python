@@ -318,8 +318,9 @@ final class ColumnFrames {
         else if (v instanceof double[])
           t = "f8v";
         else if (v instanceof RID rid)
-          // a record link: bucket and position, which write the text of the RID ("#b:p") for a valid RID
-          t = rid.getBucketId() >= 0 && rid.getPosition() >= 0 ? "rid" : "json";
+          // Above the low 23 bits a bucket can carry a database link. Let the engine spell those RIDs:
+          // the binary reader would print the packed bucket, and older engines have no link field.
+          t = rid.getBucketId() >= 0 && rid.getBucketId() < (1 << 23) && rid.getPosition() >= 0 ? "rid" : "json";
         else if (v instanceof List<?> list)
           t = listKind(list);
         else
