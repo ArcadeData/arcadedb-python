@@ -160,7 +160,10 @@ def main():
         return
     results = []
     for arm in ("AB" if args.check else "ABBA" * 3):
-        env = dict(os.environ, ARCADEDB_NATIVE_BULK="1" if arm == "A" else "0")
+        bulk = "1" if arm == "A" else "0"
+        env = dict(
+            os.environ, ARCADEDB_NATIVE_BULK=bulk, ARCADEDB_NATIVE_INSERT_ROWS="1"
+        )
         cmd = [sys.executable, str(Path(__file__).resolve()), "--child", arm]
         if args.check:
             cmd.append("--check")
