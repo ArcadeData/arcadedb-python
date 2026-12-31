@@ -162,6 +162,8 @@ A commit message starts with a short subject that says what changes and where, f
 
 A change that claims a speed or memory difference comes with a timed A/B result: interleaved runs of the new build against `main`, a control run of `main` against itself to show the noise, and the median ratio with its interval. The page [Bulk loads and commit size](docs/modules/ROOT/pages/how-to/bulk-loads.adoc) states one such measurement, which compares one release with another.
 
+The [native Arrow ingestion probe](https://github.com/ArcadeData/arcadedb-python/blob/main/scripts/native_arrow_ingest_probe.py) compares packed columns with the JSON fallback on identical data. Run it with `--check` to verify both paths after reopening the database without timing them.
+
 ### Documentation
 
 The documentation lives in [`docs/`](docs/modules/ROOT/pages) as an Antora component (AsciiDoc) and covers only what is specific to the Python bindings. It is published at [docs.arcadedb.com/arcadedb-python](https://docs.arcadedb.com/arcadedb-python/) from `main`. A pull request that changes behavior updates the page that describes it, and `README.md` when it describes the same thing.
