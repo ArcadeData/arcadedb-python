@@ -79,7 +79,13 @@ def test_only_force_drops_a_pending_index(schema, monkeypatch):
     assert statements == []
     schema.drop_index(PENDING[0]["name"], force=True)
     schema.drop_index(LIVE[0]["name"])
-    assert statements == ["DROP INDEX `Doc[name]` IF EXISTS", "DROP INDEX `Doc[id]`"]
+    # a name with no row of its own goes to the engine, which knows it or refuses it
+    schema.drop_index("Doc_Other[title]")
+    assert statements == [
+        "DROP INDEX `Doc[name]` IF EXISTS",
+        "DROP INDEX `Doc[id]`",
+        "DROP INDEX `Doc_Other[title]`",
+    ]
 
 
 def test_the_listing_leaves_pending_indexes_out(schema):

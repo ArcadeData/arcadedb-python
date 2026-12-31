@@ -2265,9 +2265,14 @@ class NativeSchema:
 
     def drop_index(self, index_name, force=False):
         # force skips the existence check, as on the JVM build (a missing index is then a no-op). Without it, a pending
-        # index is refused as that build refuses it: DROP INDEX would discard the definition that a rebuild needs (#780)
-        if not force and not self.exists_index(index_name):
-            raise ArcadeDBError(f"Index '{index_name}' does not exist")
+        # index is refused as that build refuses it: DROP INDEX would discard the definition that a rebuild needs (#780).
+        # Every other name is the engine's to answer: a missing one, or the one name of an index over several types
+        if not force:
+            rows = self._db.query(
+                "sql", "SELECT FROM schema:indexes WHERE name = ?", index_name
+            ).to_list()
+            if any(r.get("pendingRebuild") for r in rows):
+                raise ArcadeDBError(f"Index '{index_name}' does not exist")
         self._run(f"DROP INDEX `{index_name}`{' IF EXISTS' if force else ''}")
 
     # -- reads, as small objects with the engine's accessors (schema_objects.py)
