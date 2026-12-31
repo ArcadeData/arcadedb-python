@@ -15,6 +15,7 @@ import os
 import subprocess
 import sys
 import time
+from importlib import import_module
 from pathlib import Path
 from statistics import median
 from tempfile import TemporaryDirectory
@@ -120,6 +121,7 @@ def one_pass(folder, arm, check):
         ):
             # The first conversion initializes PyArrow (and pandas, if installed).
             pa.array(vectors[:1, 0])
+            import_module("pyarrow.compute")
             if not check:
                 stats["start_ns"] = time.time_ns()
                 cpu = time.process_time_ns()
