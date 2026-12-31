@@ -2253,15 +2253,26 @@ class NativeSchema:
         self._run(f"CREATE INDEX ON `{type_name}` ({cols}) {kind}")
         return _JavaObject()
 
+    def _index_rows(self, where="", *args):
+        # From engine 27.1.1 the listing also holds an index that a TRUNCATE TYPE dropped and has not created again
+        # (pendingRebuild): it is not there, and the Java schema of the JVM build does not hold it (#780)
+        sql = f"SELECT FROM schema:indexes{where}"  # nosec B608 - literal clauses of this class, values are parameters
+        rows = self._db.query("sql", sql, *args)
+        return [r for r in rows.to_list() if not r.get("pendingRebuild")]
+
     def exists_index(self, index_name):
-        return bool(
-            self._db.query(
-                "sql", "SELECT FROM schema:indexes WHERE name = ?", index_name
-            ).to_list()
-        )
+        return bool(self._index_rows(" WHERE name = ?", index_name))
 
     def drop_index(self, index_name, force=False):
-        # force skips the existence check, as on the JVM build (a missing index is then a no-op)
+        # force skips the existence check, as on the JVM build (a missing index is then a no-op). Without it, a pending
+        # index is refused as that build refuses it: DROP INDEX would discard the definition that a rebuild needs (#780).
+        # Every other name is the engine's to answer: a missing one, or the one name of an index over several types
+        if not force:
+            rows = self._db.query(
+                "sql", "SELECT FROM schema:indexes WHERE name = ?", index_name
+            ).to_list()
+            if any(r.get("pendingRebuild") for r in rows):
+                raise ArcadeDBError(f"Index '{index_name}' does not exist")
         self._run(f"DROP INDEX `{index_name}`{' IF EXISTS' if force else ''}")
 
     # -- reads, as small objects with the engine's accessors (schema_objects.py)
@@ -2285,17 +2296,12 @@ class NativeSchema:
     def get_indexes(self):
         from .schema_objects import NativeIndex
 
-        return [
-            NativeIndex(r)
-            for r in self._db.query("sql", "SELECT FROM schema:indexes").to_list()
-        ]
+        return [NativeIndex(r) for r in self._index_rows()]
 
     def get_index_by_name(self, index_name):
         from .schema_objects import NativeIndex
 
-        rows = self._db.query(
-            "sql", "SELECT FROM schema:indexes WHERE name = ?", index_name
-        ).to_list()
+        rows = self._index_rows(" WHERE name = ?", index_name)
         return NativeIndex(rows[0]) if rows else None
 
     def get_or_create_index(
@@ -2316,13 +2322,8 @@ class NativeSchema:
     def _vector_rows(self):
         # the type-level rows, whatever their name (Type[prop] for SQL, the given name for openCypher); the per-bucket rows
         # carry a file id
-        return [
-            r
-            for r in self._db.query(
-                "sql", "SELECT FROM schema:indexes WHERE indexType = 'LSM_VECTOR'"
-            ).to_list()
-            if "fileId" not in r
-        ]
+        rows = self._index_rows(" WHERE indexType = 'LSM_VECTOR'")
+        return [r for r in rows if "fileId" not in r]
 
     def get_vector_index(self, vertex_type, vector_property):
         from .schema_objects import NativeVectorIndex
