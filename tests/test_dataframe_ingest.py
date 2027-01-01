@@ -9,6 +9,7 @@ larger than one batch loads whole, and a result set goes back out as a Polars fr
 import datetime as dt
 import decimal
 import sys
+from unittest.mock import patch
 
 import pytest
 
@@ -17,6 +18,7 @@ pd = pytest.importorskip("pandas")
 pa = pytest.importorskip("pyarrow")
 pl = pytest.importorskip("polars")
 
+import arcadedb  # noqa: E402
 from arcadedb.exceptions import ArcadeDBError  # noqa: E402
 
 
@@ -958,3 +960,190 @@ class TestToPolars:
         monkeypatch.setitem(sys.modules, "pyarrow", None)
         with pytest.raises(ImportError, match="needs pyarrow"):
             temp_db.query("sql", "SELECT FROM NoArrow2").to_polars()
+
+
+@pytest.mark.parametrize("kind", ["DOCUMENT", "VERTEX"])
+def test_insert_arrow_struct_column_keeps_vectors_packed(tmp_path, kind):
+    """A struct column must not move the vector column into the JSON text (#768)."""
+    vectors = pa.array(range(15), type=pa.float32())
+    data = {
+        "ext": range(5),
+        "embedding": pa.FixedSizeListArray.from_arrays(vectors, 3),
+        "meta": pa.array(
+            [{"tag": "a"}, None, {"tag": None}, {"tag": "d"}, {"tag": "e"}],
+            type=pa.struct([("tag", pa.string())]),
+        ),
+    }
+    table = pa.table(data)
+    with arcadedb.create_database(str(tmp_path / "db")) as db:
+        db.command("sql", f"CREATE {kind} TYPE Reading")
+        db.command("sql", "CREATE PROPERTY Reading.embedding ARRAY_OF_FLOATS")
+        # only the native build has a row-JSON crossing to keep the vectors out of; with binary parameters switched off it keeps it
+        from_native = arcadedb.__backend__ == "native"
+        if from_native:
+            from arcadedb._native import bulk, database, lib
+
+            from_native = bulk._usable() and (
+                lib.BINARY_PARAMS or (lib.CMD_PATH and database._LAZY_COMMAND_ROWS)
+            )
+        if from_native:
+
+            buffered = []
+            encode = database.encode_params
+
+            def spy(args, binary=False):
+                encoded = encode(args, binary)
+                # text mode returns the JSON text alone
+                if isinstance(encoded, tuple) and encoded[1] is not None:
+                    buffered.append(encoded[2])
+                return encoded
+
+            with patch.object(database, "encode_params", spy):
+                assert db.insert_arrow("Reading", table, batch_size=3) == 5
+            assert sum(buffered) == 15  # every vector element crossed as float32
+        else:
+            assert db.insert_arrow("Reading", table, batch_size=3) == 5
+    with arcadedb.open_database(str(tmp_path / "db")) as db:
+        rows = db.query("sql", "SELECT FROM Reading ORDER BY ext").to_list()
+    assert [row["ext"] for row in rows] == list(range(5))
+    assert [list(row["embedding"]) for row in rows] == data["embedding"].to_pylist()
+    assert [row.get("meta") for row in rows] == data["meta"].to_pylist()
+
+
+@pytest.mark.parametrize("limit", ["_MAX_PACKED_FLOATS", "_MAX_PACKED_ROWS"])
+def test_insert_arrow_struct_and_vector_batch_larger_than_one_statement(
+    tmp_path, monkeypatch, limit
+):
+    """A batch with more floats or rows than one statement takes is split, and every row is stored (#768)."""
+    # 6 floats are two rows of three
+    monkeypatch.setattr(f"arcadedb.dataframe.{limit}", 6 if "FLOATS" in limit else 2)
+    data = {
+        "ext": range(5),
+        "embedding": pa.FixedSizeListArray.from_arrays(
+            pa.array(range(15), type=pa.float32()), 3
+        ),
+        "meta": [{"tag": str(i)} for i in range(5)],
+    }
+    with arcadedb.create_database(str(tmp_path / "db")) as db:
+        db.command("sql", "CREATE DOCUMENT TYPE Reading")
+        db.command("sql", "CREATE PROPERTY Reading.embedding ARRAY_OF_FLOATS")
+        # only the native build, with its bulk entry and binary parameters, takes the packed statements
+        packed = arcadedb.__backend__ == "native"
+        if packed:
+            from arcadedb._native import bulk, database, lib
+
+            packed = bulk._usable() and (
+                lib.BINARY_PARAMS or (lib.CMD_PATH and database._LAZY_COMMAND_ROWS)
+            )
+        if packed:
+            sizes = []
+            run = db._exec
+
+            def spy(flags, prefix, language, command, args):
+                if command.startswith("INSERT INTO"):
+                    sizes.append(len(args[0]["rows"]))
+                return run(flags, prefix, language, command, args)
+
+            with patch.object(db, "_exec", spy):
+                assert db.insert_arrow("Reading", pa.table(data), batch_size=5) == 5
+            assert sizes == [2, 2, 1]
+        else:
+            assert db.insert_arrow("Reading", pa.table(data), batch_size=5) == 5
+        rows = db.query("sql", "SELECT FROM Reading ORDER BY ext").to_list()
+    assert [row["ext"] for row in rows] == list(range(5))
+    assert [list(row["embedding"]) for row in rows] == data["embedding"].to_pylist()
+
+
+@pytest.mark.parametrize("joined", [False, True])
+def test_insert_arrow_struct_and_vector_failed_batch(tmp_path, joined):
+    """A failing row leaves the same rows behind as before: the earlier batches, and in the caller's transaction
+    also the rows of its own batch that came before it (#768)."""
+    table = pa.table(
+        {
+            "ext": range(5),
+            "embedding": pa.FixedSizeListArray.from_arrays(
+                pa.array(range(15), type=pa.float32()), 3
+            ),
+            "meta": [{"tag": str(i)} for i in range(5)],
+        }
+    )
+    with arcadedb.create_database(str(tmp_path / "db")) as db:
+        db.command("sql", "CREATE DOCUMENT TYPE Reading")
+        db.command("sql", "CREATE PROPERTY Reading.embedding ARRAY_OF_FLOATS")
+        db.command("sql", "CREATE PROPERTY Reading.ext LONG (max 3)")
+        if joined:
+            db.begin()
+        with pytest.raises(ArcadeDBError, match="Failed to bulk-insert into 'Reading'"):
+            db.insert_arrow("Reading", table, batch_size=3)
+        assert db.is_transaction_active() is joined
+        if joined:
+            db.commit()
+    with arcadedb.open_database(str(tmp_path / "db")) as db:
+        rows = db.query("sql", "SELECT ext FROM Reading ORDER BY ext").to_list()
+    assert [row["ext"] for row in rows] == ([0, 1, 2, 3] if joined else [0, 1, 2])
+
+
+def test_insert_arrow_struct_and_vector_counts_vetoed_rows(tmp_path):
+    table = pa.table(
+        {
+            "ext": range(5),
+            "embedding": pa.FixedSizeListArray.from_arrays(
+                pa.array(range(15), type=pa.float32()), 3
+            ),
+            "meta": [{"tag": str(i)} for i in range(5)],
+        }
+    )
+    with arcadedb.create_database(str(tmp_path / "db")) as db:
+        db.command("sql", "CREATE DOCUMENT TYPE Reading")
+        db.command("sql", "CREATE PROPERTY Reading.embedding ARRAY_OF_FLOATS")
+        db.on("before_create", lambda r: r.get("ext") % 2 == 0, "Reading")
+        assert db.insert_arrow("Reading", table, batch_size=3) == 3
+        rows = db.query("sql", "SELECT ext FROM Reading ORDER BY ext").to_list()
+    assert [row["ext"] for row in rows] == [0, 2, 4]
+
+
+@pytest.mark.parametrize(
+    "case",
+    ["overflow", "at-name", "backtick-type", "backslash-type", "uint64"],
+)
+def test_insert_arrow_struct_and_vector_inputs_insert_content_cannot_take(
+    tmp_path, case
+):
+    """Beside a struct, a number the engine refuses is still refused, an "@" column is still stored, and a type
+    name with a backtick or a backslash still loads into that type (#768).
+    """
+    type_name = {"backtick-type": "Read`ing", "backslash-type": "Read\\ing"}.get(
+        case, "Reading"
+    )
+    big = {"overflow": 1e40, "uint64": 2**63}.get(case, 1)
+    # the name cases take float32, which the packed path would carry: only its name check keeps them off it
+    element = {"uint64": pa.uint64(), "overflow": pa.float64()}.get(case, pa.float32())
+    data = {
+        "ext": range(2),
+        "embedding": pa.FixedSizeListArray.from_arrays(
+            pa.array([1, 2, 3, big, 5, 6], type=element), 3
+        ),
+        "meta": [{"tag": "a"}, {"tag": "b"}],
+    }
+    if case == "at-name":
+        data["@tag"] = ["x", "y"]
+    quoted = type_name.replace("\\", "\\\\").replace("`", "\\`")
+    with arcadedb.create_database(str(tmp_path / "db")) as db:
+        db.command("sql", f"CREATE DOCUMENT TYPE `{quoted}`")
+        db.command("sql", f"CREATE PROPERTY `{quoted}`.embedding ARRAY_OF_FLOATS")
+        if case in ("overflow", "uint64"):
+            # the JVM build refuses 2**63 while it converts the list, before its own error wrapper
+            with pytest.raises(
+                (ArcadeDBError, OverflowError),
+                match="Failed to bulk-insert|out of range|too big",
+            ):
+                db.insert_arrow(type_name, pa.table(data))
+            return
+        assert db.insert_arrow(type_name, pa.table(data)) == 2
+        select = (
+            f"SELECT FROM `{quoted}` ORDER BY ext"  # nosec B608 - a name this test made
+        )
+        rows = db.query("sql", select).to_list()
+    assert [row["ext"] for row in rows] == [0, 1]
+    if case == "at-name":
+        assert [row["@tag"] for row in rows] == ["x", "y"]

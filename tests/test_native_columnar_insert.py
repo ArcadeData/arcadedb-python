@@ -588,8 +588,9 @@ def test_insert_columns_that_falls_back_to_rows_reads_the_schema_once(
     assert _stored(temp_db, "Fall") == _stored(temp_db, "Ref")
 
 
+@pytest.mark.parametrize("with_vector", [True, False])
 def test_insert_arrow_with_a_column_that_cannot_cross_reads_the_schema_once(
-    temp_db, spy, schema_reads, monkeypatch
+    temp_db, spy, schema_reads, monkeypatch, with_vector
 ):
     import pyarrow as pa
 
@@ -599,14 +600,22 @@ def test_insert_arrow_with_a_column_that_cannot_cross_reads_the_schema_once(
         {
             "id": pa.array(range(n), type=pa.int64()),
             "vec": pa.array([v.tolist() for v in x], type=pa.list_(pa.float32())),
-            "meta": pa.array([{"k": i} for i in range(n)]),  # a struct: rows, as JSON
+            "meta": pa.array([{"k": i} for i in range(n)]),  # a struct: rows
         }
     )
+    if not with_vector:
+        table = table.drop_columns(["vec"])
     _json_reference(temp_db, "Ref", table.to_pylist(), monkeypatch)
     spy.calls.clear()
     schema_reads.clear()
     assert temp_db.insert_arrow("Arr", table, batch_size=1_000) == n
-    assert spy.count(COLP) == 0 and spy.count(ROWS) == 3  # three batches, as JSON
+    # three batches as row JSON; beside a vector column they go as INSERT ... CONTENT instead (#768)
+    from arcadedb._native import database, lib
+
+    # with no binary way to send parameters, the vectors stay in the row JSON
+    binary = lib.BINARY_PARAMS or (lib.CMD_PATH and database._LAZY_COMMAND_ROWS)
+    assert spy.count(COLP) == 0
+    assert spy.count(ROWS) == (0 if with_vector and binary else 3)
     # the declared types are read once for the call (by insert_arrow) and not again by the row fallback of each batch
     assert len(schema_reads) == 1, schema_reads
     assert _stored(temp_db, "Arr") == _stored(temp_db, "Ref")

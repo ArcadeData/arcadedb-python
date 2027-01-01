@@ -52,10 +52,12 @@ class TransactionContext:
         if exc_type is None:
             try:
                 self.database.commit()
-            except Exception as e:
+            except BaseException as e:
+                # an interrupt too: without this it leaves the block's transaction open, with its writes pending
                 # the witness is read while the failed levels are still there, then they are ended
                 try:
-                    self._refuse_a_rerun(e)
+                    if isinstance(e, Exception):
+                        self._refuse_a_rerun(e)
                 finally:
                     self._end_refused_levels()
                 raise
@@ -65,7 +67,7 @@ class TransactionContext:
                 self._refuse_a_rerun(exc_val)
 
     def _end_refused_levels(self) -> None:
-        """Roll back what a refused commit left of this block's own levels, and no level of the caller.
+        """Roll back what a refused or interrupted commit left of this block's own levels, and no level of the caller.
 
         An engine from ArcadeData/arcadedb#14902 on keeps the transaction of a refused commit of a NESTED block, for the caller
         to roll back; before it, the engine dropped that level with its locks. A ``with`` block gives the caller no chance to
