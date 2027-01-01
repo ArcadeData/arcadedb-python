@@ -697,7 +697,8 @@ def _insert_documents_native(
             lists.append(col.tolist() if hasattr(col, "tolist") else col)
     rows = [dict(zip(names, row)) for row in zip(*lists)]
     if vectors:
-        return _insert_keeping_vectors_packed(db, type_name, rows)
+        width = sum(matrix.shape[1] for matrix in vectors.values())
+        return _insert_keeping_vectors_packed(db, type_name, rows, width)
     # the call's declared types (read once by insert_table) go on to the row path, so it does not read the schema again per chunk
     return db._insert_many(type_name, rows, batch_size, parallel, declared)
 
@@ -709,10 +710,12 @@ def _packed_vectors(
     null, every value finite), as ``{name: matrix}``. Wider and integer values stay on the row path, where the engine checks their
     range before it narrows them.
     """
-    from ._native import bulk, columnar
+    from ._native import bulk, columnar, database, lib
 
     found: Dict[str, Any] = {}
-    if not bulk._usable():  # no NumPy, or no columnar entry: the row path
+    # no NumPy or no columnar entry, or a command's parameters cannot cross in binary (both switched off): the row path
+    binary = lib.BINARY_PARAMS or (lib.CMD_PATH and database._LAZY_COMMAND_ROWS)
+    if not bulk._usable() or not binary:
         return found
     import numpy as np
 
@@ -729,6 +732,10 @@ def _packed_vectors(
     return found
 
 
+# floats in one statement's side buffer, far below the 2**31 the image indexes it with
+_MAX_PACKED_FLOATS = 2**26
+
+
 def _holds_float32(values) -> bool:
     """Whether a column (a pyarrow list array, a numpy matrix or a list of numpy arrays) already holds float32 elements."""
     arrow = getattr(getattr(values, "type", None), "value_type", None)
@@ -740,16 +747,18 @@ def _holds_float32(values) -> bool:
 
 
 def _insert_keeping_vectors_packed(
-    db: "Database", type_name: str, rows: List[Dict[str, Any]]
+    db: "Database", type_name: str, rows: List[Dict[str, Any]], width: int
 ) -> int:
     """One batch holding float vectors next to a column the columnar entry cannot carry (a struct, say). ``INSERT ... CONTENT`` takes
     the rows as parameters, where a float32 array crosses in the binary side buffer and the rest as JSON text. The batch is one
     transaction, or joins the caller's. Returns how many rows were stored (a ``before_create`` listener may veto a row).
     """
     joined = db.is_transaction_active()
-    # In a transaction opened here, one statement takes the whole batch. In the caller's, one statement per row: a failed statement
-    # undoes all its records, and the rows before the failing one stay in the caller's transaction, as on the other routes.
-    groups = [[row] for row in rows] if joined else [rows]
+    # In the caller's transaction, one statement per row: a failed statement undoes all its records, and the rows before the failing
+    # one stay in the caller's transaction, as on the other routes. In a transaction opened here, one statement takes the batch, split
+    # when its floats (``width`` a row) would pass what one side buffer indexes.
+    step = 1 if joined else max(1, _MAX_PACKED_FLOATS // width)
+    groups = [rows[start : start + step] for start in range(0, len(rows), step)]
     sql = f"INSERT INTO `{type_name}` CONTENT :rows RETURN @rid"  # nosec B608 - the type name was checked against the schema
     prefix = f"Failed to bulk-insert into '{type_name}'"
     stored = 0

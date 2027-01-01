@@ -978,9 +978,13 @@ def test_insert_arrow_struct_column_keeps_vectors_packed(tmp_path, kind):
     with arcadedb.create_database(str(tmp_path / "db")) as db:
         db.command("sql", f"CREATE {kind} TYPE Reading")
         db.command("sql", "CREATE PROPERTY Reading.embedding ARRAY_OF_FLOATS")
-        # only the native build has a row-JSON crossing to keep the vectors out of
-        if arcadedb.__backend__ == "native":
-            from arcadedb._native import database
+        # only the native build has a row-JSON crossing to keep the vectors out of; with binary parameters switched off it keeps it
+        from_native = arcadedb.__backend__ == "native"
+        if from_native:
+            from arcadedb._native import database, lib
+
+            from_native = lib.BINARY_PARAMS or lib.CMD_PATH
+        if from_native:
 
             buffered = []
             encode = database.encode_params
@@ -1001,6 +1005,27 @@ def test_insert_arrow_struct_column_keeps_vectors_packed(tmp_path, kind):
     assert [row["ext"] for row in rows] == list(range(5))
     assert [list(row["embedding"]) for row in rows] == data["embedding"].to_pylist()
     assert [row.get("meta") for row in rows] == data["meta"].to_pylist()
+
+
+def test_insert_arrow_struct_and_vector_batch_larger_than_one_statement(
+    tmp_path, monkeypatch
+):
+    """A batch with more floats than one statement takes is split, and every row is stored (#768)."""
+    monkeypatch.setattr("arcadedb.dataframe._MAX_PACKED_FLOATS", 6)
+    data = {
+        "ext": range(5),
+        "embedding": pa.FixedSizeListArray.from_arrays(
+            pa.array(range(15), type=pa.float32()), 3
+        ),
+        "meta": [{"tag": str(i)} for i in range(5)],
+    }
+    with arcadedb.create_database(str(tmp_path / "db")) as db:
+        db.command("sql", "CREATE DOCUMENT TYPE Reading")
+        db.command("sql", "CREATE PROPERTY Reading.embedding ARRAY_OF_FLOATS")
+        assert db.insert_arrow("Reading", pa.table(data), batch_size=5) == 5
+        rows = db.query("sql", "SELECT FROM Reading ORDER BY ext").to_list()
+    assert [row["ext"] for row in rows] == list(range(5))
+    assert [list(row["embedding"]) for row in rows] == data["embedding"].to_pylist()
 
 
 @pytest.mark.parametrize("joined", [False, True])
@@ -1065,7 +1090,8 @@ def test_insert_arrow_struct_and_vector_inputs_insert_content_cannot_take(
         case, "Reading"
     )
     big = {"overflow": 1e40, "uint64": 2**63}.get(case, 1)
-    element = pa.uint64() if case == "uint64" else pa.float64()
+    # the name cases take float32, which the packed path would carry: only its name check keeps them off it
+    element = {"uint64": pa.uint64(), "overflow": pa.float64()}.get(case, pa.float32())
     data = {
         "ext": range(2),
         "embedding": pa.FixedSizeListArray.from_arrays(
