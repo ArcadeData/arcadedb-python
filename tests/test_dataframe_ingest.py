@@ -980,11 +980,20 @@ def test_insert_arrow_struct_column_keeps_vectors_packed(tmp_path, kind):
         db.command("sql", "CREATE PROPERTY Reading.embedding ARRAY_OF_FLOATS")
         # only the native build has a row-JSON crossing to keep the vectors out of
         if arcadedb.__backend__ == "native":
-            with patch.object(
-                db, "_insert_rows_json", wraps=db._insert_rows_json
-            ) as send:
+            from arcadedb._native import database
+
+            buffered = []
+            encode = database.encode_params
+
+            def spy(args, binary=False):
+                text, buf, count = encode(args, binary)
+                if buf is not None:
+                    buffered.append(count)
+                return text, buf, count
+
+            with patch.object(database, "encode_params", spy):
                 assert db.insert_arrow("Reading", table, batch_size=3) == 5
-            assert not any("embedding" in call.args[1] for call in send.call_args_list)
+            assert sum(buffered) == 15  # every vector element crossed as float32
         else:
             assert db.insert_arrow("Reading", table, batch_size=3) == 5
     with arcadedb.open_database(str(tmp_path / "db")) as db:
@@ -1043,13 +1052,15 @@ def test_insert_arrow_struct_and_vector_counts_vetoed_rows(tmp_path):
 
 
 @pytest.mark.parametrize(
-    "case", ["overflow", "at-name", "backtick-type", "backslash-type", "uint64"]
+    "case",
+    ["overflow", "at-name", "backtick-type", "backslash-type", "uint64"],
 )
 def test_insert_arrow_struct_and_vector_inputs_insert_content_cannot_take(
     tmp_path, case
 ):
     """Beside a struct, a number the engine refuses is still refused, an "@" column is still stored, and a type
-    name with a backtick or a backslash still loads into that type (#768)."""
+    name with a backtick or a backslash still loads into that type (#768).
+    """
     type_name = {"backtick-type": "Read`ing", "backslash-type": "Read\\ing"}.get(
         case, "Reading"
     )
@@ -1069,8 +1080,10 @@ def test_insert_arrow_struct_and_vector_inputs_insert_content_cannot_take(
         db.command("sql", f"CREATE DOCUMENT TYPE `{quoted}`")
         db.command("sql", f"CREATE PROPERTY `{quoted}`.embedding ARRAY_OF_FLOATS")
         if case in ("overflow", "uint64"):
+            # the JVM build refuses 2**63 while it converts the list, before its own error wrapper
             with pytest.raises(
-                ArcadeDBError, match="Failed to bulk-insert|out of range"
+                (ArcadeDBError, OverflowError),
+                match="Failed to bulk-insert|out of range|too big",
             ):
                 db.insert_arrow(type_name, pa.table(data))
             return

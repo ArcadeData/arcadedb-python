@@ -675,10 +675,10 @@ def _insert_documents_native(
         if done is not None:
             return done
     # the async writers have no route that takes rows and a vector buffer together, so parallel=True keeps insert_many
-    # INSERT ... CONTENT drops a key that starts with "@", and a backtick or a backslash in a type name does not read back as written
-    # inside backticks: such a batch stays on the row path
-    plain = not set("`\\") & set(type_name) and not any(
-        name.startswith("@") for name in names
+    # INSERT ... CONTENT names its type inside the statement and drops or rereads some names ("@tag" is dropped, "$name" is a
+    # variable, a backtick or a backslash does not read back as written): only plain names take the packed path
+    plain = all(
+        re.fullmatch(r"[A-Za-z_][A-Za-z0-9_]*", name) for name in (type_name, *names)
     )
     vectors = {} if parallel or not plain else _packed_vectors(columns, declared or {})
     lists = []
@@ -709,13 +709,13 @@ def _packed_vectors(
     null, every value finite), as ``{name: matrix}``. Wider and integer values stay on the row path, where the engine checks their
     range before it narrows them.
     """
-    import numpy as np
-
     from ._native import bulk, columnar
 
     found: Dict[str, Any] = {}
-    if not bulk._usable():
+    if not bulk._usable():  # no NumPy, or no columnar entry: the row path
         return found
+    import numpy as np
+
     for name, values in columns.items():
         if declared.get(name) != "ARRAY_OF_FLOATS" or not _holds_float32(values):
             continue
