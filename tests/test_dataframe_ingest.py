@@ -981,10 +981,10 @@ def test_insert_arrow_struct_column_keeps_vectors_packed(tmp_path, kind):
         # only the native build has a row-JSON crossing to keep the vectors out of; with binary parameters switched off it keeps it
         from_native = arcadedb.__backend__ == "native"
         if from_native:
-            from arcadedb._native import database, lib
+            from arcadedb._native import bulk, database, lib
 
-            from_native = lib.BINARY_PARAMS or (
-                lib.CMD_PATH and database._LAZY_COMMAND_ROWS
+            from_native = bulk._usable() and (
+                lib.BINARY_PARAMS or (lib.CMD_PATH and database._LAZY_COMMAND_ROWS)
             )
         if from_native:
 
@@ -992,10 +992,11 @@ def test_insert_arrow_struct_column_keeps_vectors_packed(tmp_path, kind):
             encode = database.encode_params
 
             def spy(args, binary=False):
-                text, buf, count = encode(args, binary)
-                if buf is not None:
-                    buffered.append(count)
-                return text, buf, count
+                encoded = encode(args, binary)
+                # text mode returns the JSON text alone
+                if isinstance(encoded, tuple) and encoded[1] is not None:
+                    buffered.append(encoded[2])
+                return encoded
 
             with patch.object(database, "encode_params", spy):
                 assert db.insert_arrow("Reading", table, batch_size=3) == 5
@@ -1026,7 +1027,28 @@ def test_insert_arrow_struct_and_vector_batch_larger_than_one_statement(
     with arcadedb.create_database(str(tmp_path / "db")) as db:
         db.command("sql", "CREATE DOCUMENT TYPE Reading")
         db.command("sql", "CREATE PROPERTY Reading.embedding ARRAY_OF_FLOATS")
-        assert db.insert_arrow("Reading", pa.table(data), batch_size=5) == 5
+        # only the native build, with its bulk entry and binary parameters, takes the packed statements
+        packed = arcadedb.__backend__ == "native"
+        if packed:
+            from arcadedb._native import bulk, database, lib
+
+            packed = bulk._usable() and (
+                lib.BINARY_PARAMS or (lib.CMD_PATH and database._LAZY_COMMAND_ROWS)
+            )
+        if packed:
+            sizes = []
+            run = db._exec
+
+            def spy(flags, prefix, language, command, args):
+                if command.startswith("INSERT INTO"):
+                    sizes.append(len(args[0]["rows"]))
+                return run(flags, prefix, language, command, args)
+
+            with patch.object(db, "_exec", spy):
+                assert db.insert_arrow("Reading", pa.table(data), batch_size=5) == 5
+            assert sizes == [2, 2, 1]
+        else:
+            assert db.insert_arrow("Reading", pa.table(data), batch_size=5) == 5
         rows = db.query("sql", "SELECT FROM Reading ORDER BY ext").to_list()
     assert [row["ext"] for row in rows] == list(range(5))
     assert [list(row["embedding"]) for row in rows] == data["embedding"].to_pylist()

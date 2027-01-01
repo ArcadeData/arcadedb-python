@@ -104,3 +104,23 @@ def test_interrupted_nested_begin_pops_only_its_own_level():
     assert db.active is True
     assert db.depth == 0
     assert db.rollbacks == 1
+
+
+@pytest.mark.parametrize("in_callers_transaction", [False, True])
+def test_interrupted_commit_ends_only_its_own_level(in_callers_transaction):
+    db = _FakeDatabase()
+    db.active = in_callers_transaction
+
+    def begin():
+        if db.active:
+            db.depth += 1
+        db.active = True
+
+    db.begin = begin
+    db.commit = lambda: (_ for _ in ()).throw(KeyboardInterrupt())
+    with pytest.raises(KeyboardInterrupt):
+        with TransactionContext(db):
+            pass
+    assert db.active is in_callers_transaction
+    assert db.depth == 0
+    assert db.rollbacks == 1
