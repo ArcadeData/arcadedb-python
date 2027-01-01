@@ -610,7 +610,12 @@ def test_insert_arrow_with_a_column_that_cannot_cross_reads_the_schema_once(
     schema_reads.clear()
     assert temp_db.insert_arrow("Arr", table, batch_size=1_000) == n
     # three batches as row JSON; beside a vector column they go as INSERT ... CONTENT instead (#768)
-    assert spy.count(COLP) == 0 and spy.count(ROWS) == (0 if with_vector else 3)
+    from arcadedb._native import database, lib
+
+    # with no binary way to send parameters, the vectors stay in the row JSON
+    binary = lib.BINARY_PARAMS or (lib.CMD_PATH and database._LAZY_COMMAND_ROWS)
+    assert spy.count(COLP) == 0
+    assert spy.count(ROWS) == (0 if with_vector and binary else 3)
     # the declared types are read once for the call (by insert_arrow) and not again by the row fallback of each batch
     assert len(schema_reads) == 1, schema_reads
     assert _stored(temp_db, "Arr") == _stored(temp_db, "Ref")
