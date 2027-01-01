@@ -1118,7 +1118,10 @@ def test_insert_arrow_struct_and_vector_inputs_insert_content_cannot_take(
                 db.insert_arrow(type_name, pa.table(data))
             return
         assert db.insert_arrow(type_name, pa.table(data)) == 2
-        rows = db.query("sql", f"SELECT FROM `{quoted}` ORDER BY ext").to_list()
+        select = (
+            f"SELECT FROM `{quoted}` ORDER BY ext"  # nosec B608 - a name this test made
+        )
+        rows = db.query("sql", select).to_list()
     assert [row["ext"] for row in rows] == [0, 1]
     if case == "at-name":
         assert [row["@tag"] for row in rows] == ["x", "y"]
