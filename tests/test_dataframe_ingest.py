@@ -1040,3 +1040,35 @@ def test_insert_arrow_struct_and_vector_counts_vetoed_rows(tmp_path):
         assert db.insert_arrow("Reading", table, batch_size=3) == 3
         rows = db.query("sql", "SELECT ext FROM Reading ORDER BY ext").to_list()
     assert [row["ext"] for row in rows] == [0, 2, 4]
+
+
+@pytest.mark.parametrize("case", ["overflow", "at-name", "backtick-type"])
+def test_insert_arrow_struct_and_vector_inputs_insert_content_cannot_take(
+    tmp_path, case
+):
+    """Beside a struct, a number too large for float32 is still refused, an "@" column is still stored, and a type
+    name with a backtick still loads (#768)."""
+    type_name = "Read`ing" if case == "backtick-type" else "Reading"
+    big = 1e40 if case == "overflow" else 1.0
+    data = {
+        "ext": range(2),
+        "embedding": pa.FixedSizeListArray.from_arrays(
+            pa.array([1.0, 2.0, 3.0, big, 5.0, 6.0], type=pa.float64()), 3
+        ),
+        "meta": [{"tag": "a"}, {"tag": "b"}],
+    }
+    if case == "at-name":
+        data["@tag"] = ["x", "y"]
+    quoted = type_name.replace("`", "\\`")
+    with arcadedb.create_database(str(tmp_path / "db")) as db:
+        db.command("sql", f"CREATE DOCUMENT TYPE `{quoted}`")
+        db.command("sql", f"CREATE PROPERTY `{quoted}`.embedding ARRAY_OF_FLOATS")
+        if case == "overflow":
+            with pytest.raises(ArcadeDBError, match="Failed to bulk-insert"):
+                db.insert_arrow(type_name, pa.table(data))
+            return
+        assert db.insert_arrow(type_name, pa.table(data)) == 2
+        rows = db.query("sql", f"SELECT FROM `{quoted}` ORDER BY ext").to_list()
+    assert [row["ext"] for row in rows] == [0, 1]
+    if case == "at-name":
+        assert [row["@tag"] for row in rows] == ["x", "y"]

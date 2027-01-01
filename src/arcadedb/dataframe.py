@@ -675,7 +675,9 @@ def _insert_documents_native(
         if done is not None:
             return done
     # the async writers have no route that takes rows and a vector buffer together, so parallel=True keeps insert_many
-    vectors = {} if parallel else _packed_vectors(columns, declared or {})
+    # INSERT ... CONTENT drops a key that starts with "@" and cannot name a type that holds a backtick: such a batch stays on the row path
+    plain = "`" not in type_name and not any(name.startswith("@") for name in names)
+    vectors = {} if parallel or not plain else _packed_vectors(columns, declared or {})
     lists = []
     for name in names:
         col = columns[name]
@@ -701,8 +703,11 @@ def _packed_vectors(
     columns: Dict[str, Any], declared: Dict[str, str]
 ) -> Dict[str, Any]:
     """The columns of a batch that the columnar entry carries as a float32 matrix (an ``ARRAY_OF_FLOATS`` property, one length, no
-    null), as ``{name: matrix}``.
+    null, every value finite), as ``{name: matrix}``. A wider number too large for float32 packs as infinity: it stays on the row
+    path, where the engine refuses it.
     """
+    import numpy as np
+
     from ._native import bulk, columnar
 
     found: Dict[str, Any] = {}
@@ -712,7 +717,11 @@ def _packed_vectors(
         if declared.get(name) != "ARRAY_OF_FLOATS":
             continue
         packed = columnar.pack({name: values}, declared)
-        if packed is not None and packed[1][0].kind == "f":
+        if (
+            packed is not None
+            and packed[1][0].kind == "f"
+            and np.isfinite(packed[1][0].keep[0]).all()
+        ):
             found[name] = packed[1][0].keep[0]
     return found
 
