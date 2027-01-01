@@ -21,7 +21,8 @@ the columnar entry (``arcadedbpy_insert_colp``) when every column can cross as
 memory (numbers, bools, strings, float vectors, date-times, dates, decimals and bytes),
 else as one JSON text through ``Database.insert_many`` (one crossing per 10,000 rows),
 where a value JSON cannot carry (a date-time, a decimal, bytes) travels as a tagged
-value the image decodes.
+value the image decodes. A batch with float vectors beside a column that cannot cross as memory (a struct) is
+loaded with ``INSERT ... CONTENT`` instead (:func:`_insert_keeping_vectors_packed`), whose vectors stay binary.
 ....
 
 == `to_arrow_table`

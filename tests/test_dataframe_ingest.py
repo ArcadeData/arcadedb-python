@@ -9,6 +9,7 @@ larger than one batch loads whole, and a result set goes back out as a Polars fr
 import datetime as dt
 import decimal
 import sys
+from unittest.mock import patch
 
 import pytest
 
@@ -17,6 +18,7 @@ pd = pytest.importorskip("pandas")
 pa = pytest.importorskip("pyarrow")
 pl = pytest.importorskip("polars")
 
+import arcadedb  # noqa: E402
 from arcadedb.exceptions import ArcadeDBError  # noqa: E402
 
 
@@ -958,3 +960,83 @@ class TestToPolars:
         monkeypatch.setitem(sys.modules, "pyarrow", None)
         with pytest.raises(ImportError, match="needs pyarrow"):
             temp_db.query("sql", "SELECT FROM NoArrow2").to_polars()
+
+
+@pytest.mark.parametrize("kind", ["DOCUMENT", "VERTEX"])
+def test_insert_arrow_struct_column_keeps_vectors_packed(tmp_path, kind):
+    """A struct column must not move the vector column into the JSON text (#768)."""
+    vectors = pa.array(range(15), type=pa.float32())
+    data = {
+        "ext": range(5),
+        "embedding": pa.FixedSizeListArray.from_arrays(vectors, 3),
+        "meta": pa.array(
+            [{"tag": "a"}, None, {"tag": None}, {"tag": "d"}, {"tag": "e"}],
+            type=pa.struct([("tag", pa.string())]),
+        ),
+    }
+    table = pa.table(data)
+    with arcadedb.create_database(str(tmp_path / "db")) as db:
+        db.command("sql", f"CREATE {kind} TYPE Reading")
+        db.command("sql", "CREATE PROPERTY Reading.embedding ARRAY_OF_FLOATS")
+        # only the native build has a row-JSON crossing to keep the vectors out of
+        if arcadedb.__backend__ == "native":
+            with patch.object(
+                db, "_insert_rows_json", wraps=db._insert_rows_json
+            ) as send:
+                assert db.insert_arrow("Reading", table, batch_size=3) == 5
+            assert not any("embedding" in call.args[1] for call in send.call_args_list)
+        else:
+            assert db.insert_arrow("Reading", table, batch_size=3) == 5
+    with arcadedb.open_database(str(tmp_path / "db")) as db:
+        rows = db.query("sql", "SELECT FROM Reading ORDER BY ext").to_list()
+    assert [row["ext"] for row in rows] == list(range(5))
+    assert [list(row["embedding"]) for row in rows] == data["embedding"].to_pylist()
+    assert [row.get("meta") for row in rows] == data["meta"].to_pylist()
+
+
+@pytest.mark.parametrize("joined", [False, True])
+def test_insert_arrow_struct_and_vector_failed_batch(tmp_path, joined):
+    """A failing row leaves the same rows behind as before: the earlier batches, and in the caller's transaction
+    also the rows of its own batch that came before it (#768)."""
+    table = pa.table(
+        {
+            "ext": range(5),
+            "embedding": pa.FixedSizeListArray.from_arrays(
+                pa.array(range(15), type=pa.float32()), 3
+            ),
+            "meta": [{"tag": str(i)} for i in range(5)],
+        }
+    )
+    with arcadedb.create_database(str(tmp_path / "db")) as db:
+        db.command("sql", "CREATE DOCUMENT TYPE Reading")
+        db.command("sql", "CREATE PROPERTY Reading.embedding ARRAY_OF_FLOATS")
+        db.command("sql", "CREATE PROPERTY Reading.ext LONG (max 3)")
+        if joined:
+            db.begin()
+        with pytest.raises(ArcadeDBError, match="Failed to bulk-insert into 'Reading'"):
+            db.insert_arrow("Reading", table, batch_size=3)
+        assert db.is_transaction_active() is joined
+        if joined:
+            db.commit()
+    with arcadedb.open_database(str(tmp_path / "db")) as db:
+        rows = db.query("sql", "SELECT ext FROM Reading ORDER BY ext").to_list()
+    assert [row["ext"] for row in rows] == ([0, 1, 2, 3] if joined else [0, 1, 2])
+
+
+def test_insert_arrow_struct_and_vector_counts_vetoed_rows(tmp_path):
+    table = pa.table(
+        {
+            "ext": range(5),
+            "embedding": pa.FixedSizeListArray.from_arrays(
+                pa.array(range(15), type=pa.float32()), 3
+            ),
+            "meta": [{"tag": str(i)} for i in range(5)],
+        }
+    )
+    with arcadedb.create_database(str(tmp_path / "db")) as db:
+        db.command("sql", "CREATE DOCUMENT TYPE Reading")
+        db.command("sql", "CREATE PROPERTY Reading.embedding ARRAY_OF_FLOATS")
+        db.on("before_create", lambda r: r.get("ext") % 2 == 0, "Reading")
+        assert db.insert_arrow("Reading", table, batch_size=3) == 3
+        rows = db.query("sql", "SELECT ext FROM Reading ORDER BY ext").to_list()
+    assert [row["ext"] for row in rows] == [0, 2, 4]

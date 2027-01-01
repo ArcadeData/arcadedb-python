@@ -16,9 +16,11 @@ the columnar entry (``arcadedbpy_insert_colp``) when every column can cross as
 memory (numbers, bools, strings, float vectors, date-times, dates, decimals and bytes),
 else as one JSON text through ``Database.insert_many`` (one crossing per 10,000 rows),
 where a value JSON cannot carry (a date-time, a decimal, bytes) travels as a tagged
-value the image decodes.
+value the image decodes. A batch with float vectors beside a column that cannot cross as memory (a struct) is
+loaded with ``INSERT ... CONTENT`` instead (:func:`_insert_keeping_vectors_packed`), whose vectors stay binary.
 """
 
+import contextlib
 import re
 from typing import TYPE_CHECKING, Any, Dict, List, Optional, Tuple
 
@@ -646,7 +648,8 @@ def _insert_documents_native(
 ) -> int:
     """One batch of documents or vertices on the native backend; returns how many were stored. When every column can cross as memory (numbers, bools, strings,
     nulls, date-times, dates, decimals, bytes, float vectors for an ``ARRAY_OF_FLOATS`` property) the batch goes through the
-    columnar entry, no Python values and no JSON text; otherwise the columns become one dict per row and go to ``insert_many`` (one crossing per 10,000 rows). Either way
+    columnar entry, no Python values and no JSON text; otherwise the columns become one dict per row and go to ``insert_many`` (one crossing per 10,000 rows), or,
+    when one of the columns is a float vector the columnar entry could have carried, to :func:`_insert_keeping_vectors_packed`. Either way
     the batch is one transaction, or joins the caller's. With ``parallel`` the same columnar entry hands the records to the async
     writers (no transaction), and the call waits for them and raises when a record failed, as ``insert_many(parallel=True)`` does.
     """
@@ -671,21 +674,66 @@ def _insert_documents_native(
         )
         if done is not None:
             return done
+    # the async writers have no route that takes rows and a vector buffer together, so parallel=True keeps insert_many
+    vectors = {} if parallel else _packed_vectors(columns, declared or {})
     lists = []
     for name in names:
         col = columns[name]
-        if hasattr(
+        if name in vectors:
+            lists.append(
+                list(vectors[name])
+            )  # one float32 array per row, a view of the matrix
+        elif hasattr(
             col, "to_pylist"
         ):  # a column kept as an Arrow array for the columnar entry
             lists.append(_arrow_row_values(col))
         else:
             # jvm-payload: not-a-crossing -- no JVM here: insert_many serialises the rows to JSON text
             lists.append(col.tolist() if hasattr(col, "tolist") else col)
+    rows = [dict(zip(names, row)) for row in zip(*lists)]
+    if vectors:
+        return _insert_keeping_vectors_packed(db, type_name, rows)
     # the call's declared types (read once by insert_table) go on to the row path, so it does not read the schema again per chunk
-    return db._insert_many(
-        type_name,
-        [dict(zip(names, row)) for row in zip(*lists)],
-        batch_size,
-        parallel,
-        declared,
-    )
+    return db._insert_many(type_name, rows, batch_size, parallel, declared)
+
+
+def _packed_vectors(
+    columns: Dict[str, Any], declared: Dict[str, str]
+) -> Dict[str, Any]:
+    """The columns of a batch that the columnar entry carries as a float32 matrix (an ``ARRAY_OF_FLOATS`` property, one length, no
+    null), as ``{name: matrix}``.
+    """
+    from ._native import bulk, columnar
+
+    found: Dict[str, Any] = {}
+    if not bulk._usable():
+        return found
+    for name, values in columns.items():
+        if declared.get(name) != "ARRAY_OF_FLOATS":
+            continue
+        packed = columnar.pack({name: values}, declared)
+        if packed is not None and packed[1][0].kind == "f":
+            found[name] = packed[1][0].keep[0]
+    return found
+
+
+def _insert_keeping_vectors_packed(
+    db: "Database", type_name: str, rows: List[Dict[str, Any]]
+) -> int:
+    """One batch holding float vectors next to a column the columnar entry cannot carry (a struct, say). ``INSERT ... CONTENT`` takes
+    the rows as parameters, where a float32 array crosses in the binary side buffer and the rest as JSON text. The batch is one
+    transaction, or joins the caller's. Returns how many rows were stored (a ``before_create`` listener may veto a row).
+    """
+    joined = db.is_transaction_active()
+    # In a transaction opened here, one statement takes the whole batch. In the caller's, one statement per row: a failed statement
+    # undoes all its records, and the rows before the failing one stay in the caller's transaction, as on the other routes.
+    groups = [[row] for row in rows] if joined else [rows]
+    sql = f"INSERT INTO `{type_name}` CONTENT :rows RETURN @rid"  # nosec B608 - the type name was checked against the schema
+    prefix = f"Failed to bulk-insert into '{type_name}'"
+    stored = 0
+    with contextlib.nullcontext() if joined else db.transaction():
+        for group in groups:
+            # command() with the error wording of the other bulk routes
+            with db._exec(1, prefix, "sql", sql, ({"rows": group},)) as result:
+                stored += sum(row.get("@rid") is not None for row in result.to_list())
+    return stored
