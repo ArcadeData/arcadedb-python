@@ -2,8 +2,8 @@
 #
 # Weekly and by hand, never on a pull request (the organisation shares its runners). It takes the newest release of ArcadeData/libarcadedb,
 # whatever native-combined/libarcadedb-pin.sh says, and runs the tests of the ctypes prototype (tests_libarcadedb/, #657) against its library.
-# A release newer than the pin is named in a warning; a red run opens an issue (report-red-main.yml). Until #657 is merged the tests are read
-# from its branch, proto/libarcadedb: a scheduled workflow runs from the default branch only.
+# A release newer than the pin is named in a warning; a red run opens an issue (report-red-main.yml). What the prototype covers and what
+# libarcadedb lacks is in docs/libarcadedb-gap.md.
 # The asset is downloaded, its SHA-256 is checked against the release's SHA256SUMS, and it is only unpacked, never executed as a script.
 name: libarcadedb canary
 
@@ -52,15 +52,6 @@ jobs:
         with:
           persist-credentials: false
 
-      - name: Take the tests from the prototype branch until they are on main
-        run: |
-          set -euo pipefail
-          if [ ! -d tests_libarcadedb ]; then
-            git fetch --depth 1 origin proto/libarcadedb
-            git checkout --detach FETCH_HEAD
-          fi
-          git log -1 --format='tests of %H'
-
       - name: Install uv
         run: |
           installer="$(mktemp)"
@@ -74,8 +65,7 @@ jobs:
           PLATFORM: ${{ matrix.leg.key }}
         run: |
           set -euo pipefail
-          # the pin is read from main's file: the checkout may be the prototype branch by now
-          pin="$(gh api -H 'Accept: application/vnd.github.raw' "repos/$GITHUB_REPOSITORY/contents/native-combined/libarcadedb-pin.sh?ref=$GITHUB_SHA" | sed -n 's/^TAG=//p')"
+          pin="$(sed -n 's/^TAG=//p' native-combined/libarcadedb-pin.sh)"
           latest="$(gh release view -R ArcadeData/libarcadedb --json tagName --jq .tagName)"
           [[ "$pin" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ && -n "$latest" ]] || { echo "::error::pin '$pin', latest release '$latest'"; exit 1; }
           echo "libarcadedb: pinned $pin, newest release $latest" | tee -a "$GITHUB_STEP_SUMMARY"
