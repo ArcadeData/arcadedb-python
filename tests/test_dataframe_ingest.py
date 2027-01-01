@@ -983,7 +983,9 @@ def test_insert_arrow_struct_column_keeps_vectors_packed(tmp_path, kind):
         if from_native:
             from arcadedb._native import database, lib
 
-            from_native = lib.BINARY_PARAMS or lib.CMD_PATH
+            from_native = lib.BINARY_PARAMS or (
+                lib.CMD_PATH and database._LAZY_COMMAND_ROWS
+            )
         if from_native:
 
             buffered = []
@@ -1007,11 +1009,13 @@ def test_insert_arrow_struct_column_keeps_vectors_packed(tmp_path, kind):
     assert [row.get("meta") for row in rows] == data["meta"].to_pylist()
 
 
+@pytest.mark.parametrize("limit", ["_MAX_PACKED_FLOATS", "_MAX_PACKED_ROWS"])
 def test_insert_arrow_struct_and_vector_batch_larger_than_one_statement(
-    tmp_path, monkeypatch
+    tmp_path, monkeypatch, limit
 ):
-    """A batch with more floats than one statement takes is split, and every row is stored (#768)."""
-    monkeypatch.setattr("arcadedb.dataframe._MAX_PACKED_FLOATS", 6)
+    """A batch with more floats or rows than one statement takes is split, and every row is stored (#768)."""
+    # 6 floats are two rows of three
+    monkeypatch.setattr(f"arcadedb.dataframe.{limit}", 6 if "FLOATS" in limit else 2)
     data = {
         "ext": range(5),
         "embedding": pa.FixedSizeListArray.from_arrays(

@@ -732,7 +732,9 @@ def _packed_vectors(
     return found
 
 
-# floats in one statement's side buffer, far below the 2**31 the image indexes it with
+# rows and vector floats in one statement: the rows as ``insert_many`` sends them in one call, the floats far below the 2**31 the
+# image indexes its side buffer with
+_MAX_PACKED_ROWS = 10_000
 _MAX_PACKED_FLOATS = 2**26
 
 
@@ -756,8 +758,8 @@ def _insert_keeping_vectors_packed(
     joined = db.is_transaction_active()
     # In the caller's transaction, one statement per row: a failed statement undoes all its records, and the rows before the failing
     # one stay in the caller's transaction, as on the other routes. In a transaction opened here, one statement takes the batch, split
-    # when its floats (``width`` a row) would pass what one side buffer indexes.
-    step = 1 if joined else max(1, _MAX_PACKED_FLOATS // width)
+    # at the row ceiling of the row path and when its vector floats (``width`` a row) would pass the float budget.
+    step = 1 if joined else max(1, min(_MAX_PACKED_ROWS, _MAX_PACKED_FLOATS // width))
     groups = [rows[start : start + step] for start in range(0, len(rows), step)]
     sql = f"INSERT INTO `{type_name}` CONTENT :rows RETURN @rid"  # nosec B608 - the type name was checked against the schema
     prefix = f"Failed to bulk-insert into '{type_name}'"
