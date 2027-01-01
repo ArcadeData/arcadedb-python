@@ -1042,29 +1042,36 @@ def test_insert_arrow_struct_and_vector_counts_vetoed_rows(tmp_path):
     assert [row["ext"] for row in rows] == [0, 2, 4]
 
 
-@pytest.mark.parametrize("case", ["overflow", "at-name", "backtick-type"])
+@pytest.mark.parametrize(
+    "case", ["overflow", "at-name", "backtick-type", "backslash-type", "uint64"]
+)
 def test_insert_arrow_struct_and_vector_inputs_insert_content_cannot_take(
     tmp_path, case
 ):
-    """Beside a struct, a number too large for float32 is still refused, an "@" column is still stored, and a type
-    name with a backtick still loads (#768)."""
-    type_name = "Read`ing" if case == "backtick-type" else "Reading"
-    big = 1e40 if case == "overflow" else 1.0
+    """Beside a struct, a number the engine refuses is still refused, an "@" column is still stored, and a type
+    name with a backtick or a backslash still loads into that type (#768)."""
+    type_name = {"backtick-type": "Read`ing", "backslash-type": "Read\\ing"}.get(
+        case, "Reading"
+    )
+    big = {"overflow": 1e40, "uint64": 2**63}.get(case, 1)
+    element = pa.uint64() if case == "uint64" else pa.float64()
     data = {
         "ext": range(2),
         "embedding": pa.FixedSizeListArray.from_arrays(
-            pa.array([1.0, 2.0, 3.0, big, 5.0, 6.0], type=pa.float64()), 3
+            pa.array([1, 2, 3, big, 5, 6], type=element), 3
         ),
         "meta": [{"tag": "a"}, {"tag": "b"}],
     }
     if case == "at-name":
         data["@tag"] = ["x", "y"]
-    quoted = type_name.replace("`", "\\`")
+    quoted = type_name.replace("\\", "\\\\").replace("`", "\\`")
     with arcadedb.create_database(str(tmp_path / "db")) as db:
         db.command("sql", f"CREATE DOCUMENT TYPE `{quoted}`")
         db.command("sql", f"CREATE PROPERTY `{quoted}`.embedding ARRAY_OF_FLOATS")
-        if case == "overflow":
-            with pytest.raises(ArcadeDBError, match="Failed to bulk-insert"):
+        if case in ("overflow", "uint64"):
+            with pytest.raises(
+                ArcadeDBError, match="Failed to bulk-insert|out of range"
+            ):
                 db.insert_arrow(type_name, pa.table(data))
             return
         assert db.insert_arrow(type_name, pa.table(data)) == 2

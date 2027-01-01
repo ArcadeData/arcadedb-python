@@ -16,7 +16,7 @@ the columnar entry (``arcadedbpy_insert_colp``) when every column can cross as
 memory (numbers, bools, strings, float vectors, date-times, dates, decimals and bytes),
 else as one JSON text through ``Database.insert_many`` (one crossing per 10,000 rows),
 where a value JSON cannot carry (a date-time, a decimal, bytes) travels as a tagged
-value the image decodes. A batch with float vectors beside a column that cannot cross as memory (a struct) is
+value the image decodes. A batch with ``float32`` vectors beside a column that cannot cross as memory (a struct) is
 loaded with ``INSERT ... CONTENT`` instead (:func:`_insert_keeping_vectors_packed`), whose vectors stay binary.
 """
 
@@ -675,8 +675,11 @@ def _insert_documents_native(
         if done is not None:
             return done
     # the async writers have no route that takes rows and a vector buffer together, so parallel=True keeps insert_many
-    # INSERT ... CONTENT drops a key that starts with "@" and cannot name a type that holds a backtick: such a batch stays on the row path
-    plain = "`" not in type_name and not any(name.startswith("@") for name in names)
+    # INSERT ... CONTENT drops a key that starts with "@", and a backtick or a backslash in a type name does not read back as written
+    # inside backticks: such a batch stays on the row path
+    plain = not set("`\\") & set(type_name) and not any(
+        name.startswith("@") for name in names
+    )
     vectors = {} if parallel or not plain else _packed_vectors(columns, declared or {})
     lists = []
     for name in names:
@@ -702,9 +705,9 @@ def _insert_documents_native(
 def _packed_vectors(
     columns: Dict[str, Any], declared: Dict[str, str]
 ) -> Dict[str, Any]:
-    """The columns of a batch that the columnar entry carries as a float32 matrix (an ``ARRAY_OF_FLOATS`` property, one length, no
-    null, every value finite), as ``{name: matrix}``. A wider number too large for float32 packs as infinity: it stays on the row
-    path, where the engine refuses it.
+    """The float32 columns of a batch that the columnar entry carries as a matrix (an ``ARRAY_OF_FLOATS`` property, one length, no
+    null, every value finite), as ``{name: matrix}``. Wider and integer values stay on the row path, where the engine checks their
+    range before it narrows them.
     """
     import numpy as np
 
@@ -714,7 +717,7 @@ def _packed_vectors(
     if not bulk._usable():
         return found
     for name, values in columns.items():
-        if declared.get(name) != "ARRAY_OF_FLOATS":
+        if declared.get(name) != "ARRAY_OF_FLOATS" or not _holds_float32(values):
             continue
         packed = columnar.pack({name: values}, declared)
         if (
@@ -724,6 +727,16 @@ def _packed_vectors(
         ):
             found[name] = packed[1][0].keep[0]
     return found
+
+
+def _holds_float32(values) -> bool:
+    """Whether a column (a pyarrow list array, a numpy matrix or a list of numpy arrays) already holds float32 elements."""
+    arrow = getattr(getattr(values, "type", None), "value_type", None)
+    if arrow is not None:
+        return str(arrow) == "float"
+    if isinstance(values, list):
+        return all(str(getattr(value, "dtype", None)) == "float32" for value in values)
+    return str(getattr(values, "dtype", None)) == "float32"
 
 
 def _insert_keeping_vectors_packed(
