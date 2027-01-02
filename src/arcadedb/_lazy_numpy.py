@@ -11,6 +11,9 @@ same ``_np`` name with the same two properties, and imports the real module on f
   instance of, and nothing is imported. Once the process has numpy, these are the real classes.
 * Every other attribute (``_np.asarray``, ``_np.float32``, ``_np.fromiter`` ...) is a call that builds or reads an array: it imports
   NumPy on the first use and is then a plain instance attribute.
+
+``sys.modules`` holds NumPy from the moment its import starts, so it only answers whether anyone has started to import it. The module
+itself is always taken with an ``import`` statement, which waits while another thread is still importing it (#789).
 """
 
 from __future__ import annotations
@@ -45,17 +48,11 @@ class _LazyNumpy:
 
     def __getattr__(self, name: str) -> Any:
         # only reached for a name this object does not hold yet
-        module = sys.modules.get("numpy")
-        if name in _VALUE_TESTS:
-            if module is None:
-                return _STAND_INS[
-                    name
-                ]  # not cached: the process may import numpy later
-            value = getattr(module, name)
-        else:
-            if module is None:
-                import numpy as module
-            value = getattr(module, name)
+        if name in _VALUE_TESTS and sys.modules.get("numpy") is None:
+            return _STAND_INS[name]  # not cached: the process may import numpy later
+        import numpy
+
+        value = getattr(numpy, name)
         object.__setattr__(
             self, name, value
         )  # the next access is an ordinary attribute read
