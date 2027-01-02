@@ -143,6 +143,59 @@ def test_value_tests_import_nothing_and_array_calls_import_numpy():
     assert seen["is_ndarray"] and seen["same_class"] and seen["real"]
 
 
+def test_a_thread_waits_for_the_numpy_import_of_another_thread():
+    if find_spec("numpy") is None:
+        return  # without numpy there is no import to race
+    # _lazy_numpy.py is loaded by its path: `import arcadedb` of the JVM build imports JPype, which imports numpy itself
+    out = _run(
+        """
+        import importlib.util, sys, threading
+        spec = importlib.util.spec_from_file_location("lazy_numpy_alone", sys.argv[1])
+        module = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(module)
+        np = module.lazy_numpy()
+        assert "numpy" not in sys.modules
+
+        half_way, go_on = threading.Event(), threading.Event()
+
+        class Hold:  # stops `import numpy` inside numpy/__init__, at its first submodule
+            def find_spec(self, name, path=None, target=None):
+                if name.startswith("numpy.") and not half_way.is_set():
+                    half_way.set()
+                    go_on.wait(60)
+                return None
+
+        sys.meta_path.insert(0, Hold())
+        failed = []
+
+        def use(call):
+            try:
+                call()
+            except Exception as exc:
+                failed.append(repr(exc))
+
+        importer = threading.Thread(target=use, args=(lambda: __import__("numpy"),))
+        importer.start()
+        assert half_way.wait(60)
+        users = [
+            threading.Thread(target=use, args=(call,))
+            for call in (lambda: np.asarray([1]), lambda: isinstance(1, np.ndarray))
+        ]
+        for thread in users:
+            thread.start()
+        for thread in users:
+            thread.join(1)  # they wait for the import; one that did not wait has failed by now
+        go_on.set()
+        for thread in [importer, *users]:
+            thread.join(60)
+            assert not thread.is_alive()
+        print(failed)
+        """,
+        _lazy_numpy.__file__,
+    )
+    assert out.splitlines()[-1] == "[]"
+
+
 def test_a_numpy_returning_call_still_returns_numpy(tmp_path):
     if find_spec("numpy") is None:
         return  # without numpy to_columns() returns None: nothing numpy to check
